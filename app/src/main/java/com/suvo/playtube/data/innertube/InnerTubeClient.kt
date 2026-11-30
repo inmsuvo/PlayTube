@@ -76,7 +76,7 @@ class InnerTubeClient(
                 .build()
             httpClient.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
-                val match = Regex(""Cg[a-zA-Z0-9_%-]{10,}"").find(raw)
+                val match = Regex("\"Cg[a-zA-Z0-9_%-]{10,}\"").find(raw)
                 val token = match?.value?.trim('"')
                 if (!token.isNullOrBlank()) cachedVisitorData = token
                 token

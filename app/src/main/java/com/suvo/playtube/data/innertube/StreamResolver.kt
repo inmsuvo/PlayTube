@@ -259,7 +259,7 @@ class StreamResolver(
 
     private fun extractVideoId(url: String?): String? {
         if (url.isNullOrBlank()) return null
-        return Regex("(?:v=|youtu\.be/|shorts/)([a-zA-Z0-9_-]{11})").find(url)?.groupValues?.get(1)
+        return Regex("(?:v=|youtu\\.be/|shorts/)([a-zA-Z0-9_-]{11})").find(url)?.groupValues?.get(1)
     }
 
     private fun formatDuration(seconds: Long): String {
