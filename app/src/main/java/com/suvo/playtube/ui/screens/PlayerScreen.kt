@@ -1,12 +1,14 @@
 package com.suvo.playtube.ui.screens
 
 import androidx.annotation.OptIn
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,6 +33,8 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
@@ -41,6 +46,7 @@ import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.SkipNext
@@ -55,18 +61,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
@@ -74,6 +82,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import com.suvo.playtube.data.model.LocalPlaylist
 import com.suvo.playtube.data.model.StreamOption
 import com.suvo.playtube.data.model.VideoItem
 import com.suvo.playtube.player.EqualizerController
@@ -93,8 +102,9 @@ import com.suvo.playtube.ui.theme.SuvoLiquidSlider
 import com.suvo.playtube.ui.theme.SuvoLiquidToggle
 import com.suvo.playtube.ui.theme.backdropBlurIf
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
-private enum class PlayerSheet { NONE, QUALITY, SPEED, EQUALIZER, SLEEP }
+private enum class PlayerSheet { NONE, QUALITY, SPEED, EQUALIZER, SLEEP, PLAYLIST }
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -105,10 +115,16 @@ fun PlayerScreen(
     eqController: EqualizerController,
     sleepState: SleepTimerState,
     sleepManager: SleepTimerManager,
+    isFavorite: Boolean,
+    localPlaylists: List<LocalPlaylist>,
     isFullscreen: Boolean,
     onToggleFullscreen: () -> Unit,
     onCollapse: () -> Unit,
     onRetry: () -> Unit,
+    onToggleFavorite: (VideoItem) -> Unit,
+    onAddToPlaylist: (String, VideoItem) -> Unit,
+    onCreateQuickPlaylist: (String, VideoItem) -> Unit,
+    onOpenSystemEq: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
@@ -128,6 +144,14 @@ fun PlayerScreen(
     var controlsVisible by remember { mutableStateOf(true) }
     var controlsLocked by remember { mutableStateOf(false) }
     var seekFeedback by remember { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+
+    val animatedOffsetY by animateFloatAsState(
+        targetValue = dragOffsetY,
+        animationSpec = spring(0.75f, 380f),
+        label = "playerDragY"
+    )
+    val dragScale = (1f - (animatedOffsetY.coerceAtLeast(0f) / 1800f)).coerceIn(0.88f, 1f)
 
     LaunchedEffect(controlsVisible, playback.isPlaying) {
         if (controlsVisible && playback.isPlaying) {
@@ -143,19 +167,19 @@ fun PlayerScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .offset { IntOffset(0, animatedOffsetY.coerceAtLeast(0f).roundToInt()) }
+            .graphicsLayer { scaleX = dragScale; scaleY = dragScale }
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .backdropBlurIf(activeSheet != PlayerSheet.NONE, radiusPx = 28f)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(palette.ambientTop, palette.background, palette.background)
-                    )
-                )
                 .then(if (!isFullscreen) Modifier.statusBarsPadding() else Modifier)
         ) {
-            // Pro Gesture Video Container
+            // Pro Gesture Video Container (Drag Down = Minimize, Drag Up = Fullscreen, Double-Tap = ±10s)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -176,18 +200,38 @@ fun PlayerScreen(
                             }
                         )
                     }
+                    .pointerInput(isFullscreen, controlsLocked) {
+                        var totalDrag = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { totalDrag = 0f },
+                            onVerticalDrag = { _, dragAmount ->
+                                if (controlsLocked) return@detectVerticalDragGestures
+                                totalDrag += dragAmount
+                                if (!isFullscreen && totalDrag > 0f) {
+                                    dragOffsetY = totalDrag.coerceAtMost(420f)
+                                }
+                            },
+                            onDragEnd = {
+                                if (!controlsLocked) {
+                                    if (!isFullscreen && totalDrag > 160f) {
+                                        dragOffsetY = 0f
+                                        onCollapse()
+                                    } else if (!isFullscreen && totalDrag < -110f) {
+                                        dragOffsetY = 0f
+                                        onToggleFullscreen()
+                                    } else if (isFullscreen && totalDrag > 130f) {
+                                        onToggleFullscreen()
+                                    }
+                                }
+                                dragOffsetY = 0f
+                            },
+                            onDragCancel = { dragOffsetY = 0f }
+                        )
+                    }
             ) {
                 if (playback.isAudioOnlyMode) {
-                    AsyncImage(
-                        model = video.thumbnailUrl,
-                        contentDescription = video.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Box(
-                        modifier = Modifier.fillMaxSize().background(Color(0x99000000)),
-                        contentAlignment = Alignment.Center
-                    ) {
+                    AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    Box(modifier = Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
                         Text("Background Audio Mode", style = MaterialTheme.typography.titleMedium, color = Color.White)
                     }
                 } else {
@@ -208,16 +252,11 @@ fun PlayerScreen(
                 }
 
                 seekFeedback?.let { fb ->
-                    SuvoGlassSurface(
-                        cornerRadius = PlayTubeTokens.PillRadius,
-                        elevated = true,
-                        modifier = Modifier.align(Alignment.Center)
-                    ) {
-                        Text(fb, style = MaterialTheme.typography.titleMedium, color = palette.primary, modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
+                    SuvoGlassSurface(cornerRadius = PlayTubeTokens.PillRadius, elevated = true, modifier = Modifier.align(Alignment.Center)) {
+                        Text(fb, style = MaterialTheme.typography.titleMedium, color = Color.White, modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
                     }
                 }
 
-                // Custom Pro Glass Controls Overlay
                 androidx.compose.animation.AnimatedVisibility(
                     visible = controlsVisible && playback.errorMessage == null,
                     enter = fadeIn(),
@@ -227,10 +266,9 @@ fun PlayerScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color(0x66000000))
+                            .background(Color(0x55000000))
                             .padding(12.dp)
                     ) {
-                        // Top Row: Collapse + Lock
                         Row(
                             modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -239,56 +277,55 @@ fun PlayerScreen(
                             if (!controlsLocked) {
                                 SuvoGlassIconButton(
                                     onClick = if (isFullscreen) onToggleFullscreen else onCollapse,
-                                    modifier = Modifier.size(40.dp)
+                                    transparentVideoControl = true,
+                                    modifier = Modifier.size(38.dp)
                                 ) {
                                     Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Minimize", tint = Color.White)
                                 }
-                            } else {
-                                Spacer(modifier = Modifier.size(40.dp))
-                            }
+                            } else Spacer(modifier = Modifier.size(38.dp))
 
                             SuvoGlassIconButton(
                                 onClick = { controlsLocked = !controlsLocked },
-                                modifier = Modifier.size(40.dp)
+                                transparentVideoControl = true,
+                                modifier = Modifier.size(38.dp)
                             ) {
                                 Icon(
                                     imageVector = if (controlsLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                                    contentDescription = "Lock Controls",
+                                    contentDescription = "Lock",
                                     tint = if (controlsLocked) palette.primary else Color.White
                                 )
                             }
                         }
 
                         if (!controlsLocked) {
-                            // Center Transport Controls
+                            // Transparent Blurry Transport Buttons
                             Row(
                                 modifier = Modifier.align(Alignment.Center),
-                                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                SuvoGlassIconButton(onClick = onPlayPrevious, modifier = Modifier.size(44.dp)) {
+                                SuvoGlassIconButton(onClick = onPlayPrevious, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
                                     Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color.White)
                                 }
-                                SuvoGlassIconButton(onClick = { onSeekBy(-10_000L) }, modifier = Modifier.size(44.dp)) {
+                                SuvoGlassIconButton(onClick = { onSeekBy(-10_000L) }, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
                                     Icon(Icons.Rounded.Replay10, contentDescription = "-10s", tint = Color.White)
                                 }
-                                SuvoGlassIconButton(onClick = onTogglePlayPause, modifier = Modifier.size(58.dp)) {
+                                SuvoGlassIconButton(onClick = onTogglePlayPause, transparentVideoControl = true, modifier = Modifier.size(56.dp)) {
                                     Icon(
                                         imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                         contentDescription = "Play/Pause",
-                                        tint = palette.primary,
+                                        tint = Color.White,
                                         modifier = Modifier.size(30.dp)
                                     )
                                 }
-                                SuvoGlassIconButton(onClick = { onSeekBy(10_000L) }, modifier = Modifier.size(44.dp)) {
+                                SuvoGlassIconButton(onClick = { onSeekBy(10_000L) }, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
                                     Icon(Icons.Rounded.Forward10, contentDescription = "+10s", tint = Color.White)
                                 }
-                                SuvoGlassIconButton(onClick = onPlayNext, modifier = Modifier.size(44.dp)) {
+                                SuvoGlassIconButton(onClick = onPlayNext, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
                                     Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White)
                                 }
                             }
 
-                            // Bottom Liquid Seekbar + Timestamps + Fullscreen
                             Column(modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
                                 val dur = playback.durationMs.coerceAtLeast(1L)
                                 val bufFrac = (playback.bufferedMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
@@ -297,17 +334,9 @@ fun PlayerScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = "${formatTimeMs(playback.positionMs)} / ${formatTimeMs(playback.durationMs)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White
-                                    )
+                                    Text("${formatTimeMs(playback.positionMs)} / ${formatTimeMs(playback.durationMs)}", style = MaterialTheme.typography.labelSmall, color = Color.White)
                                     IconButton(onClick = onToggleFullscreen, modifier = Modifier.size(32.dp)) {
-                                        Icon(
-                                            imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                            contentDescription = "Fullscreen",
-                                            tint = Color.White
-                                        )
+                                        Icon(if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, contentDescription = "Fullscreen", tint = Color.White)
                                     }
                                 }
                                 SuvoLiquidSlider(
@@ -321,7 +350,6 @@ fun PlayerScreen(
                     }
                 }
 
-                // Error Overlay
                 playback.errorMessage?.let { err ->
                     Column(
                         modifier = Modifier.fillMaxSize().background(Color(0xD912100C)).padding(20.dp),
@@ -353,31 +381,42 @@ fun PlayerScreen(
                     modifier = Modifier.navigationBarsPadding()
                 ) {
                     item(key = "meta") {
-                        Column {
-                            Text(video.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = listOf(video.channelName, video.viewCountText, playback.selectedQuality?.label ?: "")
-                                    .filter { it.isNotBlank() }
-                                    .joinToString(" • "),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Row(verticalAlignment = Alignment.Top) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(video.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = listOf(video.channelName, video.viewCountText, playback.selectedQuality?.label ?: "")
+                                        .filter { it.isNotBlank() }
+                                        .joinToString(" • "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            SuvoGlassIconButton(onClick = { onToggleFavorite(video) }, modifier = Modifier.size(42.dp)) {
+                                Icon(
+                                    imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    contentDescription = "Favorite",
+                                    tint = if (isFavorite) palette.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
                     }
 
                     item(key = "actions") {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            item {
-                                ActionPill(Icons.Rounded.Headphones, if (playback.isAudioOnlyMode) "Video" else "BG Audio", playback.isAudioOnlyMode) {
-                                    onToggleAudioOnly(!playback.isAudioOnlyMode)
-                                }
-                            }
+                            item { ActionPill(Icons.Rounded.Headphones, if (playback.isAudioOnlyMode) "Video" else "BG Audio", playback.isAudioOnlyMode) { onToggleAudioOnly(!playback.isAudioOnlyMode) } }
                             item { ActionPill(Icons.Rounded.WebAsset, "Floating", onClick = onLaunchFloating) }
                             item { ActionPill(Icons.Rounded.PictureInPictureAlt, "PiP", onClick = onEnterPip) }
+                            item { ActionPill(Icons.Rounded.PlaylistAdd, "Save") { activeSheet = PlayerSheet.PLAYLIST } }
                             item { ActionPill(Icons.Rounded.HighQuality, playback.selectedQuality?.label ?: "Quality") { activeSheet = PlayerSheet.QUALITY } }
                             item { ActionPill(Icons.Rounded.Speed, "${playback.playbackSpeed}x") { activeSheet = PlayerSheet.SPEED } }
-                            item { ActionPill(Icons.Rounded.Equalizer, "EQ", eqState.enabled) { activeSheet = PlayerSheet.EQUALIZER } }
+                            item {
+                                ActionPill(Icons.Rounded.Equalizer, "EQ", eqState.enabled) {
+                                    eqController.attachToSession(exoPlayer.audioSessionId)
+                                    activeSheet = PlayerSheet.EQUALIZER
+                                }
+                            }
                             item {
                                 val sleepLabel = if (sleepState.active) {
                                     if (sleepState.stopAtEndOfVideo) "End" else "${sleepState.remainingSeconds / 60}m"
@@ -393,16 +432,14 @@ fun PlayerScreen(
                     }
 
                     if (playback.isRelatedLoading && playback.relatedVideos.isEmpty()) {
-                        items(3) {
-                            ShimmerSkeletonBox(modifier = Modifier.fillMaxWidth().height(76.dp), cornerRadius = 18.dp)
-                        }
+                        items(3) { ShimmerSkeletonBox(modifier = Modifier.fillMaxWidth().height(76.dp), cornerRadius = 18.dp) }
                     } else {
                         items(playback.relatedVideos, key = { it.videoId }) { rel ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(G2SquircleShape(20.dp))
-                                    .background(palette.surfaceLow)
+                                    .background(palette.surfaceLow.copy(alpha = 0.78f))
                                     .clickable { onPlayRelated(rel) }
                                     .padding(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -415,7 +452,7 @@ fun PlayerScreen(
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(rel.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(rel.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     Spacer(modifier = Modifier.height(3.dp))
                                     Text(rel.channelName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                 }
@@ -426,7 +463,7 @@ fun PlayerScreen(
             }
         }
 
-        // z4: In-tree Glass Sheet Overlay
+        // z4: In-tree Glass Sheet Overlays
         if (activeSheet != PlayerSheet.NONE) {
             Box(modifier = Modifier.fillMaxSize().zIndex(4f)) {
                 when (activeSheet) {
@@ -438,17 +475,10 @@ fun PlayerScreen(
                                     cornerRadius = PlayTubeTokens.RowRadius,
                                     elevated = selected,
                                     liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                                    onClick = {
-                                        onSelectQuality(opt)
-                                        activeSheet = PlayerSheet.NONE
-                                    },
+                                    onClick = { onSelectQuality(opt); activeSheet = PlayerSheet.NONE },
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(
-                                        text = opt.label,
-                                        color = if (selected) palette.primary else MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(14.dp)
-                                    )
+                                    Text(opt.label, color = if (selected) palette.primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(14.dp))
                                 }
                             }
                         }
@@ -461,26 +491,46 @@ fun PlayerScreen(
                                     cornerRadius = PlayTubeTokens.RowRadius,
                                     elevated = selected,
                                     liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                                    onClick = {
-                                        onSelectSpeed(spd)
-                                        activeSheet = PlayerSheet.NONE
-                                    },
+                                    onClick = { onSelectSpeed(spd); activeSheet = PlayerSheet.NONE },
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(
-                                        text = "${spd}x",
-                                        color = if (selected) palette.primary else MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(14.dp)
-                                    )
+                                    Text("${spd}x", color = if (selected) palette.primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(14.dp))
                                 }
                             }
                         }
                     }
                     PlayerSheet.EQUALIZER -> SuvoGlassSheetOverlay("Equalizer & AudioFX", onDismiss = { activeSheet = PlayerSheet.NONE }) {
-                        EqualizerSheetContent(eqState, eqController)
+                        EqualizerSheetContent(eqState, eqController, exoPlayer.audioSessionId, onOpenSystemEq)
                     }
                     PlayerSheet.SLEEP -> SuvoGlassSheetOverlay("Sleep Timer", onDismiss = { activeSheet = PlayerSheet.NONE }) {
                         SleepTimerSheetContent(sleepState, sleepManager) { activeSheet = PlayerSheet.NONE }
+                    }
+                    PlayerSheet.PLAYLIST -> SuvoGlassSheetOverlay("Save to Playlist", onDismiss = { activeSheet = PlayerSheet.NONE }) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SuvoGlassSurface(
+                                cornerRadius = PlayTubeTokens.RowRadius,
+                                elevated = true,
+                                onClick = {
+                                    onCreateQuickPlaylist("My Mix #${localPlaylists.size + 1}", video)
+                                    activeSheet = PlayerSheet.NONE
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("+ Create New Playlist with this Video", color = palette.primary, modifier = Modifier.padding(14.dp))
+                            }
+                            localPlaylists.forEach { pl ->
+                                SuvoGlassSurface(
+                                    cornerRadius = PlayTubeTokens.RowRadius,
+                                    onClick = {
+                                        onAddToPlaylist(pl.id, video)
+                                        activeSheet = PlayerSheet.NONE
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("${pl.name} (${pl.videos.size} videos)", color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(14.dp))
+                                }
+                            }
+                        }
                     }
                     PlayerSheet.NONE -> Unit
                 }
@@ -490,12 +540,7 @@ fun PlayerScreen(
 }
 
 @Composable
-private fun ActionPill(
-    icon: ImageVector,
-    label: String,
-    active: Boolean = false,
-    onClick: () -> Unit
-) {
+private fun ActionPill(icon: ImageVector, label: String, active: Boolean = false, onClick: () -> Unit) {
     val palette = LocalDynamicPalette.current
     SuvoGlassSurface(
         cornerRadius = PlayTubeTokens.PillRadius,
@@ -512,16 +557,19 @@ private fun ActionPill(
 }
 
 @Composable
-private fun EqualizerSheetContent(eqState: EqualizerUiState, controller: EqualizerController) {
+private fun EqualizerSheetContent(
+    eqState: EqualizerUiState,
+    controller: EqualizerController,
+    sessionId: Int,
+    onOpenSystemEq: () -> Unit
+) {
     val palette = LocalDynamicPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Enable Equalizer", style = MaterialTheme.typography.bodyLarge)
-            SuvoLiquidToggle(checked = eqState.enabled, onCheckedChange = { controller.setEnabled(it) })
+        Text(eqState.statusText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Enable Equalizer", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            SuvoLiquidToggle(checked = eqState.enabled, onCheckedChange = { controller.setEnabled(it, sessionId) })
         }
 
         if (eqState.presets.isNotEmpty()) {
@@ -531,14 +579,9 @@ private fun EqualizerSheetContent(eqState: EqualizerUiState, controller: Equaliz
                     SuvoGlassSurface(
                         cornerRadius = PlayTubeTokens.PillRadius,
                         elevated = selected,
-                        onClick = { controller.selectPreset(idx) }
+                        onClick = { controller.selectPreset(idx, sessionId) }
                     ) {
-                        Text(
-                            text = eqState.presets[idx],
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (selected) palette.primary else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                        )
+                        Text(eqState.presets[idx], style = MaterialTheme.typography.labelMedium, color = if (selected) palette.primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
                     }
                 }
             }
@@ -549,7 +592,7 @@ private fun EqualizerSheetContent(eqState: EqualizerUiState, controller: Equaliz
                 Text("${band.centerFreqHz} Hz (${band.levelMb / 100} dB)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 SuvoLiquidSlider(
                     value = band.levelMb.toFloat(),
-                    onValueChange = { controller.setBandLevel(band.index, it.toInt()) },
+                    onValueChange = { controller.setBandLevel(band.index, it.toInt(), sessionId) },
                     valueRange = eqState.minLevelMb.toFloat()..eqState.maxLevelMb.toFloat(),
                     enabled = eqState.enabled
                 )
@@ -560,7 +603,7 @@ private fun EqualizerSheetContent(eqState: EqualizerUiState, controller: Equaliz
             Text("Bass Boost (${eqState.bassBoostStrength / 10}%)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             SuvoLiquidSlider(
                 value = eqState.bassBoostStrength.toFloat(),
-                onValueChange = { controller.setBassBoost(it.toInt()) },
+                onValueChange = { controller.setBassBoost(it.toInt(), sessionId) },
                 valueRange = 0f..1000f,
                 enabled = eqState.enabled
             )
@@ -570,10 +613,19 @@ private fun EqualizerSheetContent(eqState: EqualizerUiState, controller: Equaliz
             Text("Loudness (+${eqState.loudnessGainMb / 100} dB)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             SuvoLiquidSlider(
                 value = eqState.loudnessGainMb.toFloat(),
-                onValueChange = { controller.setLoudnessGain(it.toInt()) },
+                onValueChange = { controller.setLoudnessGain(it.toInt(), sessionId) },
                 valueRange = 0f..1500f,
                 enabled = eqState.enabled
             )
+        }
+
+        SuvoGlassSurface(
+            cornerRadius = PlayTubeTokens.RowRadius,
+            elevated = true,
+            onClick = onOpenSystemEq,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Open Phone System Equalizer", color = palette.primary, style = MaterialTheme.typography.labelMedium, modifier = Modifier.align(Alignment.Center).padding(12.dp))
         }
     }
 }
@@ -586,34 +638,25 @@ private fun SleepTimerSheetContent(sleepState: SleepTimerState, manager: SleepTi
             SuvoGlassSurface(
                 cornerRadius = PlayTubeTokens.RowRadius,
                 liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                onClick = {
-                    manager.startMinutes(mins)
-                    onDismiss()
-                },
+                onClick = { manager.startMinutes(mins); onDismiss() },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("$mins minutes", modifier = Modifier.padding(14.dp))
+                Text("$mins minutes", color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(14.dp))
             }
         }
         SuvoGlassSurface(
             cornerRadius = PlayTubeTokens.RowRadius,
             liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-            onClick = {
-                manager.enableEndOfVideo()
-                onDismiss()
-            },
+            onClick = { manager.enableEndOfVideo(); onDismiss() },
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("End of current video", modifier = Modifier.padding(14.dp))
+            Text("End of current video", color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(14.dp))
         }
         if (sleepState.active) {
             SuvoGlassSurface(
                 cornerRadius = PlayTubeTokens.RowRadius,
                 elevated = true,
-                onClick = {
-                    manager.cancel()
-                    onDismiss()
-                },
+                onClick = { manager.cancel(); onDismiss() },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Cancel active timer", color = palette.primary, modifier = Modifier.padding(14.dp))
@@ -625,16 +668,16 @@ private fun SleepTimerSheetContent(sleepState: SleepTimerState, manager: SleepTi
 @Composable
 fun MiniPlayerBar(
     playback: PlaybackUiState,
+    isFavorite: Boolean,
     onExpand: () -> Unit,
+    onToggleFavorite: (VideoItem) -> Unit,
     onTogglePlayPause: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val video = playback.currentVideo ?: return
     val palette = LocalDynamicPalette.current
-    val progress = if (playback.durationMs > 0L) {
-        (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
+    val progress = if (playback.durationMs > 0L) (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 
     SuvoGlassSurface(
         cornerRadius = 24.dp,
@@ -644,38 +687,29 @@ fun MiniPlayerBar(
         modifier = modifier.fillMaxWidth().height(PlayTubeTokens.MiniPlayerHeight)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(modifier = Modifier.weight(1f).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 AsyncImage(
                     model = video.thumbnailUrl,
                     contentDescription = video.title,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(width = 64.dp, height = 38.dp).clip(G2SquircleShape(10.dp))
+                    modifier = Modifier.size(width = 62.dp, height = 38.dp).clip(G2SquircleShape(10.dp))
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(video.title, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(video.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(video.channelName, style = MaterialTheme.typography.bodySmall, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = "Play/Pause",
-                        tint = palette.primary
-                    )
+                IconButton(onClick = { onToggleFavorite(video) }, modifier = Modifier.size(34.dp)) {
+                    Icon(if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, contentDescription = "Fav", tint = if (isFavorite) palette.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
                 }
-                IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(34.dp)) {
+                    Icon(if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "Play/Pause", tint = palette.primary)
+                }
+                IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
                     Icon(Icons.Rounded.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 }
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(progress)
-                    .height(2.5.dp)
-                    .background(palette.primary)
-            )
+            Box(modifier = Modifier.fillMaxWidth(progress).height(2.5.dp).background(palette.primary))
         }
     }
 }

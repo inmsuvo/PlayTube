@@ -1,5 +1,7 @@
 package com.suvo.playtube.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,15 +13,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.suvo.playtube.data.model.AppSettings
 import com.suvo.playtube.data.model.UiThemeStyle
@@ -44,17 +52,17 @@ fun SettingsScreen(
     onRequestOverlayPermission: () -> Unit
 ) {
     val palette = LocalDynamicPalette.current
+    val context = LocalContext.current
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(palette.ambientTop, palette.background)))
             .statusBarsPadding(),
         contentPadding = PaddingValues(
             start = PlayTubeTokens.HorizontalPadding,
             end = PlayTubeTokens.HorizontalPadding,
             top = 18.dp,
-            bottom = 160.dp
+            bottom = 164.dp
         ),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -108,7 +116,7 @@ fun SettingsScreen(
             SettingsGroupCard(title = "Experience & Playback") {
                 LiquidToggleRow(
                     title = "Thumbnail Dynamic UI",
-                    subtitle = "Tint ambient surfaces from active video artwork",
+                    subtitle = "Blurred artwork backdrop & dynamic colors",
                     checked = settings.dynamicThumbnailUi,
                     onCheckedChange = onToggleDynamicTheme
                 )
@@ -156,14 +164,12 @@ fun SettingsScreen(
         item {
             SettingsGroupCard(title = "Floating Window") {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { if (!hasOverlayPermission) onRequestOverlayPermission() },
+                    modifier = Modifier.fillMaxWidth().clickable { if (!hasOverlayPermission) onRequestOverlayPermission() },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Overlay Permission", style = MaterialTheme.typography.titleSmall)
+                        Text("Overlay Permission", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                         Text(
                             text = if (hasOverlayPermission) "Granted — Floating player ready" else "Tap to allow drawing over other apps",
                             style = MaterialTheme.typography.bodySmall,
@@ -173,27 +179,80 @@ fun SettingsScreen(
                 }
             }
         }
+
+        // About & Developer Credits (GitHub: inmsuvo | Telegram: @inmsuvo)
+        item {
+            SettingsGroupCard(title = "About PlayTube") {
+                Text("PlayTube v2.0", style = MaterialTheme.typography.titleMedium, color = palette.primary)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Crafted by Suvo (@inmsuvo) • Native Jetpack Compose YouTube client with Suvo Liquid Glass UI, progressive stream caching, playlists & background playback.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SuvoGlassSurface(
+                        cornerRadius = PlayTubeTokens.PillRadius,
+                        elevated = true,
+                        liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/inmsuvo")))
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            modifier = Modifier.align(Alignment.Center).padding(vertical = 11.dp, horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Code, contentDescription = null, tint = palette.primary, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("GitHub: inmsuvo", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                    SuvoGlassSurface(
+                        cornerRadius = PlayTubeTokens.PillRadius,
+                        elevated = true,
+                        liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/inmsuvo")))
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            modifier = Modifier.align(Alignment.Center).padding(vertical = 11.dp, horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Send, contentDescription = null, tint = palette.primary, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("TG: @inmsuvo", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun SettingsGroupCard(
-    title: String,
-    content: @Composable () -> Unit
-) {
+private fun SettingsGroupCard(title: String, content: @Composable () -> Unit) {
     val palette = LocalDynamicPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = title,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 6.dp)
         )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(G2SquircleShape(PlayTubeTokens.CardRadius))
-                .background(palette.surfaceLow)
+                .background(palette.surfaceLow.copy(alpha = 0.80f))
                 .padding(16.dp)
         ) {
             content()
@@ -202,13 +261,7 @@ private fun SettingsGroupCard(
 }
 
 @Composable
-private fun SegmentOption(
-    title: String,
-    subtitle: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
+private fun SegmentOption(title: String, subtitle: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val palette = LocalDynamicPalette.current
     SuvoGlassSurface(
         cornerRadius = PlayTubeTokens.RowRadius,
@@ -226,21 +279,14 @@ private fun SegmentOption(
 }
 
 @Composable
-private fun LiquidToggleRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
+private fun LiquidToggleRow(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) },
+        modifier = Modifier.fillMaxWidth().clickable { onCheckedChange(!checked) },
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         SuvoLiquidToggle(checked = checked, onCheckedChange = onCheckedChange)

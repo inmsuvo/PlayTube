@@ -33,10 +33,7 @@ import com.suvo.playtube.ui.theme.SuvoGlassIconButton
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun WebSignInScreen(
-    onSignedIn: (String) -> Unit,
-    onClose: () -> Unit
-) {
+fun WebSignInScreen(onSignedIn: (String) -> Unit, onClose: () -> Unit) {
     var captured by remember { mutableStateOf(false) }
 
     Column(
@@ -46,10 +43,7 @@ fun WebSignInScreen(
             .statusBarsPadding()
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(64.dp)
-                .padding(horizontal = 12.dp),
+            modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             SuvoGlassIconButton(onClick = onClose) {
@@ -57,8 +51,8 @@ fun WebSignInScreen(
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column {
-                Text("Sign in to YouTube", style = MaterialTheme.typography.titleMedium)
-                Text("Syncs your personalized Home feed", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Sign in to YouTube", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+                Text("Syncs your personalized Home feed & playlists", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -74,7 +68,6 @@ fun WebSignInScreen(
 
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
-
                         override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
                             if (captured || url.isNullOrBlank()) return

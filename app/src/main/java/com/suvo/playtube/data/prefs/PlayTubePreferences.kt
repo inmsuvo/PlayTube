@@ -8,13 +8,20 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.suvo.playtube.data.model.AppSettings
 import com.suvo.playtube.data.model.FeedLayoutMode
+import com.suvo.playtube.data.model.LocalPlaylist
 import com.suvo.playtube.data.model.UiThemeStyle
+import com.suvo.playtube.data.model.VideoItem
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.util.UUID
 
 private val Context.dataStore by preferencesDataStore(name = "playtube_settings")
 
 class PlayTubePreferences(private val context: Context) {
+
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     private object Keys {
         val UI_STYLE = stringPreferencesKey("ui_theme_style")
@@ -24,6 +31,9 @@ class PlayTubePreferences(private val context: Context) {
         val AUTO_PIP = booleanPreferencesKey("auto_pip_on_leave")
         val QUALITY = intPreferencesKey("preferred_quality_height")
         val YT_COOKIE = stringPreferencesKey("youtube_cookie")
+        val FAVORITES_JSON = stringPreferencesKey("favorites_json")
+        val PLAYLISTS_JSON = stringPreferencesKey("local_playlists_json")
+        val HISTORY_JSON = stringPreferencesKey("watch_history_json")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -44,31 +54,100 @@ class PlayTubePreferences(private val context: Context) {
         )
     }
 
-    suspend fun setUiThemeStyle(style: UiThemeStyle) {
-        context.dataStore.edit { it[Keys.UI_STYLE] = style.name }
+    val favoritesFlow: Flow<List<VideoItem>> = context.dataStore.data.map { prefs ->
+        runCatching {
+            val raw = prefs[Keys.FAVORITES_JSON].orEmpty()
+            if (raw.isBlank()) emptyList() else json.decodeFromString<List<VideoItem>>(raw)
+        }.getOrDefault(emptyList())
     }
 
-    suspend fun setFeedLayoutMode(mode: FeedLayoutMode) {
-        context.dataStore.edit { it[Keys.FEED_LAYOUT] = mode.name }
+    val localPlaylistsFlow: Flow<List<LocalPlaylist>> = context.dataStore.data.map { prefs ->
+        runCatching {
+            val raw = prefs[Keys.PLAYLISTS_JSON].orEmpty()
+            if (raw.isBlank()) emptyList() else json.decodeFromString<List<LocalPlaylist>>(raw)
+        }.getOrDefault(emptyList())
     }
 
-    suspend fun setDynamicThumbnailUi(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.DYNAMIC_THUMBNAIL] = enabled }
+    val historyFlow: Flow<List<VideoItem>> = context.dataStore.data.map { prefs ->
+        runCatching {
+            val raw = prefs[Keys.HISTORY_JSON].orEmpty()
+            if (raw.isBlank()) emptyList() else json.decodeFromString<List<VideoItem>>(raw)
+        }.getOrDefault(emptyList())
     }
 
-    suspend fun setBackgroundPlay(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.BG_PLAY] = enabled }
+    suspend fun toggleFavorite(video: VideoItem) {
+        context.dataStore.edit { prefs ->
+            val current = runCatching {
+                val raw = prefs[Keys.FAVORITES_JSON].orEmpty()
+                if (raw.isBlank()) emptyList() else json.decodeFromString<List<VideoItem>>(raw)
+            }.getOrDefault(emptyList()).toMutableList()
+
+            val idx = current.indexOfFirst { it.videoId == video.videoId }
+            if (idx >= 0) current.removeAt(idx) else current.add(0, video)
+            prefs[Keys.FAVORITES_JSON] = json.encodeToString(current)
+        }
     }
 
-    suspend fun setAutoPip(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.AUTO_PIP] = enabled }
+    suspend fun createPlaylist(name: String, initialVideo: VideoItem? = null) {
+        val clean = name.trim()
+        if (clean.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val current = runCatching {
+                val raw = prefs[Keys.PLAYLISTS_JSON].orEmpty()
+                if (raw.isBlank()) emptyList() else json.decodeFromString<List<LocalPlaylist>>(raw)
+            }.getOrDefault(emptyList()).toMutableList()
+            current.add(
+                0,
+                LocalPlaylist(
+                    id = UUID.randomUUID().toString(),
+                    name = clean,
+                    videos = listOfNotNull(initialVideo)
+                )
+            )
+            prefs[Keys.PLAYLISTS_JSON] = json.encodeToString(current)
+        }
     }
 
-    suspend fun setPreferredQuality(height: Int) {
-        context.dataStore.edit { it[Keys.QUALITY] = height }
+    suspend fun addVideoToPlaylist(playlistId: String, video: VideoItem) {
+        context.dataStore.edit { prefs ->
+            val current = runCatching {
+                val raw = prefs[Keys.PLAYLISTS_JSON].orEmpty()
+                if (raw.isBlank()) emptyList() else json.decodeFromString<List<LocalPlaylist>>(raw)
+            }.getOrDefault(emptyList())
+            val updated = current.map { pl ->
+                if (pl.id == playlistId && pl.videos.none { it.videoId == video.videoId }) {
+                    pl.copy(videos = listOf(video) + pl.videos)
+                } else pl
+            }
+            prefs[Keys.PLAYLISTS_JSON] = json.encodeToString(updated)
+        }
     }
 
-    suspend fun setYoutubeCookie(cookie: String) {
-        context.dataStore.edit { it[Keys.YT_COOKIE] = cookie }
+    suspend fun deletePlaylist(playlistId: String) {
+        context.dataStore.edit { prefs ->
+            val current = runCatching {
+                val raw = prefs[Keys.PLAYLISTS_JSON].orEmpty()
+                if (raw.isBlank()) emptyList() else json.decodeFromString<List<LocalPlaylist>>(raw)
+            }.getOrDefault(emptyList())
+            prefs[Keys.PLAYLISTS_JSON] = json.encodeToString(current.filterNot { it.id == playlistId })
+        }
     }
+
+    suspend fun recordHistory(video: VideoItem) {
+        context.dataStore.edit { prefs ->
+            val current = runCatching {
+                val raw = prefs[Keys.HISTORY_JSON].orEmpty()
+                if (raw.isBlank()) emptyList() else json.decodeFromString<List<VideoItem>>(raw)
+            }.getOrDefault(emptyList()).filterNot { it.videoId == video.videoId }
+            prefs[Keys.HISTORY_JSON] = json.encodeToString((listOf(video) + current).take(40))
+        }
+    }
+
+    suspend fun setUiThemeStyle(style: UiThemeStyle) { context.dataStore.edit { it[Keys.UI_STYLE] = style.name } }
+    suspend fun setFeedLayoutMode(mode: FeedLayoutMode) { context.dataStore.edit { it[Keys.FEED_LAYOUT] = mode.name } }
+    suspend fun setDynamicThumbnailUi(enabled: Boolean) { context.dataStore.edit { it[Keys.DYNAMIC_THUMBNAIL] = enabled } }
+    suspend fun setBackgroundPlay(enabled: Boolean) { context.dataStore.edit { it[Keys.BG_PLAY] = enabled } }
+    suspend fun setAutoPip(enabled: Boolean) { context.dataStore.edit { it[Keys.AUTO_PIP] = enabled } }
+    suspend fun setPreferredQuality(height: Int) { context.dataStore.edit { it[Keys.QUALITY] = height } }
+    suspend fun setYoutubeCookie(cookie: String) { context.dataStore.edit { it[Keys.YT_COOKIE] = cookie } }
 }

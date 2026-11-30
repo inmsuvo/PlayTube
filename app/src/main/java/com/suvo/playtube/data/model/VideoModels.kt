@@ -36,6 +36,23 @@ data class VideoItem(
 )
 
 @Serializable
+data class PlaylistSummary(
+    val playlistId: String,
+    val title: String,
+    val subtitle: String = "",
+    val thumbnailUrl: String = "",
+    val videoCount: Int = 0,
+    val isLocal: Boolean = false
+)
+
+@Serializable
+data class LocalPlaylist(
+    val id: String,
+    val name: String,
+    val videos: List<VideoItem> = emptyList()
+)
+
+@Serializable
 data class HomeFeedResult(
     val chips: List<FilterChipItem> = emptyList(),
     val videos: List<VideoItem> = emptyList(),

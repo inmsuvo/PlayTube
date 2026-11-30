@@ -42,35 +42,26 @@ private suspend fun extractPaletteFromThumbnail(
 ): DynamicPaletteColors? = withContext(Dispatchers.IO) {
     runCatching {
         val loader = ImageLoader(context)
-        val request = ImageRequest.Builder(context)
-            .data(url)
-            .size(160, 90)
-            .allowHardware(false)
-            .build()
+        val request = ImageRequest.Builder(context).data(url).size(160, 90).allowHardware(false).build()
         val result = loader.execute(request) as? SuccessResult ?: return@runCatching null
         val bitmap = (result.drawable as? BitmapDrawable)?.bitmap ?: return@runCatching null
         val p = Palette.from(bitmap).generate()
 
-        val rawSeed = p.vibrantSwatch?.rgb
-            ?: p.lightVibrantSwatch?.rgb
-            ?: p.dominantSwatch?.rgb
-            ?: 0xFFEAC16C.toInt()
-        val rawDark = p.darkVibrantSwatch?.rgb
-            ?: p.darkMutedSwatch?.rgb
-            ?: rawSeed
+        val rawSeed = p.vibrantSwatch?.rgb ?: p.lightVibrantSwatch?.rgb ?: p.dominantSwatch?.rgb ?: 0xFFEAC16C.toInt()
+        val rawDark = p.darkVibrantSwatch?.rgb ?: p.darkMutedSwatch?.rgb ?: rawSeed
 
         val seed = Color(rawSeed)
         val dark = Color(rawDark)
 
         DynamicPaletteColors(
-            primary = lerp(seed, Color.White, 0.22f),
+            primary = lerp(seed, Color.White, 0.24f),
             primaryContainer = lerp(dark, Color(0xFF17130B), 0.45f),
-            background = lerp(dark, Color(0xFF12100C), 0.88f),
-            surfaceLow = lerp(dark, Color(0xFF1C1813), 0.84f),
-            surfaceHigh = lerp(dark, Color(0xFF2B261E), 0.78f),
-            surfaceHighest = lerp(dark, Color(0xFF383228), 0.74f),
-            ambientTop = lerp(dark, Color(0xFF17130B), 0.52f),
-            glassSurface = lerp(dark, Color(0xFF28231B), 0.76f).copy(alpha = 0.76f)
+            background = lerp(dark, Color(0xFF100E0A), 0.88f),
+            surfaceLow = lerp(dark, Color(0xFF1C1813), 0.82f),
+            surfaceHigh = lerp(dark, Color(0xFF2B261E), 0.76f),
+            surfaceHighest = lerp(dark, Color(0xFF383228), 0.72f),
+            ambientTop = lerp(dark, Color(0xFF17130B), 0.48f),
+            glassSurface = lerp(dark, Color(0xFF28231B), 0.72f).copy(alpha = 0.72f)
         )
     }.getOrNull()
 }

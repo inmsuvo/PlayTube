@@ -50,7 +50,6 @@ class StreamResolver(
                 return it
             }
         }
-
         val resolved = runCatching { resolveViaNewPipe(videoId) }
             .recoverCatching { resolveViaInnerTubeIos(videoId) }
             .recoverCatching { resolveViaInnerTubeAndroid(videoId) }

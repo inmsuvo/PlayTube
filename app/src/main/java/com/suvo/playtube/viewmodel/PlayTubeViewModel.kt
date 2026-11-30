@@ -10,6 +10,8 @@ import com.suvo.playtube.data.model.AppSettings
 import com.suvo.playtube.data.model.DownloadRecord
 import com.suvo.playtube.data.model.FeedLayoutMode
 import com.suvo.playtube.data.model.FilterChipItem
+import com.suvo.playtube.data.model.LocalPlaylist
+import com.suvo.playtube.data.model.PlaylistSummary
 import com.suvo.playtube.data.model.StreamOption
 import com.suvo.playtube.data.model.UiThemeStyle
 import com.suvo.playtube.data.model.VideoItem
@@ -31,6 +33,7 @@ data class HomeUiState(
     val videos: List<VideoItem> = emptyList(),
     val continuationToken: String? = null,
     val isLoading: Boolean = true,
+    val isRefreshing: Boolean = false,
     val isPaginating: Boolean = false,
     val isSearchActive: Boolean = false,
     val searchQuery: String = "",
@@ -50,9 +53,16 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     private var suggestionJob: Job? = null
 
     val settings: StateFlow<AppSettings> = preferences.settingsFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = AppSettings()
+        viewModelScope, SharingStarted.WhileSubscribed(5000), AppSettings()
+    )
+    val favorites: StateFlow<List<VideoItem>> = preferences.favoritesFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+    val localPlaylists: StateFlow<List<LocalPlaylist>> = preferences.localPlaylistsFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+    val watchHistory: StateFlow<List<VideoItem>> = preferences.historyFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
     )
 
     val playbackState = playerController.uiState
@@ -62,6 +72,9 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
 
     private val _homeState = MutableStateFlow(HomeUiState())
     val homeState: StateFlow<HomeUiState> = _homeState.asStateFlow()
+
+    private val _ytPlaylists = MutableStateFlow<List<PlaylistSummary>>(emptyList())
+    val ytPlaylists: StateFlow<List<PlaylistSummary>> = _ytPlaylists.asStateFlow()
 
     private val _isPlayerExpanded = MutableStateFlow(false)
     val isPlayerExpanded: StateFlow<Boolean> = _isPlayerExpanded.asStateFlow()
@@ -74,7 +87,35 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
             val initialSettings = preferences.settingsFlow.first()
             repository.setCookie(initialSettings.youtubeCookie)
             refreshHome()
+            if (initialSettings.isSignedIn) refreshYoutubePlaylists()
         }
+    }
+
+    fun toggleFavorite(video: VideoItem) = viewModelScope.launch { preferences.toggleFavorite(video) }
+    fun createPlaylist(name: String, initialVideo: VideoItem? = null) = viewModelScope.launch { preferences.createPlaylist(name, initialVideo) }
+    fun addVideoToPlaylist(playlistId: String, video: VideoItem) = viewModelScope.launch { preferences.addVideoToPlaylist(playlistId, video) }
+    fun deletePlaylist(playlistId: String) = viewModelScope.launch { preferences.deletePlaylist(playlistId) }
+
+    fun refreshYoutubePlaylists() {
+        viewModelScope.launch {
+            _ytPlaylists.value = repository.loadYoutubePlaylists()
+        }
+    }
+
+    fun playYoutubePlaylist(playlistId: String) {
+        viewModelScope.launch {
+            val videos = repository.loadPlaylistVideos(playlistId)
+            if (videos.isNotEmpty()) {
+                playPlaylist(videos, 0)
+            }
+        }
+    }
+
+    fun playPlaylist(videos: List<VideoItem>, startIndex: Int = 0) {
+        if (videos.isEmpty()) return
+        viewModelScope.launch { preferences.recordHistory(videos[startIndex.coerceIn(videos.indices)]) }
+        playerController.playPlaylist(videos, startIndex, settings.value.preferredQualityHeight)
+        _isPlayerExpanded.value = true
     }
 
     fun toggleInlineSearch(active: Boolean) {
@@ -105,24 +146,13 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
         val q = (overrideQuery ?: _homeState.value.searchQuery).trim()
         if (q.isBlank()) return
         suggestionJob?.cancel()
-        _homeState.value = _homeState.value.copy(
-            searchQuery = q,
-            suggestions = emptyList(),
-            isSearching = true,
-            error = null
-        )
+        _homeState.value = _homeState.value.copy(searchQuery = q, suggestions = emptyList(), isSearching = true, error = null)
         viewModelScope.launch {
             runCatching {
                 val res = repository.searchVideos(q)
-                _homeState.value = _homeState.value.copy(
-                    searchResults = res.videos,
-                    isSearching = false
-                )
+                _homeState.value = _homeState.value.copy(searchResults = res.videos, isSearching = false)
             }.onFailure { err ->
-                _homeState.value = _homeState.value.copy(
-                    isSearching = false,
-                    error = err.message ?: "Search failed"
-                )
+                _homeState.value = _homeState.value.copy(isSearching = false, error = err.message ?: "Search failed")
             }
         }
     }
@@ -136,6 +166,7 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
             repository.setCookie(cookie)
             _showWebSignIn.value = false
             refreshHome()
+            refreshYoutubePlaylists()
         }
     }
 
@@ -147,16 +178,18 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
             }
             preferences.setYoutubeCookie("")
             repository.setCookie("")
+            _ytPlaylists.value = emptyList()
             refreshHome()
         }
     }
 
-    fun refreshHome(chip: FilterChipItem? = null) {
+    fun refreshHome(chip: FilterChipItem? = null, isPullRefresh: Boolean = false) {
         viewModelScope.launch {
             _homeState.value = _homeState.value.copy(
-                isLoading = true,
+                isLoading = !isPullRefresh && _homeState.value.videos.isEmpty(),
+                isRefreshing = isPullRefresh,
                 error = null,
-                selectedChipTitle = chip?.title
+                selectedChipTitle = chip?.title ?: _homeState.value.selectedChipTitle
             )
             runCatching {
                 val feed = repository.loadHomeFeed(chip = chip)
@@ -166,11 +199,13 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
                     selectedChipTitle = chip?.title ?: mergedChips.firstOrNull { it.selected }?.title ?: mergedChips.firstOrNull()?.title,
                     videos = feed.videos,
                     continuationToken = feed.continuationToken,
-                    isLoading = false
+                    isLoading = false,
+                    isRefreshing = false
                 )
             }.onFailure { err ->
                 _homeState.value = _homeState.value.copy(
                     isLoading = false,
+                    isRefreshing = false,
                     error = err.message ?: "Failed to load feed"
                 )
             }
@@ -198,6 +233,7 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun playVideo(video: VideoItem, expandPlayer: Boolean = true) {
+        viewModelScope.launch { preferences.recordHistory(video) }
         playerController.playVideo(video, settings.value.preferredQualityHeight)
         if (expandPlayer) _isPlayerExpanded.value = true
     }

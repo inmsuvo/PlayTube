@@ -2,6 +2,7 @@ package com.suvo.playtube.data.innertube
 
 import com.suvo.playtube.data.model.FilterChipItem
 import com.suvo.playtube.data.model.HomeFeedResult
+import com.suvo.playtube.data.model.PlaylistSummary
 import com.suvo.playtube.data.model.VideoItem
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -43,6 +44,9 @@ object YouTubeParser {
             obj["gridVideoRenderer"]?.jsonObject?.let { v ->
                 parseVideoObject(v)?.let { videos.putIfAbsent(it.videoId, it) }
             }
+            obj["playlistVideoRenderer"]?.jsonObject?.let { v ->
+                parseVideoObject(v)?.let { videos.putIfAbsent(it.videoId, it) }
+            }
             obj["lockupViewModel"]?.jsonObject?.let { lockup ->
                 parseLockupViewModel(lockup)?.let { videos.putIfAbsent(it.videoId, it) }
             }
@@ -63,63 +67,77 @@ object YouTubeParser {
         )
     }
 
-    fun parseSearchResponse(root: JsonObject): HomeFeedResult = parseHomeResponse(root)
+    fun parseUserPlaylists(root: JsonObject): List<PlaylistSummary> {
+        val result = LinkedHashMap<String, PlaylistSummary>()
+        walk(root) { obj ->
+            obj["gridPlaylistRenderer"]?.jsonObject?.let { pl ->
+                val id = pl["playlistId"]?.jsonPrimitive?.contentOrNull ?: return@let
+                val title = readText(pl["title"])
+                val count = readText(pl["videoCountShortText"]).filter { it.isDigit() }.toIntOrNull() ?: 0
+                val thumb = pl["thumbnail"]?.jsonObject?.get("thumbnails")?.jsonArray
+                    ?.lastOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (title.isNotBlank()) {
+                    result.putIfAbsent(id, PlaylistSummary(id, title, "YouTube Playlist", thumb, count, isLocal = false))
+                }
+            }
+            obj["lockupViewModel"]?.jsonObject?.let { lockup ->
+                val type = lockup["contentType"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (type.contains("PLAYLIST", ignoreCase = true)) {
+                    val id = lockup["contentId"]?.jsonPrimitive?.contentOrNull ?: return@let
+                    val title = lockup["metadata"]?.jsonObject?.get("lockupMetadataViewModel")?.jsonObject
+                        ?.get("title")?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val thumb = lockup["contentImage"]?.jsonObject?.get("collectionThumbnailViewModel")?.jsonObject
+                        ?.get("primaryThumbnail")?.jsonObject?.get("thumbnailViewModel")?.jsonObject
+                        ?.get("image")?.jsonObject?.get("sources")?.jsonArray
+                        ?.lastOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull.orEmpty()
+                    if (title.isNotBlank()) {
+                        result.putIfAbsent(id, PlaylistSummary(id, title, "YouTube Playlist", thumb, 0, isLocal = false))
+                    }
+                }
+            }
+        }
+        return result.values.toList()
+    }
 
+    fun parseSearchResponse(root: JsonObject): HomeFeedResult = parseHomeResponse(root)
     fun parseRelatedVideos(root: JsonObject): List<VideoItem> = parseHomeResponse(root).videos
 
     private fun parseLockupViewModel(lockup: JsonObject): VideoItem? {
         val contentType = lockup["contentType"]?.jsonPrimitive?.contentOrNull.orEmpty()
         if (contentType.isNotBlank() && !contentType.contains("VIDEO", ignoreCase = true)) return null
-
         val videoId = lockup["contentId"]?.jsonPrimitive?.contentOrNull ?: return null
         if (videoId.length != 11) return null
 
-        val meta = lockup["metadata"]?.jsonObject
-            ?.get("lockupMetadataViewModel")?.jsonObject
-        val title = meta?.get("title")?.jsonObject
-            ?.get("content")?.jsonPrimitive?.contentOrNull.orEmpty()
+        val meta = lockup["metadata"]?.jsonObject?.get("lockupMetadataViewModel")?.jsonObject
+        val title = meta?.get("title")?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull.orEmpty()
         if (title.isBlank()) return null
 
-        val rows = meta?.get("metadata")?.jsonObject
-            ?.get("contentMetadataViewModel")?.jsonObject
+        val rows = meta?.get("metadata")?.jsonObject?.get("contentMetadataViewModel")?.jsonObject
             ?.get("metadataRows")?.jsonArray.orEmpty()
-
         val rowTexts = rows.mapNotNull { row ->
             row.jsonObject["metadataParts"]?.jsonArray
                 ?.mapNotNull { it.jsonObject["text"]?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull }
                 ?.joinToString(" • ")
         }
-
         val channel = rowTexts.getOrElse(0) { "YouTube" }
         val viewsAndTime = rowTexts.getOrElse(1) { "" }
 
-        val thumbUrl = lockup["contentImage"]?.jsonObject
-            ?.get("thumbnailViewModel")?.jsonObject
-            ?.get("image")?.jsonObject
-            ?.get("sources")?.jsonArray
-            ?.lastOrNull()?.jsonObject
-            ?.get("url")?.jsonPrimitive?.contentOrNull
+        val thumbUrl = lockup["contentImage"]?.jsonObject?.get("thumbnailViewModel")?.jsonObject
+            ?.get("image")?.jsonObject?.get("sources")?.jsonArray
+            ?.lastOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull
             ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
 
-        val duration = lockup["contentImage"]?.jsonObject
-            ?.get("thumbnailViewModel")?.jsonObject
-            ?.get("overlays")?.jsonArray
-            ?.firstNotNullOfOrNull { overlay ->
+        val duration = lockup["contentImage"]?.jsonObject?.get("thumbnailViewModel")?.jsonObject
+            ?.get("overlays")?.jsonArray?.firstNotNullOfOrNull { overlay ->
                 overlay.jsonObject["thumbnailOverlayBadgeViewModel"]?.jsonObject
-                    ?.get("thumbnailBadges")?.jsonArray
-                    ?.firstOrNull()?.jsonObject
-                    ?.get("thumbnailBadgeViewModel")?.jsonObject
-                    ?.get("text")?.jsonPrimitive?.contentOrNull
+                    ?.get("thumbnailBadges")?.jsonArray?.firstOrNull()?.jsonObject
+                    ?.get("thumbnailBadgeViewModel")?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
             }.orEmpty()
 
-        val avatar = meta?.get("image")?.jsonObject
-            ?.get("decoratedAvatarViewModel")?.jsonObject
-            ?.get("avatar")?.jsonObject
-            ?.get("avatarViewModel")?.jsonObject
-            ?.get("image")?.jsonObject
-            ?.get("sources")?.jsonArray
-            ?.lastOrNull()?.jsonObject
-            ?.get("url")?.jsonPrimitive?.contentOrNull
+        val avatar = meta?.get("image")?.jsonObject?.get("decoratedAvatarViewModel")?.jsonObject
+            ?.get("avatar")?.jsonObject?.get("avatarViewModel")?.jsonObject
+            ?.get("image")?.jsonObject?.get("sources")?.jsonArray
+            ?.lastOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull
 
         return VideoItem(
             videoId = videoId,
@@ -145,18 +163,14 @@ object YouTubeParser {
         val views = readText(obj["shortViewCountText"]).ifBlank { readText(obj["viewCountText"]) }
         val published = readText(obj["publishedTimeText"])
 
-        val thumbUrl = obj["thumbnail"]?.jsonObject
-            ?.get("thumbnails")?.jsonArray
-            ?.lastOrNull()?.jsonObject
-            ?.get("url")?.jsonPrimitive?.contentOrNull
+        val thumbUrl = obj["thumbnail"]?.jsonObject?.get("thumbnails")?.jsonArray
+            ?.lastOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull
             ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
 
         val avatarUrl = obj["channelThumbnailSupportedRenderers"]?.jsonObject
             ?.get("channelThumbnailWithLinkRenderer")?.jsonObject
-            ?.get("thumbnail")?.jsonObject
-            ?.get("thumbnails")?.jsonArray
-            ?.lastOrNull()?.jsonObject
-            ?.get("url")?.jsonPrimitive?.contentOrNull
+            ?.get("thumbnail")?.jsonObject?.get("thumbnails")?.jsonArray
+            ?.lastOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull
 
         val isLive = duration.isBlank() && views.contains("watching", ignoreCase = true)
 

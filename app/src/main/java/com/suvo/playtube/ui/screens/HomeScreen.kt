@@ -1,5 +1,6 @@
 package com.suvo.playtube.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -7,6 +8,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +29,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -35,17 +36,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NorthWest
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.carousel.HorizontalCenteredHeroCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -79,20 +85,23 @@ import com.suvo.playtube.ui.theme.SuvoGlassSurface
 import com.suvo.playtube.ui.theme.backdropBlurIf
 import com.suvo.playtube.viewmodel.HomeUiState
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     state: HomeUiState,
     layoutMode: FeedLayoutMode,
     isSignedIn: Boolean,
+    favoriteIds: Set<String>,
     onSelectChip: (FilterChipItem) -> Unit,
     onToggleLayout: () -> Unit,
     onToggleSearch: (Boolean) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onSubmitSearch: (String?) -> Unit,
-    onRefresh: () -> Unit,
+    onPullRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onOpenSignIn: () -> Unit,
     onVideoClick: (VideoItem) -> Unit,
+    onToggleFavorite: (VideoItem) -> Unit,
     onPlayAudioClick: (VideoItem) -> Unit,
     onDownloadClick: (VideoItem) -> Unit
 ) {
@@ -104,7 +113,7 @@ fun HomeScreen(
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 24 }
     }
     val topBarAlpha by animateFloatAsState(
-        targetValue = if (scrolled || state.isSearchActive) 0.92f else 0f,
+        targetValue = if (scrolled || state.isSearchActive) 0.90f else 0f,
         animationSpec = tween(280),
         label = "topBarAlpha"
     )
@@ -122,24 +131,24 @@ fun HomeScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // z0: Full-bleed edge-to-edge scrolling content (blurs when sheet is open)
-        Box(
+        // z0: PullToRefreshBox wrapping scrolling Home / Search content
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshing || state.isSearching,
+            onRefresh = {
+                if (state.isSearchActive && state.searchQuery.isNotBlank()) onSubmitSearch(null)
+                else onPullRefresh()
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .backdropBlurIf(menuVideo != null, radiusPx = 28f)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(palette.ambientTop, palette.background, palette.background)
-                    )
-                )
         ) {
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(top = 104.dp, bottom = 160.dp),
+                contentPadding = PaddingValues(top = 104.dp, bottom = 164.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 if (state.isSearchActive) {
-                    if (state.isSearching) {
+                    if (state.isSearching && state.searchResults.isEmpty()) {
                         item(key = "search_skeleton") { HomeSkeletonFeed() }
                     } else if (state.searchResults.isNotEmpty()) {
                         item(key = "search_title") {
@@ -190,38 +199,89 @@ fun HomeScreen(
                     } else if (state.error != null && state.videos.isEmpty()) {
                         item(key = "error_box") {
                             SuvoGlassSurface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = PlayTubeTokens.HorizontalPadding),
-                                onClick = onRefresh
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = PlayTubeTokens.HorizontalPadding),
+                                onClick = onPullRefresh
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(22.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
+                                Column(modifier = Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(state.error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                                     Spacer(modifier = Modifier.height(8.dp))
-                                    Text("Tap to retry", style = MaterialTheme.typography.labelMedium, color = palette.primary)
+                                    Text("Pull down or tap to retry", style = MaterialTheme.typography.labelMedium, color = palette.primary)
                                 }
                             }
                         }
                     } else if (state.videos.isNotEmpty()) {
-                        val heroVideos = state.videos.take(4)
-                        val quickRail = state.videos.drop(4).take(8)
-                        val restVideos = state.videos.drop(12).ifEmpty { state.videos.drop(4) }
+                        val heroVideos = state.videos.take(6)
+                        val quickRail = state.videos.drop(6).take(8)
+                        val restVideos = state.videos.drop(14).ifEmpty { state.videos.drop(6) }
 
-                        // 1. Featured Spotlight Horizontal Carousel
-                        item(key = "hero_carousel") {
-                            LazyRow(
+                        // 1. Material 3 HorizontalCenteredHeroCarousel (just like M3 Hero Carousel!)
+                        item(key = "m3_hero_carousel") {
+                            val carouselState = rememberCarouselState { heroVideos.size }
+                            HorizontalCenteredHeroCarousel(
+                                state = carouselState,
+                                itemSpacing = 10.dp,
                                 contentPadding = PaddingValues(horizontal = PlayTubeTokens.HorizontalPadding),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                items(heroVideos, key = { "hero_${it.videoId}" }) { video ->
-                                    FeaturedHeroCard(
-                                        video = video,
-                                        onClick = { onVideoClick(video) },
-                                        onMoreClick = { menuVideo = video }
+                                modifier = Modifier.fillMaxWidth().height(216.dp)
+                            ) { index ->
+                                val video = heroVideos[index]
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .maskClip(G2SquircleShape(28.dp))
+                                        .clickable { onVideoClick(video) }
+                                ) {
+                                    AsyncImage(
+                                        model = video.thumbnailUrl,
+                                        contentDescription = video.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
                                     )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    listOf(Color.Transparent, Color(0x33000000), Color(0xE014110B))
+                                                )
+                                            )
+                                    )
+                                    if (video.durationText.isNotBlank()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(10.dp)
+                                                .clip(G2SquircleShape(10.dp))
+                                                .background(if (video.isLive) palette.primary else Color(0xB3000000))
+                                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        ) {
+                                            Text(
+                                                text = video.durationText,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (video.isLive) Color(0xFF17130B) else Color.White
+                                            )
+                                        }
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .fillMaxWidth()
+                                            .padding(14.dp)
+                                    ) {
+                                        Text(
+                                            text = video.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = Color.White,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = listOf(video.channelName, video.viewCountText).filter { it.isNotBlank() }.joinToString(" • "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White.copy(alpha = 0.80f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -242,51 +302,41 @@ fun HomeScreen(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     items(quickRail, key = { "rail_${it.videoId}" }) { video ->
-                                        CompactRailCard(
-                                            video = video,
-                                            onClick = { onVideoClick(video) }
-                                        )
+                                        CompactRailCard(video = video, onClick = { onVideoClick(video) })
                                     }
                                 }
                             }
                         }
 
-                        // 3. Discover Section with Grid / List Switcher
+                        // 3. Discover Section with Animated Grid / List Switcher
                         item(key = "discover_header") {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = PlayTubeTokens.HorizontalPadding),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = PlayTubeTokens.HorizontalPadding),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "Discover",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onBackground
-                                )
+                                Text("Discover", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
                                 SuvoGlassSurface(
                                     cornerRadius = PlayTubeTokens.PillRadius,
                                     elevated = true,
                                     liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
                                     onClick = onToggleLayout
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = if (layoutMode == FeedLayoutMode.GRID) Icons.Rounded.GridView else Icons.Rounded.ViewAgenda,
-                                            contentDescription = "Switch Layout",
-                                            tint = palette.primary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = if (layoutMode == FeedLayoutMode.GRID) "Grid" else "List",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = palette.primary
-                                        )
+                                    AnimatedContent(
+                                        targetState = layoutMode,
+                                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                                        label = "layoutIcon"
+                                    ) { mode ->
+                                        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = if (mode == FeedLayoutMode.GRID) Icons.Rounded.GridView else Icons.Rounded.ViewAgenda,
+                                                contentDescription = "Switch Layout",
+                                                tint = palette.primary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(if (mode == FeedLayoutMode.GRID) "Grid" else "List", style = MaterialTheme.typography.labelSmall, color = palette.primary)
+                                        }
                                     }
                                 }
                             }
@@ -296,9 +346,7 @@ fun HomeScreen(
                             val pairs = restVideos.chunked(2)
                             items(pairs, key = { row -> row.joinToString("_") { it.videoId } }) { pair ->
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = PlayTubeTokens.HorizontalPadding),
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = PlayTubeTokens.HorizontalPadding),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     pair.forEach { video ->
@@ -314,11 +362,7 @@ fun HomeScreen(
                             }
                         } else {
                             items(restVideos, key = { "list_${it.videoId}" }) { video ->
-                                EditorialListRow(
-                                    video = video,
-                                    onClick = { onVideoClick(video) },
-                                    onMoreClick = { menuVideo = video }
-                                )
+                                EditorialListRow(video = video, onClick = { onVideoClick(video) }, onMoreClick = { menuVideo = video })
                             }
                         }
                     }
@@ -326,9 +370,7 @@ fun HomeScreen(
                     if (state.isPaginating) {
                         item(key = "paginate_skeleton") {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = PlayTubeTokens.HorizontalPadding),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = PlayTubeTokens.HorizontalPadding),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 ShimmerSkeletonBox(modifier = Modifier.weight(1f).height(140.dp))
@@ -340,14 +382,14 @@ fun HomeScreen(
             }
         }
 
-        // z2 + z3: Progressive Top Bar + Inline Compact Search + Autocomplete Dropdown
+        // z2 + z3: Progressive Top Bar + Inline Compact Search + Autocomplete
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .zIndex(3f)
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(
+                        listOf(
                             palette.surfaceHigh.copy(alpha = topBarAlpha),
                             palette.surfaceHigh.copy(alpha = topBarAlpha * 0.72f),
                             Color.Transparent
@@ -359,9 +401,7 @@ fun HomeScreen(
         ) {
             if (!state.isSearchActive) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -372,19 +412,9 @@ fun HomeScreen(
                             tint = if (isSignedIn) palette.primary else MaterialTheme.colorScheme.onSurface
                         )
                     }
-
-                    Text(
-                        text = "PlayTube",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-
+                    Text("PlayTube", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
                     SuvoGlassIconButton(onClick = { onToggleSearch(true) }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = "Search",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
+                        Icon(Icons.Rounded.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.onSurface)
                     }
                 }
             } else {
@@ -392,30 +422,14 @@ fun HomeScreen(
                     cornerRadius = PlayTubeTokens.FieldRadius,
                     elevated = true,
                     liquidStyle = LiquidStyle(pressScale = 3.dp, maxDragScale = 3.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
+                    modifier = Modifier.fillMaxWidth().height(52.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = palette.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
+                    Row(modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Search, contentDescription = null, tint = palette.primary, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(10.dp))
                         Box(modifier = Modifier.weight(1f)) {
                             if (state.searchQuery.isEmpty()) {
-                                Text(
-                                    text = "Search videos, music, channels...",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-                                )
+                                Text("Search videos, music, channels...", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             BasicTextField(
                                 value = state.searchQuery,
@@ -442,9 +456,7 @@ fun HomeScreen(
                     SuvoGlassSurface(
                         cornerRadius = 22.dp,
                         elevated = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp)
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                     ) {
                         Column(modifier = Modifier.padding(vertical = 6.dp)) {
                             state.suggestions.forEach { keyword ->
@@ -455,29 +467,10 @@ fun HomeScreen(
                                         .padding(horizontal = 16.dp, vertical = 11.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Search,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(17.dp)
-                                    )
+                                    Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
                                     Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = keyword,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Icon(
-                                        imageVector = Icons.Rounded.NorthWest,
-                                        contentDescription = "Fill",
-                                        tint = palette.primary,
-                                        modifier = Modifier
-                                            .size(16.dp)
-                                            .clickable { onSearchQueryChange(keyword) }
-                                    )
+                                    Text(keyword, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    Icon(Icons.Rounded.NorthWest, contentDescription = "Fill", tint = palette.primary, modifier = Modifier.size(16.dp).clickable { onSearchQueryChange(keyword) })
                                 }
                             }
                         }
@@ -486,42 +479,47 @@ fun HomeScreen(
             }
         }
 
-        // z4: In-screen Glass Sheet Overlay (blurs real Home content behind it!)
+        // z4: In-tree Glass Sheet Overlay
         menuVideo?.let { video ->
+            val isFav = video.videoId in favoriteIds
             Box(modifier = Modifier.fillMaxSize().zIndex(4f)) {
-                SuvoGlassSheetOverlay(
-                    title = video.title,
-                    onDismiss = { menuVideo = null }
-                ) {
+                SuvoGlassSheetOverlay(title = video.title, onDismiss = { menuVideo = null }) {
                     SuvoGlassSurface(
                         cornerRadius = PlayTubeTokens.RowRadius,
                         liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                        onClick = {
-                            onPlayAudioClick(video)
-                            menuVideo = null
-                        },
+                        onClick = { onToggleFavorite(video); menuVideo = null },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Headphones, contentDescription = null, tint = palette.primary)
+                            Icon(if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, contentDescription = null, tint = palette.primary)
                             Spacer(modifier = Modifier.width(14.dp))
-                            Text("Play in Background Audio", style = MaterialTheme.typography.bodyLarge)
+                            Text(if (isFav) "Remove from Favorites" else "Add to Favorites", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     SuvoGlassSurface(
                         cornerRadius = PlayTubeTokens.RowRadius,
                         liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                        onClick = {
-                            onDownloadClick(video)
-                            menuVideo = null
-                        },
+                        onClick = { onPlayAudioClick(video); menuVideo = null },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Headphones, contentDescription = null, tint = palette.primary)
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Text("Play in Background Audio", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    SuvoGlassSurface(
+                        cornerRadius = PlayTubeTokens.RowRadius,
+                        liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
+                        onClick = { onDownloadClick(video); menuVideo = null },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Download, contentDescription = null, tint = palette.primary)
                             Spacer(modifier = Modifier.width(14.dp))
-                            Text("Download for Offline", style = MaterialTheme.typography.bodyLarge)
+                            Text("Download for Offline", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
                 }
@@ -531,268 +529,77 @@ fun HomeScreen(
 }
 
 @Composable
-private fun FeaturedHeroCard(
-    video: VideoItem,
-    onClick: () -> Unit,
-    onMoreClick: () -> Unit
-) {
+private fun CompactRailCard(video: VideoItem, onClick: () -> Unit) {
     val palette = LocalDynamicPalette.current
-    val shape = remember { G2SquircleShape(26.dp) }
-
-    Box(
-        modifier = Modifier
-            .width(308.dp)
-            .aspectRatio(16f / 10f)
-            .clip(shape)
-            .background(palette.surfaceLow)
-            .clickable(onClick = onClick)
-    ) {
-        AsyncImage(
-            model = video.thumbnailUrl,
-            contentDescription = video.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, Color(0x44000000), Color(0xE614110B))
-                    )
-                )
-        )
-        if (video.durationText.isNotBlank()) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(10.dp)
-                    .clip(G2SquircleShape(10.dp))
-                    .background(if (video.isLive) palette.primary else Color(0xB3000000))
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
-            ) {
-                Text(
-                    text = video.durationText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (video.isLive) Color(0xFF17130B) else Color.White
-                )
-            }
-        }
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = video.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = listOf(video.channelName, video.viewCountText).filter { it.isNotBlank() }.joinToString(" • "),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.78f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            IconButton(onClick = onMoreClick, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Rounded.MoreVert, contentDescription = "More", tint = Color.White)
-            }
-        }
-    }
-}
-
-@Composable
-private fun CompactRailCard(
-    video: VideoItem,
-    onClick: () -> Unit
-) {
-    val palette = LocalDynamicPalette.current
-    Column(
-        modifier = Modifier
-            .width(172.dp)
-            .clickable(onClick = onClick)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                .clip(G2SquircleShape(18.dp))
-                .background(palette.surfaceLow)
-        ) {
-            AsyncImage(
-                model = video.thumbnailUrl,
-                contentDescription = video.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+    Column(modifier = Modifier.width(172.dp).clickable(onClick = onClick)) {
+        Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(G2SquircleShape(18.dp)).background(palette.surfaceLow)) {
+            AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (video.durationText.isNotBlank()) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(6.dp)
-                        .clip(G2SquircleShape(8.dp))
-                        .background(Color(0xB3000000))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
+                Box(modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(G2SquircleShape(8.dp)).background(Color(0xB3000000)).padding(horizontal = 6.dp, vertical = 2.dp)) {
                     Text(video.durationText, style = MaterialTheme.typography.labelSmall, color = Color.White)
                 }
             }
         }
         Spacer(modifier = Modifier.height(7.dp))
-        Text(
-            text = video.title,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = video.channelName,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Text(video.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(video.channelName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-private fun GridVideoCard(
-    video: VideoItem,
-    onClick: () -> Unit,
-    onMoreClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
+private fun GridVideoCard(video: VideoItem, onClick: () -> Unit, onMoreClick: () -> Unit, modifier: Modifier = Modifier) {
     val palette = LocalDynamicPalette.current
     Column(
         modifier = modifier
             .clip(G2SquircleShape(20.dp))
-            .background(palette.surfaceLow)
+            .background(palette.surfaceLow.copy(alpha = 0.80f))
             .clickable(onClick = onClick)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 10f)
-        ) {
-            AsyncImage(
-                model = video.thumbnailUrl,
-                contentDescription = video.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+        Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f)) {
+            AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (video.durationText.isNotBlank()) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(6.dp)
-                        .clip(G2SquircleShape(8.dp))
-                        .background(Color(0xCC000000))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
+                Box(modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(G2SquircleShape(8.dp)).background(Color(0xCC000000)).padding(horizontal = 6.dp, vertical = 2.dp)) {
                     Text(video.durationText, style = MaterialTheme.typography.labelSmall, color = Color.White)
                 }
             }
         }
         Column(modifier = Modifier.padding(10.dp)) {
-            Text(
-                text = video.title,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            Text(video.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(modifier = Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = video.channelName,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Icon(
-                    imageVector = Icons.Rounded.MoreVert,
-                    contentDescription = "More",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(16.dp)
-                        .clickable(onClick = onMoreClick)
-                )
+                Text(video.channelName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Icon(Icons.Rounded.MoreVert, contentDescription = "More", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp).clickable(onClick = onMoreClick))
             }
         }
     }
 }
 
 @Composable
-private fun EditorialListRow(
-    video: VideoItem,
-    onClick: () -> Unit,
-    onMoreClick: () -> Unit
-) {
+private fun EditorialListRow(video: VideoItem, onClick: () -> Unit, onMoreClick: () -> Unit) {
     val palette = LocalDynamicPalette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = PlayTubeTokens.HorizontalPadding)
             .clip(G2SquircleShape(20.dp))
-            .background(palette.surfaceLow)
+            .background(palette.surfaceLow.copy(alpha = 0.80f))
             .clickable(onClick = onClick)
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .width(136.dp)
-                .aspectRatio(16f / 9f)
-                .clip(G2SquircleShape(14.dp))
-                .background(palette.surfaceHigh)
-        ) {
-            AsyncImage(
-                model = video.thumbnailUrl,
-                contentDescription = video.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+        Box(modifier = Modifier.width(136.dp).aspectRatio(16f / 9f).clip(G2SquircleShape(14.dp)).background(palette.surfaceHigh)) {
+            AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (video.durationText.isNotBlank()) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(5.dp)
-                        .clip(G2SquircleShape(6.dp))
-                        .background(Color(0xCC000000))
-                        .padding(horizontal = 5.dp, vertical = 2.dp)
-                ) {
+                Box(modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(G2SquircleShape(6.dp)).background(Color(0xCC000000)).padding(horizontal = 5.dp, vertical = 2.dp)) {
                     Text(video.durationText, style = MaterialTheme.typography.labelSmall, color = Color.White)
                 }
             }
         }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = video.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            Text(video.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = listOf(video.channelName, video.viewCountText).filter { it.isNotBlank() }.joinToString(" • "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Text(listOf(video.channelName, video.viewCountText).filter { it.isNotBlank() }.joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         IconButton(onClick = onMoreClick, modifier = Modifier.size(30.dp)) {
             Icon(Icons.Rounded.MoreVert, contentDescription = "More", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
@@ -803,19 +610,13 @@ private fun EditorialListRow(
 @Composable
 private fun HomeSkeletonFeed() {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = PlayTubeTokens.HorizontalPadding),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = PlayTubeTokens.HorizontalPadding),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        ShimmerSkeletonBox(modifier = Modifier.fillMaxWidth().height(190.dp), cornerRadius = 26.dp)
+        ShimmerSkeletonBox(modifier = Modifier.fillMaxWidth().height(210.dp), cornerRadius = 28.dp)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ShimmerSkeletonBox(modifier = Modifier.weight(1f).height(110.dp), cornerRadius = 18.dp)
             ShimmerSkeletonBox(modifier = Modifier.weight(1f).height(110.dp), cornerRadius = 18.dp)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ShimmerSkeletonBox(modifier = Modifier.weight(1f).height(150.dp), cornerRadius = 20.dp)
-            ShimmerSkeletonBox(modifier = Modifier.weight(1f).height(150.dp), cornerRadius = 20.dp)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ShimmerSkeletonBox(modifier = Modifier.weight(1f).height(150.dp), cornerRadius = 20.dp)

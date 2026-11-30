@@ -41,12 +41,9 @@ class FloatingPlayerService : Service() {
 
     private fun attachFloatingWindow() {
         val density = resources.displayMetrics.density
-        val widthPx = (256 * density).toInt()
-        val heightPx = (144 * density).toInt()
-
         val params = WindowManager.LayoutParams(
-            widthPx,
-            heightPx,
+            (256 * density).toInt(),
+            (144 * density).toInt(),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
@@ -66,13 +63,7 @@ class FloatingPlayerService : Service() {
             player = PlayTubeApp.instance.playerController.exoPlayer
         }
         playerView = pv
-        container.addView(
-            pv,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )
+        container.addView(pv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
         val controlsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -81,33 +72,28 @@ class FloatingPlayerService : Service() {
         }
 
         val playPauseBtn = ImageButton(this).apply {
-            setBackgroundColor(0x88000000.toInt())
+            setBackgroundColor(0x55000000)
             setImageResource(android.R.drawable.ic_media_pause)
             setOnClickListener {
                 PlayTubeApp.instance.playerController.togglePlayPause()
                 val playing = PlayTubeApp.instance.playerController.exoPlayer.isPlaying
-                setImageResource(
-                    if (playing) android.R.drawable.ic_media_pause
-                    else android.R.drawable.ic_media_play
-                )
+                setImageResource(if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
             }
         }
 
         val expandBtn = ImageButton(this).apply {
-            setBackgroundColor(0x88000000.toInt())
+            setBackgroundColor(0x55000000)
             setImageResource(android.R.drawable.ic_menu_crop)
             setOnClickListener {
-                startActivity(
-                    Intent(this@FloatingPlayerService, MainActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    }
-                )
+                startActivity(Intent(this@FloatingPlayerService, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                })
                 stopSelf()
             }
         }
 
         val closeBtn = ImageButton(this).apply {
-            setBackgroundColor(0x88000000.toInt())
+            setBackgroundColor(0x55000000)
             setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
             setOnClickListener { stopSelf() }
         }
@@ -116,13 +102,7 @@ class FloatingPlayerService : Service() {
         controlsRow.addView(playPauseBtn, LinearLayout.LayoutParams(btnSize, btnSize))
         controlsRow.addView(expandBtn, LinearLayout.LayoutParams(btnSize, btnSize))
         controlsRow.addView(closeBtn, LinearLayout.LayoutParams(btnSize, btnSize))
-        container.addView(
-            controlsRow,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT
-            )
-        )
+        container.addView(controlsRow, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
 
         var initialX = 0
         var initialY = 0
@@ -131,11 +111,7 @@ class FloatingPlayerService : Service() {
         container.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    initialX = params.x
-                    initialY = params.y
-                    touchX = event.rawX
-                    touchY = event.rawY
-                    true
+                    initialX = params.x; initialY = params.y; touchX = event.rawX; touchY = event.rawY; true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     params.x = initialX + (event.rawX - touchX).toInt()
@@ -153,12 +129,9 @@ class FloatingPlayerService : Service() {
 
     private fun createNotification(): Notification {
         val manager = getSystemService(NotificationManager::class.java)
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            getString(R.string.floating_channel_name),
-            NotificationManager.IMPORTANCE_LOW
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, getString(R.string.floating_channel_name), NotificationManager.IMPORTANCE_LOW)
         )
-        manager.createNotificationChannel(channel)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("PlayTube Floating Player")

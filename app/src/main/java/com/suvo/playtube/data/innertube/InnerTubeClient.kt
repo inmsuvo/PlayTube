@@ -57,12 +57,8 @@ class InnerTubeClient(
 
         val tokens = mutableListOf<String>()
         tokens += "SAPISIDHASH ${epochSec}_${sha1("$epochSec $primary $origin")}"
-        if (!p1.isNullOrBlank()) {
-            tokens += "SAPISID1PHASH ${epochSec}_${sha1("$epochSec $p1 $origin")}"
-        }
-        if (!p3.isNullOrBlank()) {
-            tokens += "SAPISID3PHASH ${epochSec}_${sha1("$epochSec $p3 $origin")}"
-        }
+        if (!p1.isNullOrBlank()) tokens += "SAPISID1PHASH ${epochSec}_${sha1("$epochSec $p1 $origin")}"
+        if (!p3.isNullOrBlank()) tokens += "SAPISID3PHASH ${epochSec}_${sha1("$epochSec $p3 $origin")}"
         return tokens.joinToString(" ")
     }
 
@@ -94,11 +90,7 @@ class InnerTubeClient(
         runCatching {
             val encoded = URLEncoder.encode(query.trim(), "UTF-8")
             val url = "https://suggestqueries-clients6.youtube.com/complete/search?client=firefox&ds=yt&q=$encoded"
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", WEB_USER_AGENT)
-                .get()
-                .build()
+            val req = Request.Builder().url(url).header("User-Agent", WEB_USER_AGENT).get().build()
             httpClient.newCall(req).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 val root = json.parseToJsonElement(body) as? JsonArray ?: return@use emptyList()
@@ -160,6 +152,27 @@ class InnerTubeClient(
         },
         includeAuth = false
     )
+
+    suspend fun browseUserPlaylists(): JsonObject = postInnerTube(
+        endpoint = "browse",
+        payload = buildJsonObject {
+            put("context", webContext())
+            put("browseId", "FEplaylist_aggregation")
+        },
+        includeAuth = true
+    )
+
+    suspend fun browsePlaylist(playlistId: String): JsonObject {
+        val id = if (playlistId.startsWith("VL")) playlistId else "VL$playlistId"
+        return postInnerTube(
+            endpoint = "browse",
+            payload = buildJsonObject {
+                put("context", webContext())
+                put("browseId", id)
+            },
+            includeAuth = true
+        )
+    }
 
     suspend fun searchVideos(query: String, continuation: String? = null): JsonObject = postInnerTube(
         endpoint = "search",

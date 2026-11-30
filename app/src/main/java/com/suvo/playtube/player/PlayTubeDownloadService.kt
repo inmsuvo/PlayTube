@@ -50,18 +50,10 @@ object PlayTubeDownloadHub {
                 ).apply {
                     maxParallelDownloads = 3
                     addListener(object : DownloadManager.Listener {
-                        override fun onDownloadChanged(
-                            downloadManager: DownloadManager,
-                            download: Download,
-                            finalException: Exception?
-                        ) {
+                        override fun onDownloadChanged(downloadManager: DownloadManager, download: Download, finalException: Exception?) {
                             refreshList(downloadManager)
                         }
-
-                        override fun onDownloadRemoved(
-                            downloadManager: DownloadManager,
-                            download: Download
-                        ) {
+                        override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) {
                             refreshList(downloadManager)
                         }
                     })
@@ -73,24 +65,12 @@ object PlayTubeDownloadHub {
 
     fun enqueueDownload(context: Context, video: VideoItem, streamUrl: String) {
         val meta = "${video.title}||${video.channelName}||${video.thumbnailUrl}".toByteArray()
-        val request = DownloadRequest.Builder(video.videoId, Uri.parse(streamUrl))
-            .setData(meta)
-            .build()
-        DownloadService.sendAddDownload(
-            context,
-            PlayTubeDownloadService::class.java,
-            request,
-            false
-        )
+        val request = DownloadRequest.Builder(video.videoId, Uri.parse(streamUrl)).setData(meta).build()
+        DownloadService.sendAddDownload(context, PlayTubeDownloadService::class.java, request, false)
     }
 
     fun removeDownload(context: Context, videoId: String) {
-        DownloadService.sendRemoveDownload(
-            context,
-            PlayTubeDownloadService::class.java,
-            videoId,
-            false
-        )
+        DownloadService.sendRemoveDownload(context, PlayTubeDownloadService::class.java, videoId, false)
     }
 
     private fun refreshList(manager: DownloadManager) {
@@ -126,10 +106,7 @@ class PlayTubeDownloadService : DownloadService(
     override fun getDownloadManager(): DownloadManager = PlayTubeDownloadHub.getManager(this)
     override fun getScheduler(): Scheduler? = null
 
-    override fun getForegroundNotification(
-        downloads: MutableList<Download>,
-        notMetRequirements: Int
-    ): Notification {
+    override fun getForegroundNotification(downloads: MutableList<Download>, notMetRequirements: Int): Notification {
         val helper = DownloadNotificationHelper(this, PlayTubeDownloadHub.CHANNEL_ID)
         return helper.buildProgressNotification(
             this,

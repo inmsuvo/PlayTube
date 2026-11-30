@@ -5,6 +5,7 @@ import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -28,7 +29,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,9 +38,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -75,6 +76,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -88,6 +90,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp as floatLerp
+import coil.compose.AsyncImage
 import com.suvo.playtube.data.model.UiThemeStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -101,7 +104,7 @@ import kotlin.math.tanh
 
 object PlayTubeTokens {
     val TopBarHeight: Dp = 72.dp
-    val CornerButtonSize: Dp = 48.dp
+    val CornerButtonSize: Dp = 46.dp
     val BottomBarHeight: Dp = 64.dp
     val MiniPlayerHeight: Dp = 64.dp
     val HorizontalPadding: Dp = 16.dp
@@ -178,23 +181,17 @@ fun PlayTubeTheme(
     val ambientTop by animateColorAsState(target.ambientTop, tween(450), label = "ambTop")
     val glassSurface by animateColorAsState(target.glassSurface, tween(450), label = "glass")
 
-    val smooth = DynamicPaletteColors(
-        primary = primary,
-        primaryContainer = primaryContainer,
-        background = background,
-        surfaceLow = surfaceLow,
-        surfaceHigh = surfaceHigh,
-        surfaceHighest = surfaceHighest,
-        ambientTop = ambientTop,
-        glassSurface = glassSurface
-    )
+    val smooth = DynamicPaletteColors(primary, primaryContainer, background, surfaceLow, surfaceHigh, surfaceHighest, ambientTop, glassSurface)
 
     val colorScheme = if (style == UiThemeStyle.MATERIAL_COMPOSE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         dynamicDarkColorScheme(context).copy(
             primary = if (dynamicEnabled) primary else dynamicDarkColorScheme(context).primary,
             background = background,
             surface = surfaceLow,
-            surfaceVariant = surfaceHigh
+            surfaceVariant = surfaceHigh,
+            onBackground = Color(0xFFF3EFE8),
+            onSurface = Color(0xFFF3EFE8),
+            onSurfaceVariant = Color(0xFFC8C0B2)
         )
     } else {
         darkColorScheme(
@@ -205,9 +202,9 @@ fun PlayTubeTheme(
             background = background,
             surface = surfaceLow,
             surfaceVariant = surfaceHigh,
-            onBackground = Color(0xFFEBE1D4),
-            onSurface = Color(0xFFEBE1D4),
-            onSurfaceVariant = Color(0xFFD0C5B4),
+            onBackground = Color(0xFFF3EFE8),
+            onSurface = Color(0xFFF3EFE8),
+            onSurfaceVariant = Color(0xFFC8C0B2),
             outlineVariant = Color(0xFF4D4639),
             error = Color(0xFFFFB4AB)
         )
@@ -215,12 +212,60 @@ fun PlayTubeTheme(
 
     CompositionLocalProvider(
         LocalUiThemeStyle provides style,
-        LocalDynamicPalette provides smooth
+        LocalDynamicPalette provides smooth,
+        LocalContentColor provides colorScheme.onBackground
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = PlayTubeTypography,
             content = content
+        )
+    }
+}
+
+@Composable
+fun BlurredArtworkBackdrop(
+    thumbnailUrl: String?,
+    enabled: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalDynamicPalette.current
+    Box(modifier = modifier.fillMaxSize().background(palette.background)) {
+        if (enabled && !thumbnailUrl.isNullOrBlank()) {
+            Crossfade(targetState = thumbnailUrl, animationSpec = tween(700), label = "bgArtwork") { url ->
+                AsyncImage(
+                    model = url,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = 0.44f
+                            scaleX = 1.2f
+                            scaleY = 1.2f
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                renderEffect = RenderEffect.createBlurEffect(
+                                    96f,
+                                    96f,
+                                    Shader.TileMode.MIRROR
+                                ).asComposeRenderEffect()
+                            }
+                        }
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            palette.ambientTop.copy(alpha = 0.55f),
+                            palette.background.copy(alpha = 0.78f),
+                            palette.background.copy(alpha = 0.94f)
+                        )
+                    )
+                )
         )
     }
 }
@@ -262,9 +307,9 @@ class InteractiveHighlight(private val scope: CoroutineScope) {
         val p = press.value
         if (enabled && p > 0.001f) {
             if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                drawRect(Color.White.copy(alpha = 0.08f * p), blendMode = BlendMode.Plus)
+                drawRect(Color.White.copy(alpha = 0.09f * p), blendMode = BlendMode.Plus)
                 shader.setFloatUniform("size", size.width, size.height)
-                shader.setColorUniform("color", Color.White.copy(alpha = 0.16f * p).toArgb())
+                shader.setColorUniform("color", Color.White.copy(alpha = 0.18f * p).toArgb())
                 shader.setFloatUniform("radius", size.minDimension * 1.5f)
                 shader.setFloatUniform(
                     "position",
@@ -273,7 +318,7 @@ class InteractiveHighlight(private val scope: CoroutineScope) {
                 )
                 drawRect(ShaderBrush(shader), blendMode = BlendMode.Plus)
             } else {
-                drawRect(Color.White.copy(alpha = 0.20f * p), blendMode = BlendMode.Plus)
+                drawRect(Color.White.copy(alpha = 0.22f * p), blendMode = BlendMode.Plus)
             }
         }
     }
@@ -317,11 +362,7 @@ fun GraphicsLayerScope.liquidTransform(s: LiquidStyle, p: Float, o: Offset, size
 fun Modifier.backdropBlurIf(active: Boolean, radiusPx: Float = 26f): Modifier {
     return if (active && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         graphicsLayer {
-            renderEffect = RenderEffect.createBlurEffect(
-                radiusPx,
-                radiusPx,
-                Shader.TileMode.CLAMP
-            ).asComposeRenderEffect()
+            renderEffect = RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP).asComposeRenderEffect()
         }
     } else this
 }
@@ -354,9 +395,7 @@ fun SuvoGlassSurface(
 
     val pressMod = if (liquidStyle != null && style == UiThemeStyle.LIQUID_GLASS) {
         Modifier
-            .graphicsLayer {
-                liquidTransform(liquidStyle, hl.pressProgress, hl.offset, size)
-            }
+            .graphicsLayer { liquidTransform(liquidStyle, hl.pressProgress, hl.offset, size) }
             .then(hl.gestureModifier)
     } else Modifier
 
@@ -364,21 +403,21 @@ fun SuvoGlassSurface(
         val surfaceBg = Brush.verticalGradient(
             colors = if (elevated) {
                 listOf(
-                    lerp(palette.surfaceHigh, Color.White, 0.08f).copy(alpha = 0.84f),
-                    palette.surfaceLow.copy(alpha = 0.86f)
+                    Color.White.copy(alpha = 0.16f),
+                    palette.surfaceHigh.copy(alpha = 0.62f)
                 )
             } else {
                 listOf(
-                    palette.surfaceHigh.copy(alpha = 0.72f),
-                    palette.surfaceLow.copy(alpha = 0.78f)
+                    Color.White.copy(alpha = 0.10f),
+                    palette.surfaceLow.copy(alpha = 0.58f)
                 )
             }
         )
         val rimBrush = Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.34f),
-                Color.White.copy(alpha = 0.08f),
-                palette.primary.copy(alpha = 0.28f)
+                Color.White.copy(alpha = 0.38f),
+                Color.White.copy(alpha = 0.10f),
+                palette.primary.copy(alpha = 0.30f)
             )
         )
         Box(
@@ -387,8 +426,8 @@ fun SuvoGlassSurface(
                 .shadow(elevation = if (elevated) 14.dp else 6.dp, shape = shape, ambientColor = Color.Black, spotColor = Color.Black)
                 .clip(shape)
                 .background(surfaceBg)
-                .background(palette.primaryContainer.copy(alpha = 0.18f))
-                .border(0.8.dp, rimBrush, shape)
+                .background(palette.primaryContainer.copy(alpha = 0.14f))
+                .border(0.9.dp, rimBrush, shape)
                 .then(if (liquidStyle != null) hl.glowModifier(liquidStyle.glow) else Modifier)
                 .then(clickMod),
             content = content
@@ -396,10 +435,7 @@ fun SuvoGlassSurface(
     } else {
         val fill = if (elevated) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
         Box(
-            modifier = modifier
-                .clip(shape)
-                .background(fill)
-                .then(clickMod),
+            modifier = modifier.clip(shape).background(fill).then(clickMod),
             content = content
         )
     }
@@ -409,16 +445,53 @@ fun SuvoGlassSurface(
 fun SuvoGlassIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    transparentVideoControl: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
-    SuvoGlassSurface(
-        modifier = modifier.size(PlayTubeTokens.CornerButtonSize),
-        cornerRadius = PlayTubeTokens.PillRadius,
-        elevated = true,
-        liquidStyle = LiquidStyle(pressScale = 16.dp, maxDragScale = 4.8.dp, damping = 0.05f, glow = true),
-        onClick = onClick
-    ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center, content = content)
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val hl = remember(scope) { InteractiveHighlight(scope) }
+    val shape = CircleShape
+    val lStyle = LiquidStyle(pressScale = 14.dp, maxDragScale = 4.5.dp, damping = 0.05f, glow = true)
+
+    if (transparentVideoControl) {
+        Box(
+            modifier = modifier
+                .size(PlayTubeTokens.CornerButtonSize)
+                .graphicsLayer { liquidTransform(lStyle, hl.pressProgress, hl.offset, size) }
+                .then(hl.gestureModifier)
+                .clip(shape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.22f), Color.Black.copy(alpha = 0.22f))
+                    )
+                )
+                .border(
+                    0.9.dp,
+                    Brush.linearGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.10f))),
+                    shape
+                )
+                .then(hl.glowModifier(true))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                    onClick()
+                },
+            contentAlignment = Alignment.Center,
+            content = content
+        )
+    } else {
+        SuvoGlassSurface(
+            modifier = modifier.size(PlayTubeTokens.CornerButtonSize),
+            cornerRadius = PlayTubeTokens.PillRadius,
+            elevated = true,
+            liquidStyle = lStyle,
+            onClick = onClick
+        ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center, content = content)
+        }
     }
 }
 
@@ -432,21 +505,9 @@ fun SuvoLiquidToggle(
     val view = LocalView.current
     var pressed by remember { mutableStateOf(false) }
 
-    val thumbScale by animateFloatAsState(
-        targetValue = if (pressed) 1.35f else 1f,
-        animationSpec = spring(0.5f, 300f),
-        label = "toggleScale"
-    )
-    val fraction by animateFloatAsState(
-        targetValue = if (checked) 1f else 0f,
-        animationSpec = spring(0.75f, 400f),
-        label = "toggleFrac"
-    )
-    val trackColor by animateColorAsState(
-        targetValue = if (checked) palette.primary else palette.surfaceHighest,
-        animationSpec = tween(220),
-        label = "trackCol"
-    )
+    val thumbScale by animateFloatAsState(if (pressed) 1.32f else 1f, spring(0.5f, 300f), label = "tScale")
+    val fraction by animateFloatAsState(if (checked) 1f else 0f, spring(0.75f, 400f), label = "tFrac")
+    val trackColor by animateColorAsState(if (checked) palette.primary else palette.surfaceHighest, tween(220), label = "tCol")
 
     val density = LocalDensity.current
     val trackW = 64.dp
@@ -480,13 +541,15 @@ fun SuvoLiquidToggle(
             modifier = Modifier
                 .offset { IntOffset((travelPx * fraction).roundToInt(), 0) }
                 .size(thumbW, thumbH)
-                .graphicsLayer {
-                    scaleX = thumbScale
-                    scaleY = thumbScale
-                }
+                .graphicsLayer { scaleX = thumbScale; scaleY = thumbScale }
                 .clip(G2SquircleShape(PlayTubeTokens.PillRadius))
-                .background(if (pressed) Color.White.copy(alpha = 0.65f) else Color.White)
-                .border(0.8.dp, Color.White.copy(alpha = 0.7f), G2SquircleShape(PlayTubeTokens.PillRadius))
+                .background(
+                    Brush.verticalGradient(
+                        if (pressed) listOf(Color.White.copy(alpha = 0.78f), Color.White.copy(alpha = 0.38f))
+                        else listOf(Color.White, Color(0xFFEAEAEA))
+                    )
+                )
+                .border(0.9.dp, Color.White.copy(alpha = 0.85f), G2SquircleShape(PlayTubeTokens.PillRadius))
         )
     }
 }
@@ -508,16 +571,13 @@ fun SuvoLiquidSlider(
     val fraction = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f))
         .coerceIn(0f, 1f)
 
-    val thumbScale by animateFloatAsState(
-        targetValue = if (dragging) 1.32f else 1f,
-        animationSpec = spring(0.55f, 280f),
-        label = "sliderScale"
-    )
+    val thumbScaleX by animateFloatAsState(if (dragging) 1.38f else 1f, spring(0.55f, 260f), label = "sx")
+    val thumbScaleY by animateFloatAsState(if (dragging) 1.18f else 1f, spring(0.65f, 260f), label = "sy")
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(38.dp)
+            .height(40.dp)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(enabled, valueRange) {
                 if (!enabled) return@pointerInput
@@ -531,10 +591,7 @@ fun SuvoLiquidSlider(
                 if (!enabled) return@pointerInput
                 detectHorizontalDragGestures(
                     onDragStart = { dragging = true },
-                    onDragEnd = {
-                        dragging = false
-                        onValueChangeFinished?.invoke()
-                    },
+                    onDragEnd = { dragging = false; onValueChangeFinished?.invoke() },
                     onDragCancel = { dragging = false },
                     onHorizontalDrag = { change, _ ->
                         val frac = (change.position.x / widthPx).coerceIn(0f, 1f)
@@ -544,44 +601,64 @@ fun SuvoLiquidSlider(
             },
         contentAlignment = Alignment.CenterStart
     ) {
+        // Glossy glass track
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(6.dp)
+                .height(7.dp)
                 .clip(CircleShape)
-                .background(palette.surfaceHighest)
+                .background(Color.White.copy(alpha = 0.16f))
+                .border(0.6.dp, Color.White.copy(alpha = 0.18f), CircleShape)
         ) {
             if (bufferedFraction > 0f) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(bufferedFraction.coerceIn(0f, 1f))
                         .fillMaxHeight()
-                        .background(Color.White.copy(alpha = 0.22f))
+                        .background(Color.White.copy(alpha = 0.28f))
                 )
             }
             Box(
                 modifier = Modifier
                     .fillMaxWidth(fraction)
                     .fillMaxHeight()
-                    .background(if (enabled) palette.primary else palette.surfaceHigh)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                if (enabled) palette.primary.copy(alpha = 0.8f) else palette.surfaceHigh,
+                                if (enabled) lerp(palette.primary, Color.White, 0.25f) else palette.surfaceHigh
+                            )
+                        )
+                    )
             )
         }
 
-        val thumbW = 34.dp
+        val thumbW = 36.dp
         val thumbWPx = with(LocalDensity.current) { thumbW.toPx() }
         val offsetX = ((widthPx - thumbWPx).coerceAtLeast(0f) * fraction).roundToInt()
 
+        // Glossy Liquid Glass Thumb with specular reflection
         Box(
             modifier = Modifier
                 .offset { IntOffset(offsetX, 0) }
-                .size(width = thumbW, height = 20.dp)
-                .graphicsLayer {
-                    scaleX = thumbScale
-                    scaleY = thumbScale
-                }
+                .size(width = thumbW, height = 22.dp)
+                .graphicsLayer { scaleX = thumbScaleX; scaleY = thumbScaleY }
+                .shadow(elevation = if (dragging) 10.dp else 4.dp, shape = G2SquircleShape(12.dp))
                 .clip(G2SquircleShape(12.dp))
-                .background(if (dragging) Color.White.copy(alpha = 0.72f) else Color.White)
-                .border(0.8.dp, Color.White.copy(alpha = 0.65f), G2SquircleShape(12.dp))
+                .background(
+                    Brush.verticalGradient(
+                        if (dragging) {
+                            listOf(Color.White.copy(alpha = 0.80f), Color.White.copy(alpha = 0.28f), palette.primary.copy(alpha = 0.35f))
+                        } else {
+                            listOf(Color.White.copy(alpha = 0.96f), Color.White.copy(alpha = 0.72f))
+                        }
+                    )
+                )
+                .border(
+                    1.dp,
+                    Brush.linearGradient(listOf(Color.White.copy(alpha = 0.95f), Color.White.copy(alpha = 0.25f))),
+                    G2SquircleShape(12.dp)
+                )
         )
     }
 }
@@ -598,7 +675,7 @@ fun SuvoGlassSheetOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.42f))
+            .background(Color.Black.copy(alpha = 0.44f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -610,14 +687,16 @@ fun SuvoGlassSheetOverlay(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(palette.surfaceHigh.copy(alpha = 0.88f))
-                .background(palette.primaryContainer.copy(alpha = 0.18f))
-                .border(0.8.dp, Color.White.copy(alpha = 0.24f), shape)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {}
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            palette.surfaceHigh.copy(alpha = 0.86f),
+                            palette.surfaceLow.copy(alpha = 0.92f)
+                        )
+                    )
                 )
+                .border(0.9.dp, Color.White.copy(alpha = 0.26f), shape)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {})
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 14.dp)
         ) {
@@ -626,14 +705,10 @@ fun SuvoGlassSheetOverlay(
                     .align(Alignment.CenterHorizontally)
                     .size(width = 36.dp, height = 4.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.38f))
+                    .background(Color.White.copy(alpha = 0.42f))
             )
             Spacer(modifier = Modifier.height(14.dp))
-            androidx.compose.material3.Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = palette.primary
-            )
+            Text(text = title, style = MaterialTheme.typography.titleMedium, color = palette.primary)
             Spacer(modifier = Modifier.height(14.dp))
             content()
             Spacer(modifier = Modifier.height(8.dp))
@@ -651,24 +726,13 @@ fun ShimmerSkeletonBox(
     val shift by transition.animateFloat(
         initialValue = -300f,
         targetValue = 900f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
+        animationSpec = infiniteRepeatable(tween(1150, easing = LinearEasing), RepeatMode.Restart),
         label = "shift"
     )
     val brush = Brush.linearGradient(
-        colors = listOf(
-            palette.surfaceLow,
-            palette.surfaceHighest.copy(alpha = 0.85f),
-            palette.surfaceLow
-        ),
+        colors = listOf(palette.surfaceLow.copy(alpha = 0.7f), palette.surfaceHighest.copy(alpha = 0.85f), palette.surfaceLow.copy(alpha = 0.7f)),
         start = Offset(shift, 0f),
         end = Offset(shift + 320f, 180f)
     )
-    Box(
-        modifier = modifier
-            .clip(G2SquircleShape(cornerRadius))
-            .background(brush)
-    )
+    Box(modifier = modifier.clip(G2SquircleShape(cornerRadius)).background(brush))
 }

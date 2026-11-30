@@ -5,6 +5,7 @@ import android.app.PictureInPictureParams
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.media.audiofx.AudioEffect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -16,11 +17,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,8 +38,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -69,6 +74,7 @@ import com.suvo.playtube.ui.screens.MiniPlayerBar
 import com.suvo.playtube.ui.screens.PlayerScreen
 import com.suvo.playtube.ui.screens.SettingsScreen
 import com.suvo.playtube.ui.screens.WebSignInScreen
+import com.suvo.playtube.ui.theme.BlurredArtworkBackdrop
 import com.suvo.playtube.ui.theme.G2SquircleShape
 import com.suvo.playtube.ui.theme.LiquidStyle
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
@@ -110,10 +116,15 @@ class MainActivity : ComponentActivity() {
             val eqState by viewModel.equalizerState.collectAsState()
             val sleepState by viewModel.sleepTimerState.collectAsState()
             val downloads by viewModel.downloads.collectAsState()
+            val favorites by viewModel.favorites.collectAsState()
+            val localPlaylists by viewModel.localPlaylists.collectAsState()
+            val ytPlaylists by viewModel.ytPlaylists.collectAsState()
+            val history by viewModel.watchHistory.collectAsState()
             val playerExpanded by viewModel.isPlayerExpanded.collectAsState()
             val showWebSignIn by viewModel.showWebSignIn.collectAsState()
 
             var isFullscreen by remember { mutableStateOf(false) }
+            val favoriteIds = remember(favorites) { favorites.map { it.videoId }.toSet() }
 
             val activeThumbnail = playback.currentVideo?.thumbnailUrl
                 ?: homeState.videos.firstOrNull()?.thumbnailUrl
@@ -130,50 +141,78 @@ class MainActivity : ComponentActivity() {
                 var selectedTab by remember { mutableIntStateOf(0) }
 
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // Edge-to-edge content — NO top statusBarsPadding clipping!
-                    when (selectedTab) {
-                        0 -> HomeScreen(
-                            state = homeState,
-                            layoutMode = settings.feedLayoutMode,
-                            isSignedIn = settings.isSignedIn,
-                            onSelectChip = { viewModel.refreshHome(it) },
-                            onToggleLayout = {
-                                val next = if (settings.feedLayoutMode == FeedLayoutMode.GRID) FeedLayoutMode.LIST else FeedLayoutMode.GRID
-                                viewModel.setFeedLayoutMode(next)
-                            },
-                            onToggleSearch = viewModel::toggleInlineSearch,
-                            onSearchQueryChange = viewModel::updateSearchQuery,
-                            onSubmitSearch = viewModel::submitSearch,
-                            onRefresh = { viewModel.refreshHome() },
-                            onLoadMore = { viewModel.loadMoreHome() },
-                            onOpenSignIn = { viewModel.openWebSignIn() },
-                            onVideoClick = { viewModel.playVideo(it, expandPlayer = true) },
-                            onPlayAudioClick = {
-                                viewModel.playVideo(it, expandPlayer = false)
-                                viewModel.toggleAudioOnly(true)
-                            },
-                            onDownloadClick = { viewModel.downloadVideo(it) }
-                        )
-                        1 -> DownloadsScreen(
-                            downloads = downloads,
-                            onPlayDownload = { viewModel.playVideo(it, expandPlayer = true) },
-                            onDelete = viewModel::removeDownload
-                        )
-                        else -> SettingsScreen(
-                            settings = settings,
-                            hasOverlayPermission = Settings.canDrawOverlays(this@MainActivity),
-                            onOpenWebSignIn = { viewModel.openWebSignIn() },
-                            onSwitchToGuest = { viewModel.signOutToGuest() },
-                            onSelectUiStyle = viewModel::setUiStyle,
-                            onToggleDynamicTheme = viewModel::setDynamicThumbnailUi,
-                            onToggleBackgroundPlay = viewModel::setBackgroundPlay,
-                            onToggleAutoPip = viewModel::setAutoPip,
-                            onSelectQuality = viewModel::setPreferredQuality,
-                            onRequestOverlayPermission = { requestOverlayPermission() }
-                        )
+                    // Global blurred playing/featured thumbnail backdrop behind EVERY screen!
+                    BlurredArtworkBackdrop(
+                        thumbnailUrl = activeThumbnail,
+                        enabled = settings.dynamicThumbnailUi
+                    )
+
+                    // Smooth directional AnimatedContent transitions between tabs
+                    AnimatedContent(
+                        targetState = selectedTab,
+                        transitionSpec = {
+                            val dir = if (targetState > initialState) 1 else -1
+                            (slideInHorizontally(tween(300)) { dir * it / 5 } + fadeIn(tween(260))) togetherWith
+                                (slideOutHorizontally(tween(240)) { -dir * it / 5 } + fadeOut(tween(200)))
+                        },
+                        label = "tabTransition",
+                        modifier = Modifier.fillMaxSize()
+                    ) { tab ->
+                        when (tab) {
+                            0 -> HomeScreen(
+                                state = homeState,
+                                layoutMode = settings.feedLayoutMode,
+                                isSignedIn = settings.isSignedIn,
+                                favoriteIds = favoriteIds,
+                                onSelectChip = { viewModel.refreshHome(it) },
+                                onToggleLayout = {
+                                    val next = if (settings.feedLayoutMode == FeedLayoutMode.GRID) FeedLayoutMode.LIST else FeedLayoutMode.GRID
+                                    viewModel.setFeedLayoutMode(next)
+                                },
+                                onToggleSearch = viewModel::toggleInlineSearch,
+                                onSearchQueryChange = viewModel::updateSearchQuery,
+                                onSubmitSearch = viewModel::submitSearch,
+                                onPullRefresh = { viewModel.refreshHome(isPullRefresh = true) },
+                                onLoadMore = { viewModel.loadMoreHome() },
+                                onOpenSignIn = { viewModel.openWebSignIn() },
+                                onVideoClick = { viewModel.playVideo(it, expandPlayer = true) },
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onPlayAudioClick = {
+                                    viewModel.playVideo(it, expandPlayer = false)
+                                    viewModel.toggleAudioOnly(true)
+                                },
+                                onDownloadClick = { viewModel.downloadVideo(it) }
+                            )
+                            1 -> DownloadsScreen(
+                                favorites = favorites,
+                                localPlaylists = localPlaylists,
+                                youtubePlaylists = ytPlaylists,
+                                downloads = downloads,
+                                history = history,
+                                cacheSizeMb = viewModel.playerController.currentCacheMb(),
+                                onPlayVideo = { viewModel.playVideo(it, expandPlayer = true) },
+                                onPlayPlaylist = { viewModel.playPlaylist(it, 0) },
+                                onPlayYoutubePlaylist = { viewModel.playYoutubePlaylist(it) },
+                                onCreatePlaylist = { viewModel.createPlaylist(it) },
+                                onDeletePlaylist = viewModel::deletePlaylist,
+                                onDeleteDownload = viewModel::removeDownload
+                            )
+                            else -> SettingsScreen(
+                                settings = settings,
+                                hasOverlayPermission = Settings.canDrawOverlays(this@MainActivity),
+                                onOpenWebSignIn = { viewModel.openWebSignIn() },
+                                onSwitchToGuest = { viewModel.signOutToGuest() },
+                                onSelectUiStyle = viewModel::setUiStyle,
+                                onToggleDynamicTheme = viewModel::setDynamicThumbnailUi,
+                                onToggleBackgroundPlay = viewModel::setBackgroundPlay,
+                                onToggleAutoPip = viewModel::setAutoPip,
+                                onSelectQuality = viewModel::setPreferredQuality,
+                                onRequestOverlayPermission = { requestOverlayPermission() }
+                            )
+                        }
                     }
 
-                    // Bottom Mini-Player + Floating Capsule Tab Bar (3 tabs: Home, Downloads, Settings — Search is inline in Home!)
+                    // Bottom Mini-Player + Floating Glass Capsule Tab Bar
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -181,66 +220,81 @@ class MainActivity : ComponentActivity() {
                             .navigationBarsPadding(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (playback.currentVideo != null && !playerExpanded) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = playback.currentVideo != null && !playerExpanded,
+                            enter = slideInVertically { it } + fadeIn(),
+                            exit = slideOutVertically { it } + fadeOut()
+                        ) {
                             MiniPlayerBar(
                                 playback = playback,
+                                isFavorite = playback.currentVideo?.videoId in favoriteIds,
                                 onExpand = { viewModel.setPlayerExpanded(true) },
+                                onToggleFavorite = viewModel::toggleFavorite,
                                 onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
                                 onClose = { viewModel.playerController.stopAndClear() },
                                 modifier = Modifier.padding(horizontal = 16.dp)
                             )
                         }
 
-                        PlayTubeBottomNav(
-                            selectedIndex = selectedTab,
-                            onSelect = { selectedTab = it }
-                        )
+                        PlayTubeBottomNav(selectedIndex = selectedTab, onSelect = { selectedTab = it })
                     }
 
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = playerExpanded && playback.currentVideo != null,
-                        enter = slideInVertically { it } + fadeIn(),
-                        exit = slideOutVertically { it } + fadeOut()
+                        enter = slideInVertically(tween(340)) { it } + fadeIn(tween(240)),
+                        exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(200))
                     ) {
-                        PlayerScreen(
-                            exoPlayer = viewModel.playerController.exoPlayer,
-                            playback = playback,
-                            eqState = eqState,
-                            eqController = viewModel.playerController.equalizerController,
-                            sleepState = sleepState,
-                            sleepManager = viewModel.playerController.sleepTimerManager,
-                            isFullscreen = isFullscreen,
-                            onToggleFullscreen = {
-                                isFullscreen = !isFullscreen
-                                applyFullscreen(isFullscreen)
-                            },
-                            onCollapse = {
-                                if (isFullscreen) {
-                                    isFullscreen = false
-                                    applyFullscreen(false)
-                                }
-                                viewModel.setPlayerExpanded(false)
-                            },
-                            onRetry = { viewModel.playerController.retryCurrent() },
-                            onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
-                            onSeekTo = { viewModel.playerController.seekTo(it) },
-                            onSeekBy = { viewModel.playerController.seekBy(it) },
-                            onPlayPrevious = { viewModel.playerController.playPrevious() },
-                            onPlayNext = { viewModel.playerController.playNextRelated() },
-                            onToggleAudioOnly = viewModel::toggleAudioOnly,
-                            onSelectQuality = viewModel::selectQuality,
-                            onSelectSpeed = viewModel::setSpeed,
-                            onEnterPip = { enterPipNow() },
-                            onLaunchFloating = { launchFloatingOrAskPermission() },
-                            onDownload = { viewModel.downloadCurrentVideo() },
-                            onPlayRelated = { viewModel.playVideo(it, expandPlayer = true) }
-                        )
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            BlurredArtworkBackdrop(
+                                thumbnailUrl = playback.currentVideo?.thumbnailUrl,
+                                enabled = settings.dynamicThumbnailUi
+                            )
+                            PlayerScreen(
+                                exoPlayer = viewModel.playerController.exoPlayer,
+                                playback = playback,
+                                eqState = eqState,
+                                eqController = viewModel.playerController.equalizerController,
+                                sleepState = sleepState,
+                                sleepManager = viewModel.playerController.sleepTimerManager,
+                                isFavorite = playback.currentVideo?.videoId in favoriteIds,
+                                localPlaylists = localPlaylists,
+                                isFullscreen = isFullscreen,
+                                onToggleFullscreen = {
+                                    isFullscreen = !isFullscreen
+                                    applyFullscreen(isFullscreen)
+                                },
+                                onCollapse = {
+                                    if (isFullscreen) {
+                                        isFullscreen = false
+                                        applyFullscreen(false)
+                                    }
+                                    viewModel.setPlayerExpanded(false)
+                                },
+                                onRetry = { viewModel.playerController.retryCurrent() },
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onAddToPlaylist = viewModel::addVideoToPlaylist,
+                                onCreateQuickPlaylist = { name, vid -> viewModel.createPlaylist(name, vid) },
+                                onOpenSystemEq = { openSystemEqualizer() },
+                                onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
+                                onSeekTo = { viewModel.playerController.seekTo(it) },
+                                onSeekBy = { viewModel.playerController.seekBy(it) },
+                                onPlayPrevious = { viewModel.playerController.playPrevious() },
+                                onPlayNext = { viewModel.playerController.playNextRelated() },
+                                onToggleAudioOnly = viewModel::toggleAudioOnly,
+                                onSelectQuality = viewModel::selectQuality,
+                                onSelectSpeed = viewModel::setSpeed,
+                                onEnterPip = { enterPipNow() },
+                                onLaunchFloating = { launchFloatingOrAskPermission() },
+                                onDownload = { viewModel.downloadCurrentVideo() },
+                                onPlayRelated = { viewModel.playVideo(it, expandPlayer = true) }
+                            )
+                        }
                     }
 
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = showWebSignIn,
-                        enter = slideInVertically { it } + fadeIn(),
-                        exit = slideOutVertically { it } + fadeOut()
+                        enter = slideInVertically(tween(320)) { it } + fadeIn(),
+                        exit = slideOutVertically(tween(240)) { it } + fadeOut()
                     ) {
                         WebSignInScreen(
                             onSignedIn = viewModel::onWebSignInSuccess,
@@ -252,12 +306,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun applyFullscreen(fullscreen: Boolean) {
-        requestedOrientation = if (fullscreen) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    private fun openSystemEqualizer() {
+        val intent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
+            putExtra(AudioEffect.EXTRA_AUDIO_SESSION, viewModel.playerController.exoPlayer.audioSessionId)
+            putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+            putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
         }
+        runCatching { startActivity(intent) }
+    }
+
+    private fun applyFullscreen(fullscreen: Boolean) {
+        requestedOrientation = if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         if (fullscreen) {
             controller.hide(WindowInsetsCompat.Type.systemBars())
@@ -273,36 +333,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun enterPipNow() {
-        val params = PictureInPictureParams.Builder()
-            .setAspectRatio(Rational(16, 9))
-            .build()
-        enterPictureInPictureMode(params)
+        enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
     }
 
     private fun launchFloatingOrAskPermission() {
-        if (Settings.canDrawOverlays(this)) {
-            viewModel.startFloatingWindow()
-        } else {
-            requestOverlayPermission()
-        }
+        if (Settings.canDrawOverlays(this)) viewModel.startFloatingWindow() else requestOverlayPermission()
     }
 
     private fun requestOverlayPermission() {
-        startActivity(
-            Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:$packageName")
-            )
-        )
+        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
     }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val settings = viewModel.settings.value
         val playback = viewModel.playbackState.value
-        if (settings.autoPipOnLeave && playback.isPlaying && !playback.isAudioOnlyMode) {
-            enterPipNow()
-        }
+        if (settings.autoPipOnLeave && playback.isPlaying && !playback.isAudioOnlyMode) enterPipNow()
     }
 
     override fun onDestroy() {
@@ -314,15 +360,12 @@ class MainActivity : ComponentActivity() {
 private data class NavTab(val label: String, val icon: ImageVector)
 
 @Composable
-private fun PlayTubeBottomNav(
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit
-) {
+private fun PlayTubeBottomNav(selectedIndex: Int, onSelect: (Int) -> Unit) {
     val style = LocalUiThemeStyle.current
     val palette = LocalDynamicPalette.current
     val tabs = listOf(
         NavTab("Home", Icons.Rounded.Home),
-        NavTab("Downloads", Icons.Rounded.Download),
+        NavTab("Library", Icons.Rounded.LibraryMusic),
         NavTab("Settings", Icons.Rounded.Settings)
     )
 
@@ -359,7 +402,7 @@ private fun PlayTubeBottomNav(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .clip(G2SquircleShape(PlayTubeTokens.PillRadius))
-                            .background(if (selected) palette.primary.copy(alpha = 0.14f) else Color.Transparent)
+                            .background(if (selected) palette.primary.copy(alpha = 0.16f) else Color.Transparent)
                             .clickable { onSelect(idx) }
                             .padding(horizontal = 22.dp, vertical = 7.dp)
                     ) {
