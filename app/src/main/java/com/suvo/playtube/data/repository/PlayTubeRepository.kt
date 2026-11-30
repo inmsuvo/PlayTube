@@ -3,6 +3,7 @@ package com.suvo.playtube.data.repository
 import com.suvo.playtube.data.innertube.InnerTubeClient
 import com.suvo.playtube.data.innertube.StreamResolver
 import com.suvo.playtube.data.innertube.YouTubeParser
+import com.suvo.playtube.data.model.FilterChipItem
 import com.suvo.playtube.data.model.HomeFeedResult
 import com.suvo.playtube.data.model.ResolvedStream
 import com.suvo.playtube.data.model.VideoItem
@@ -11,9 +12,60 @@ class PlayTubeRepository(
     private val innerTubeClient: InnerTubeClient,
     private val streamResolver: StreamResolver
 ) {
-    suspend fun loadHomeFeed(params: String? = null, continuation: String? = null): HomeFeedResult {
-        val response = innerTubeClient.browseHome(params = params, continuation = continuation)
-        return YouTubeParser.parseHomeResponse(response)
+    private val guestDefaultChips = listOf(
+        FilterChipItem("Trending", fallbackQuery = null, selected = true),
+        FilterChipItem("Music", fallbackQuery = "trending music videos 2026"),
+        FilterChipItem("Gaming", fallbackQuery = "trending gaming videos"),
+        FilterChipItem("Tech", fallbackQuery = "tech reviews android smartphones"),
+        FilterChipItem("Podcasts", fallbackQuery = "popular podcasts full episode"),
+        FilterChipItem("Live", fallbackQuery = "live news music stream"),
+        FilterChipItem("Comedy", fallbackQuery = "trending comedy videos")
+    )
+
+    fun setCookie(cookie: String) {
+        innerTubeClient.cookie = cookie
+    }
+
+    suspend fun loadHomeFeed(
+        chip: FilterChipItem? = null,
+        continuation: String? = null
+    ): HomeFeedResult {
+        if (chip != null && !chip.fallbackQuery.isNullOrBlank() && chip.browseParams.isNullOrBlank()) {
+            val searchFeed = searchVideos(chip.fallbackQuery)
+            return searchFeed.copy(chips = guestDefaultChips.map { it.copy(selected = it.title == chip.title) })
+        }
+
+        val primary = runCatching {
+            val response = innerTubeClient.browseHome(params = chip?.browseParams, continuation = continuation)
+            YouTubeParser.parseHomeResponse(response)
+        }.getOrNull()
+
+        if (primary != null && primary.videos.isNotEmpty()) {
+            return primary
+        }
+
+        if (continuation != null) {
+            return HomeFeedResult()
+        }
+
+        val trending = runCatching {
+            val resp = innerTubeClient.browseTrending()
+            YouTubeParser.parseHomeResponse(resp)
+        }.getOrNull()
+
+        if (trending != null && trending.videos.isNotEmpty()) {
+            return trending.copy(
+                chips = if (trending.chips.isNotEmpty()) trending.chips else guestDefaultChips
+            )
+        }
+
+        val kioskVideos = streamResolver.fetchGuestKioskFeed()
+        if (kioskVideos.isNotEmpty()) {
+            return HomeFeedResult(chips = guestDefaultChips, videos = kioskVideos)
+        }
+
+        val fallbackSearch = searchVideos("trending music videos")
+        return fallbackSearch.copy(chips = guestDefaultChips)
     }
 
     suspend fun searchVideos(query: String, continuation: String? = null): HomeFeedResult {
@@ -22,8 +74,10 @@ class PlayTubeRepository(
     }
 
     suspend fun loadRelatedVideos(videoId: String): List<VideoItem> {
-        val response = innerTubeClient.getRelatedNext(videoId)
-        return YouTubeParser.parseRelatedVideos(response)
+        return runCatching {
+            val response = innerTubeClient.getRelatedNext(videoId)
+            YouTubeParser.parseRelatedVideos(response)
+        }.getOrDefault(emptyList())
     }
 
     suspend fun resolveStream(videoId: String, forceRefresh: Boolean = false): ResolvedStream {

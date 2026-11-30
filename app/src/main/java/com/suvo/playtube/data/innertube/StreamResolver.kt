@@ -2,13 +2,13 @@ package com.suvo.playtube.data.innertube
 
 import com.suvo.playtube.data.model.ResolvedStream
 import com.suvo.playtube.data.model.StreamOption
+import com.suvo.playtube.data.model.VideoItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
@@ -18,7 +18,10 @@ import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Response
+import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -31,6 +34,29 @@ class StreamResolver(
         ensureNewPipeInitialized()
     }
 
+    suspend fun fetchGuestKioskFeed(): List<VideoItem> = withContext(Dispatchers.IO) {
+        runCatching {
+            val kioskExtractor = ServiceList.YouTube.kioskList.defaultKioskExtractor
+            kioskExtractor.fetchPage()
+            kioskExtractor.initialPage.items
+                .filterIsInstance<StreamInfoItem>()
+                .mapNotNull { item ->
+                    val id = extractVideoId(item.url) ?: return@mapNotNull null
+                    VideoItem(
+                        videoId = id,
+                        title = item.name.orEmpty(),
+                        channelName = item.uploaderName.orEmpty().ifBlank { "YouTube" },
+                        channelAvatarUrl = item.uploaderAvatars.lastOrNull()?.url,
+                        thumbnailUrl = item.thumbnails.maxByOrNull { it.width }?.url
+                            ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg",
+                        durationText = formatDuration(item.duration),
+                        viewCountText = formatViews(item.viewCount),
+                        publishedText = item.textualUploadDate.orEmpty()
+                    )
+                }
+        }.getOrDefault(emptyList())
+    }
+
     suspend fun resolve(videoId: String, forceRefresh: Boolean = false): ResolvedStream {
         if (!forceRefresh) {
             cache[videoId]?.takeIf { it.expiresAtEpochMs > System.currentTimeMillis() }?.let {
@@ -39,7 +65,8 @@ class StreamResolver(
         }
 
         val resolved = runCatching { resolveViaNewPipe(videoId) }
-            .recoverCatching { resolveViaInnerTubeVr(videoId) }
+            .recoverCatching { resolveViaInnerTubeIos(videoId) }
+            .recoverCatching { resolveViaInnerTubeAndroid(videoId) }
             .getOrThrow()
 
         cache[videoId] = resolved
@@ -68,7 +95,8 @@ class StreamResolver(
                     videoUrl = stream.content,
                     audioUrl = null,
                     mimeType = stream.format?.mimeType ?: "video/mp4",
-                    isMuxed = true
+                    isMuxed = true,
+                    userAgent = NEWPIPE_USER_AGENT
                 )
             }
 
@@ -83,18 +111,20 @@ class StreamResolver(
                         videoUrl = stream.content,
                         audioUrl = bestAudio,
                         mimeType = stream.format?.mimeType ?: "video/mp4",
-                        isMuxed = false
+                        isMuxed = false,
+                        userAgent = NEWPIPE_USER_AGENT
                     )
                 }
         }
 
         val sorted = options
+            .sortedWith(compareByDescending<StreamOption> { it.isMuxed }.thenByDescending { it.height })
             .distinctBy { it.height }
             .sortedByDescending { it.height }
 
         val hls = extractor.hlsUrl?.takeIf { it.isNotBlank() }
         if (sorted.isEmpty() && hls == null && bestAudio == null) {
-            throw IllegalStateException("No playable streams extracted for $videoId")
+            throw IllegalStateException("No playable streams extracted by NewPipe for $videoId")
         }
 
         ResolvedStream(
@@ -106,12 +136,61 @@ class StreamResolver(
             audioOnlyUrl = bestAudio,
             hlsUrl = hls,
             videoOptions = sorted,
+            userAgent = NEWPIPE_USER_AGENT,
             isLive = hls != null && sorted.isEmpty()
         )
     }
 
-    private suspend fun resolveViaInnerTubeVr(videoId: String): ResolvedStream {
-        val root = innerTubeClient.playerAndroidVr(videoId)
+
+    private suspend fun resolveViaInnerTubeIos(videoId: String): ResolvedStream {
+        val root = innerTubeClient.playerIos(videoId)
+        val details = root["videoDetails"]?.jsonObject
+        val streamingData = root["streamingData"]?.jsonObject
+            ?: throw IllegalStateException("iOS client returned no streamingData")
+
+        val hls = streamingData["hlsManifestUrl"]?.jsonPrimitive?.contentOrNull
+        val formats = (streamingData["formats"] as? JsonArray).orEmpty()
+        val adaptive = (streamingData["adaptiveFormats"] as? JsonArray).orEmpty()
+
+        val bestAudio = adaptive
+            .mapNotNull { it as? JsonObject }
+            .filter {
+                val mime = it["mimeType"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                mime.startsWith("audio/") && !it["url"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()
+            }
+            .maxByOrNull { it["bitrate"]?.jsonPrimitive?.intOrNull ?: 0 }
+            ?.get("url")?.jsonPrimitive?.contentOrNull
+
+        val options = mutableListOf<StreamOption>()
+        formats.mapNotNull { it as? JsonObject }.forEach { item ->
+            val u = item["url"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+            val h = item["height"]?.jsonPrimitive?.intOrNull ?: 360
+            options += StreamOption(
+                label = item["qualityLabel"]?.jsonPrimitive?.contentOrNull ?: "${h}p",
+                height = h,
+                videoUrl = u,
+                isMuxed = true,
+                userAgent = InnerTubeClient.IOS_USER_AGENT
+            )
+        }
+        if (options.isEmpty() && hls.isNullOrBlank() && bestAudio.isNullOrBlank()) {
+            throw IllegalStateException("iOS client returned no playable URLs")
+        }
+        return ResolvedStream(
+            videoId = videoId,
+            title = details?.get("title")?.jsonPrimitive?.contentOrNull.orEmpty(),
+            channelName = details?.get("author")?.jsonPrimitive?.contentOrNull.orEmpty(),
+            thumbnailUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+            audioOnlyUrl = bestAudio,
+            hlsUrl = hls,
+            videoOptions = options.distinctBy { it.height }.sortedByDescending { it.height },
+            userAgent = InnerTubeClient.IOS_USER_AGENT,
+            isLive = details?.get("isLiveContent")?.jsonPrimitive?.contentOrNull == "true"
+        )
+    }
+
+    private suspend fun resolveViaInnerTubeAndroid(videoId: String): ResolvedStream {
+        val root = innerTubeClient.playerAndroid(videoId)
         val details = root["videoDetails"]?.jsonObject
         val streamingData = root["streamingData"]?.jsonObject
             ?: throw IllegalStateException("No streamingData returned for $videoId")
@@ -138,7 +217,8 @@ class StreamResolver(
                 label = item["qualityLabel"]?.jsonPrimitive?.contentOrNull ?: "${h}p",
                 height = h,
                 videoUrl = u,
-                isMuxed = true
+                isMuxed = true,
+                userAgent = InnerTubeClient.ANDROID_USER_AGENT
             )
         }
 
@@ -154,9 +234,14 @@ class StreamResolver(
                     videoUrl = u,
                     audioUrl = bestAudio,
                     mimeType = mime.substringBefore(";"),
-                    isMuxed = false
+                    isMuxed = false,
+                    userAgent = InnerTubeClient.ANDROID_USER_AGENT
                 )
             }
+        }
+
+        if (options.isEmpty() && hls == null && bestAudio == null) {
+            throw IllegalStateException("YouTube refused playback for this video")
         }
 
         return ResolvedStream(
@@ -167,11 +252,37 @@ class StreamResolver(
             audioOnlyUrl = bestAudio,
             hlsUrl = hls,
             videoOptions = options.distinctBy { it.height }.sortedByDescending { it.height },
+            userAgent = InnerTubeClient.ANDROID_USER_AGENT,
             isLive = details?.get("isLiveContent")?.jsonPrimitive?.contentOrNull == "true"
         )
     }
 
+    private fun extractVideoId(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        return Regex("(?:v=|youtu\.be/|shorts/)([a-zA-Z0-9_-]{11})").find(url)?.groupValues?.get(1)
+    }
+
+    private fun formatDuration(seconds: Long): String {
+        if (seconds <= 0L) return ""
+        val h = seconds / 3600
+        val m = (seconds % 3600) / 60
+        val s = seconds % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+    }
+
+    private fun formatViews(views: Long): String {
+        if (views <= 0L) return ""
+        return when {
+            views >= 1_000_000 -> String.format(Locale.US, "%.1fM views", views / 1_000_000.0)
+            views >= 1_000 -> String.format(Locale.US, "%.1fK views", views / 1_000.0)
+            else -> "$views views"
+        }
+    }
+
     companion object {
+        const val NEWPIPE_USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
+
         @Volatile
         private var initialized = false
 
@@ -179,7 +290,12 @@ class StreamResolver(
             if (initialized) return
             synchronized(this) {
                 if (initialized) return
-                NewPipe.init(OkHttpNewPipeDownloader(), Localization.DEFAULT)
+                val country = Locale.getDefault().country.ifBlank { "IN" }
+                NewPipe.init(
+                    OkHttpNewPipeDownloader(),
+                    Localization.fromLocale(Locale.getDefault()),
+                    ContentCountry(country)
+                )
                 initialized = true
             }
         }
@@ -190,18 +306,18 @@ private class OkHttpNewPipeDownloader : Downloader() {
     private val client = OkHttpClient.Builder()
         .readTimeout(20, TimeUnit.SECONDS)
         .connectTimeout(15, TimeUnit.SECONDS)
+        .followRedirects(true)
         .build()
 
     override fun execute(request: org.schabi.newpipe.extractor.downloader.Request): Response {
         val builder = Request.Builder()
             .url(request.url())
-            .header(
-                "User-Agent",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
-            )
+            .header("User-Agent", StreamResolver.NEWPIPE_USER_AGENT)
 
         request.headers().forEach { (k, values) ->
-            values.forEach { v -> builder.addHeader(k, v) }
+            if (!k.equals("User-Agent", ignoreCase = true)) {
+                values.forEach { v -> builder.addHeader(k, v) }
+            }
         }
 
         val data = request.dataToSend()

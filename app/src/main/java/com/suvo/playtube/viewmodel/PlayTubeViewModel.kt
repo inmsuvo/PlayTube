@@ -2,6 +2,7 @@ package com.suvo.playtube.viewmodel
 
 import android.app.Application
 import android.content.Intent
+import android.webkit.CookieManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.suvo.playtube.PlayTubeApp
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -64,8 +66,44 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     private val _isPlayerExpanded = MutableStateFlow(false)
     val isPlayerExpanded: StateFlow<Boolean> = _isPlayerExpanded.asStateFlow()
 
+    private val _showWebSignIn = MutableStateFlow(false)
+    val showWebSignIn: StateFlow<Boolean> = _showWebSignIn.asStateFlow()
+
     init {
-        refreshHome()
+        viewModelScope.launch {
+            val initialSettings = preferences.settingsFlow.first()
+            repository.setCookie(initialSettings.youtubeCookie)
+            refreshHome()
+        }
+    }
+
+    fun openWebSignIn() {
+        _showWebSignIn.value = true
+    }
+
+    fun closeWebSignIn() {
+        _showWebSignIn.value = false
+    }
+
+    fun onWebSignInSuccess(cookie: String) {
+        viewModelScope.launch {
+            preferences.setYoutubeCookie(cookie)
+            repository.setCookie(cookie)
+            _showWebSignIn.value = false
+            refreshHome()
+        }
+    }
+
+    fun signOutToGuest() {
+        viewModelScope.launch {
+            runCatching {
+                CookieManager.getInstance().removeAllCookies(null)
+                CookieManager.getInstance().flush()
+            }
+            preferences.setYoutubeCookie("")
+            repository.setCookie("")
+            refreshHome()
+        }
     }
 
     fun refreshHome(chip: FilterChipItem? = null) {
@@ -76,11 +114,11 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
                 selectedChipTitle = chip?.title
             )
             runCatching {
-                val feed = repository.loadHomeFeed(params = chip?.browseParams)
+                val feed = repository.loadHomeFeed(chip = chip)
                 val mergedChips = if (feed.chips.isNotEmpty()) feed.chips else _homeState.value.chips
                 _homeState.value = HomeUiState(
                     chips = mergedChips,
-                    selectedChipTitle = chip?.title ?: mergedChips.firstOrNull { it.selected }?.title,
+                    selectedChipTitle = chip?.title ?: mergedChips.firstOrNull { it.selected }?.title ?: mergedChips.firstOrNull()?.title,
                     videos = feed.videos,
                     continuationToken = feed.continuationToken,
                     isLoading = false
@@ -172,9 +210,7 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun removeDownload(videoId: String) {
-        PlayTubeDownloadHub.removeDownload(app, videoId)
-    }
+    fun removeDownload(videoId: String) = PlayTubeDownloadHub.removeDownload(app, videoId)
 
     fun startFloatingWindow() {
         val intent = Intent(app, FloatingPlayerService::class.java)
@@ -182,23 +218,9 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
         _isPlayerExpanded.value = false
     }
 
-    fun setUiStyle(style: UiThemeStyle) = viewModelScope.launch {
-        preferences.setUiThemeStyle(style)
-    }
-
-    fun setDynamicThumbnailUi(enabled: Boolean) = viewModelScope.launch {
-        preferences.setDynamicThumbnailUi(enabled)
-    }
-
-    fun setBackgroundPlay(enabled: Boolean) = viewModelScope.launch {
-        preferences.setBackgroundPlay(enabled)
-    }
-
-    fun setAutoPip(enabled: Boolean) = viewModelScope.launch {
-        preferences.setAutoPip(enabled)
-    }
-
-    fun setPreferredQuality(height: Int) = viewModelScope.launch {
-        preferences.setPreferredQuality(height)
-    }
+    fun setUiStyle(style: UiThemeStyle) = viewModelScope.launch { preferences.setUiThemeStyle(style) }
+    fun setDynamicThumbnailUi(enabled: Boolean) = viewModelScope.launch { preferences.setDynamicThumbnailUi(enabled) }
+    fun setBackgroundPlay(enabled: Boolean) = viewModelScope.launch { preferences.setBackgroundPlay(enabled) }
+    fun setAutoPip(enabled: Boolean) = viewModelScope.launch { preferences.setAutoPip(enabled) }
+    fun setPreferredQuality(height: Int) = viewModelScope.launch { preferences.setPreferredQuality(height) }
 }

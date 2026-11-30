@@ -50,7 +50,7 @@ fun DownloadsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = PlayTubeTokens.ScreenHorizontalPadding)
+            .padding(horizontal = PlayTubeTokens.HorizontalPadding)
     ) {
         Text(
             text = "Downloads",
@@ -60,62 +60,38 @@ fun DownloadsScreen(
         )
 
         if (downloads.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "No downloaded videos yet",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("No downloaded videos yet", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(bottom = 148.dp),
+                contentPadding = PaddingValues(bottom = 156.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(downloads, key = { it.videoId }) { item ->
                     PlayTubeAdaptiveSurface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                onPlayDownload(
-                                    VideoItem(
-                                        videoId = item.videoId,
-                                        title = item.title,
-                                        channelName = item.channelName,
-                                        thumbnailUrl = item.thumbnailUrl
-                                    )
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            onPlayDownload(
+                                VideoItem(
+                                    videoId = item.videoId,
+                                    title = item.title,
+                                    channelName = item.channelName,
+                                    thumbnailUrl = item.thumbnailUrl
                                 )
-                            }
+                            )
+                        }
                     ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             AsyncImage(
                                 model = item.thumbnailUrl,
                                 contentDescription = item.title,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(width = 96.dp, height = 56.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                modifier = Modifier.size(width = 96.dp, height = 56.dp).clip(RoundedCornerShape(10.dp))
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = item.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "${item.channelName} • ${item.percentDownloaded.toInt()}%",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${item.channelName} • ${item.percentDownloaded.toInt()}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Spacer(modifier = Modifier.height(6.dp))
                                 LinearProgressIndicator(
                                     progress = { (item.percentDownloaded / 100f).coerceIn(0f, 1f) },
@@ -124,11 +100,7 @@ fun DownloadsScreen(
                                 )
                             }
                             IconButton(onClick = { onDelete(item.videoId) }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Delete,
-                                    contentDescription = "Delete",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }

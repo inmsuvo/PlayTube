@@ -31,10 +31,7 @@ fun rememberThumbnailDynamicPalette(
             palette = DynamicPaletteColors()
             return@LaunchedEffect
         }
-        val extracted = extractPaletteFromThumbnail(context, thumbnailUrl)
-        if (extracted != null) {
-            palette = extracted
-        }
+        extractPaletteFromThumbnail(context, thumbnailUrl)?.let { palette = it }
     }
     return palette
 }
@@ -57,21 +54,16 @@ private suspend fun extractPaletteFromThumbnail(
         val rawAccent = p.vibrantSwatch?.rgb
             ?: p.lightVibrantSwatch?.rgb
             ?: p.dominantSwatch?.rgb
-            ?: 0xFFFF2E54.toInt()
+            ?: 0xFFFF3355.toInt()
         val rawDark = p.darkVibrantSwatch?.rgb
             ?: p.darkMutedSwatch?.rgb
             ?: rawAccent
 
-        val accent = lerp(Color(rawAccent), Color.White, 0.12f)
-        val ambientTop = lerp(Color(rawDark), Color(0xFF0A0B0F), 0.62f)
-        val ambientMid = lerp(Color(rawDark), Color(0xFF090A0E), 0.86f)
-        val glassTint = lerp(Color(rawDark), Color(0xFF10131C), 0.78f).copy(alpha = 0.78f)
-
         DynamicPaletteColors(
-            accent = accent,
-            ambientTop = ambientTop,
-            ambientMid = ambientMid,
-            glassTint = glassTint
+            accent = lerp(Color(rawAccent), Color.White, 0.14f),
+            ambientTop = lerp(Color(rawDark), Color(0xFF0A0C12), 0.58f),
+            ambientMid = lerp(Color(rawDark), Color(0xFF08090E), 0.86f),
+            glassSurface = lerp(Color(rawDark), Color(0xFF10131C), 0.80f).copy(alpha = 0.86f)
         )
     }.getOrNull()
 }

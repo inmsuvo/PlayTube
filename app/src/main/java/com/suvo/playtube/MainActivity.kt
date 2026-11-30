@@ -19,6 +19,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
@@ -37,6 +39,8 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -46,11 +50,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import com.suvo.playtube.data.model.UiThemeStyle
 import com.suvo.playtube.player.PlaybackService
 import com.suvo.playtube.ui.screens.DownloadsScreen
 import com.suvo.playtube.ui.screens.HomeScreen
@@ -58,7 +65,9 @@ import com.suvo.playtube.ui.screens.MiniPlayerBar
 import com.suvo.playtube.ui.screens.PlayerScreen
 import com.suvo.playtube.ui.screens.SearchScreen
 import com.suvo.playtube.ui.screens.SettingsScreen
+import com.suvo.playtube.ui.screens.WebSignInScreen
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
+import com.suvo.playtube.ui.theme.LocalUiThemeStyle
 import com.suvo.playtube.ui.theme.PlayTubeAdaptiveSurface
 import com.suvo.playtube.ui.theme.PlayTubeTheme
 import com.suvo.playtube.ui.theme.PlayTubeTokens
@@ -93,6 +102,7 @@ class MainActivity : ComponentActivity() {
             val sleepState by viewModel.sleepTimerState.collectAsState()
             val downloads by viewModel.downloads.collectAsState()
             val playerExpanded by viewModel.isPlayerExpanded.collectAsState()
+            val showWebSignIn by viewModel.showWebSignIn.collectAsState()
 
             val activeThumbnail = playback.currentVideo?.thumbnailUrl
                 ?: homeState.videos.firstOrNull()?.thumbnailUrl
@@ -109,17 +119,15 @@ class MainActivity : ComponentActivity() {
                 var selectedTab by remember { mutableIntStateOf(0) }
 
                 Box(modifier = Modifier.fillMaxSize()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .statusBarsPadding()
-                    ) {
+                    Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
                         when (selectedTab) {
                             0 -> HomeScreen(
                                 state = homeState,
+                                isSignedIn = settings.isSignedIn,
                                 onSelectChip = { viewModel.refreshHome(it) },
                                 onRefresh = { viewModel.refreshHome() },
                                 onLoadMore = { viewModel.loadMoreHome() },
+                                onOpenSignIn = { viewModel.openWebSignIn() },
                                 onVideoClick = { viewModel.playVideo(it, expandPlayer = true) },
                                 onPlayAudioClick = {
                                     viewModel.playVideo(it, expandPlayer = false)
@@ -146,6 +154,8 @@ class MainActivity : ComponentActivity() {
                             else -> SettingsScreen(
                                 settings = settings,
                                 hasOverlayPermission = Settings.canDrawOverlays(this@MainActivity),
+                                onOpenWebSignIn = { viewModel.openWebSignIn() },
+                                onSwitchToGuest = { viewModel.signOutToGuest() },
                                 onSelectUiStyle = viewModel::setUiStyle,
                                 onToggleDynamicTheme = viewModel::setDynamicThumbnailUi,
                                 onToggleBackgroundPlay = viewModel::setBackgroundPlay,
@@ -159,15 +169,17 @@ class MainActivity : ComponentActivity() {
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .fillMaxWidth()
+                            .navigationBarsPadding(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (playback.currentVideo != null && !playerExpanded) {
                             MiniPlayerBar(
                                 playback = playback,
                                 onExpand = { viewModel.setPlayerExpanded(true) },
-                                onTogglePlayPause = { viewModel.playerController.togglePlayPause() }
+                                onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
+                                onClose = { viewModel.playerController.stopAndClear() },
+                                modifier = Modifier.padding(horizontal = 14.dp)
                             )
                         }
 
@@ -190,6 +202,7 @@ class MainActivity : ComponentActivity() {
                             sleepState = sleepState,
                             sleepManager = viewModel.playerController.sleepTimerManager,
                             onCollapse = { viewModel.setPlayerExpanded(false) },
+                            onRetry = { viewModel.playerController.retryCurrent() },
                             onToggleAudioOnly = viewModel::toggleAudioOnly,
                             onSelectQuality = viewModel::selectQuality,
                             onSelectSpeed = viewModel::setSpeed,
@@ -197,6 +210,17 @@ class MainActivity : ComponentActivity() {
                             onLaunchFloating = { launchFloatingOrAskPermission() },
                             onDownload = { viewModel.downloadCurrentVideo() },
                             onPlayRelated = { viewModel.playVideo(it, expandPlayer = true) }
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = showWebSignIn,
+                        enter = slideInVertically { it } + fadeIn(),
+                        exit = slideOutVertically { it } + fadeOut()
+                    ) {
+                        WebSignInScreen(
+                            onSignedIn = viewModel::onWebSignInSuccess,
+                            onClose = viewModel::closeWebSignIn
                         )
                     }
                 }
@@ -255,6 +279,7 @@ private fun PlayTubeBottomNav(
     selectedIndex: Int,
     onSelect: (Int) -> Unit
 ) {
+    val style = LocalUiThemeStyle.current
     val palette = LocalDynamicPalette.current
     val tabs = listOf(
         NavTab("Home", Icons.Rounded.Home),
@@ -263,29 +288,45 @@ private fun PlayTubeBottomNav(
         NavTab("Settings", Icons.Rounded.Settings)
     )
 
-    PlayTubeAdaptiveSurface(
-        cornerRadius = PlayTubeTokens.PillRadius,
-        elevated = true,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(PlayTubeTokens.BottomBarHeight)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+    if (style == UiThemeStyle.MATERIAL_COMPOSE) {
+        NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
             tabs.forEachIndexed { idx, tab ->
-                val selected = idx == selectedIndex
-                val tint = if (selected) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .clickable { onSelect(idx) }
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
-                ) {
-                    Icon(imageVector = tab.icon, contentDescription = tab.label, tint = tint)
-                    Text(text = tab.label, style = MaterialTheme.typography.labelSmall, color = tint)
+                NavigationBarItem(
+                    selected = idx == selectedIndex,
+                    onClick = { onSelect(idx) },
+                    icon = { Icon(tab.icon, contentDescription = tab.label) },
+                    label = { Text(tab.label) }
+                )
+            }
+        }
+    } else {
+        PlayTubeAdaptiveSurface(
+            cornerRadius = PlayTubeTokens.PillRadius,
+            elevated = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .height(PlayTubeTokens.BottomBarHeight)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                tabs.forEachIndexed { idx, tab ->
+                    val selected = idx == selectedIndex
+                    val tint = if (selected) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(if (selected) palette.accent.copy(alpha = 0.16f) else Color.Transparent)
+                            .clickable { onSelect(idx) }
+                            .padding(horizontal = 16.dp, vertical = 7.dp)
+                    ) {
+                        Icon(imageVector = tab.icon, contentDescription = tab.label, tint = tint)
+                        Text(text = tab.label, style = MaterialTheme.typography.labelSmall, color = tint)
+                    }
                 }
             }
         }

@@ -29,6 +29,8 @@ import com.suvo.playtube.ui.theme.PlayTubeTokens
 fun SettingsScreen(
     settings: AppSettings,
     hasOverlayPermission: Boolean,
+    onOpenWebSignIn: () -> Unit,
+    onSwitchToGuest: () -> Unit,
     onSelectUiStyle: (UiThemeStyle) -> Unit,
     onToggleDynamicTheme: (Boolean) -> Unit,
     onToggleBackgroundPlay: (Boolean) -> Unit,
@@ -43,19 +45,43 @@ fun SettingsScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(
-            start = PlayTubeTokens.ScreenHorizontalPadding,
-            end = PlayTubeTokens.ScreenHorizontalPadding,
+            start = PlayTubeTokens.HorizontalPadding,
+            end = PlayTubeTokens.HorizontalPadding,
             top = 16.dp,
-            bottom = 148.dp
+            bottom = 156.dp
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
             Text(
-                text = "Appearance & Playback",
+                text = "Settings",
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onBackground
             )
+        }
+
+        item {
+            PlayTubeAdaptiveSurface(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("YouTube Account Mode", style = MaterialTheme.typography.titleSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        UiModeOptionCard(
+                            title = "YouTube Web Sign-In",
+                            subtitle = if (settings.isSignedIn) "Signed in (cookies active)" else "Personalized Home feed",
+                            selected = settings.isSignedIn,
+                            onClick = onOpenWebSignIn,
+                            modifier = Modifier.weight(1f)
+                        )
+                        UiModeOptionCard(
+                            title = "Guest Mode",
+                            subtitle = if (!settings.isSignedIn) "Active (no login needed)" else "Switch to guest feed",
+                            selected = !settings.isSignedIn,
+                            onClick = onSwitchToGuest,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
         }
 
         item {
@@ -65,7 +91,7 @@ fun SettingsScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         UiModeOptionCard(
                             title = "iOS Liquid Glass",
-                            subtitle = "Android 12+ blur & rim",
+                            subtitle = "Android 12+ glass & rim",
                             selected = settings.uiThemeStyle == UiThemeStyle.LIQUID_GLASS,
                             onClick = { onSelectUiStyle(UiThemeStyle.LIQUID_GLASS) },
                             modifier = Modifier.weight(1f)
@@ -117,17 +143,13 @@ fun SettingsScreen(
                             PlayTubeAdaptiveSurface(
                                 cornerRadius = PlayTubeTokens.PillRadius,
                                 elevated = selected,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { onSelectQuality(q) }
+                                modifier = Modifier.weight(1f).clickable { onSelectQuality(q) }
                             ) {
                                 Text(
                                     text = "${q}p",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = if (selected) palette.accent else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier
-                                        .align(Alignment.Center)
-                                        .padding(vertical = 10.dp)
+                                    modifier = Modifier.align(Alignment.Center).padding(vertical = 10.dp)
                                 )
                             }
                         }
@@ -138,9 +160,7 @@ fun SettingsScreen(
 
         item {
             PlayTubeAdaptiveSurface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { if (!hasOverlayPermission) onRequestOverlayPermission() }
+                modifier = Modifier.fillMaxWidth().clickable { if (!hasOverlayPermission) onRequestOverlayPermission() }
             ) {
                 Row(
                     modifier = Modifier.padding(16.dp),
@@ -170,22 +190,11 @@ private fun UiModeOptionCard(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalDynamicPalette.current
-    PlayTubeAdaptiveSurface(
-        elevated = selected,
-        modifier = modifier.clickable(onClick = onClick)
-    ) {
+    PlayTubeAdaptiveSurface(elevated = selected, modifier = modifier.clickable(onClick = onClick)) {
         Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (selected) palette.accent else MaterialTheme.colorScheme.onSurface
-            )
+            Text(title, style = MaterialTheme.typography.labelMedium, color = if (selected) palette.accent else MaterialTheme.colorScheme.onSurface)
             Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -204,11 +213,7 @@ private fun SettingToggleRow(
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }

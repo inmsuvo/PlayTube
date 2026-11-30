@@ -12,6 +12,7 @@ enum class UiThemeStyle {
 data class FilterChipItem(
     val title: String,
     val browseParams: String? = null,
+    val fallbackQuery: String? = null,
     val selected: Boolean = false
 )
 
@@ -25,8 +26,7 @@ data class VideoItem(
     val durationText: String = "",
     val viewCountText: String = "",
     val publishedText: String = "",
-    val isLive: Boolean = false,
-    val isShort: Boolean = false
+    val isLive: Boolean = false
 )
 
 @Serializable
@@ -43,7 +43,8 @@ data class StreamOption(
     val videoUrl: String,
     val audioUrl: String? = null,
     val mimeType: String = "video/mp4",
-    val isMuxed: Boolean = false
+    val isMuxed: Boolean = false,
+    val userAgent: String = ""
 )
 
 data class ResolvedStream(
@@ -54,8 +55,9 @@ data class ResolvedStream(
     val audioOnlyUrl: String?,
     val hlsUrl: String?,
     val videoOptions: List<StreamOption>,
+    val userAgent: String,
     val isLive: Boolean = false,
-    val expiresAtEpochMs: Long = System.currentTimeMillis() + 5L * 60L * 60L * 1000L
+    val expiresAtEpochMs: Long = System.currentTimeMillis() + 4L * 60L * 60L * 1000L
 )
 
 data class DownloadRecord(
@@ -75,8 +77,6 @@ data class AppSettings(
     val backgroundPlayEnabled: Boolean = true,
     val autoPipOnLeave: Boolean = true,
     val preferredQualityHeight: Int = 720,
-    val eqEnabled: Boolean = false,
-    val eqPresetIndex: Int = 0,
-    val bassBoostStrength: Int = 0,
-    val loudnessGainMb: Int = 0
+    val youtubeCookie: String = "",
+    val isSignedIn: Boolean = false
 )

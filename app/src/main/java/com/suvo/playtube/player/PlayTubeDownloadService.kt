@@ -124,7 +124,6 @@ class PlayTubeDownloadService : DownloadService(
     0
 ) {
     override fun getDownloadManager(): DownloadManager = PlayTubeDownloadHub.getManager(this)
-
     override fun getScheduler(): Scheduler? = null
 
     override fun getForegroundNotification(

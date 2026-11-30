@@ -21,13 +21,11 @@ class PlayTubePreferences(private val context: Context) {
         val BG_PLAY = booleanPreferencesKey("background_play_enabled")
         val AUTO_PIP = booleanPreferencesKey("auto_pip_on_leave")
         val QUALITY = intPreferencesKey("preferred_quality_height")
-        val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
-        val EQ_PRESET = intPreferencesKey("eq_preset_index")
-        val BASS_BOOST = intPreferencesKey("bass_boost_strength")
-        val LOUDNESS = intPreferencesKey("loudness_gain_mb")
+        val YT_COOKIE = stringPreferencesKey("youtube_cookie")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
+        val cookie = prefs[Keys.YT_COOKIE].orEmpty()
         AppSettings(
             uiThemeStyle = runCatching {
                 UiThemeStyle.valueOf(prefs[Keys.UI_STYLE] ?: UiThemeStyle.LIQUID_GLASS.name)
@@ -36,10 +34,8 @@ class PlayTubePreferences(private val context: Context) {
             backgroundPlayEnabled = prefs[Keys.BG_PLAY] ?: true,
             autoPipOnLeave = prefs[Keys.AUTO_PIP] ?: true,
             preferredQualityHeight = prefs[Keys.QUALITY] ?: 720,
-            eqEnabled = prefs[Keys.EQ_ENABLED] ?: false,
-            eqPresetIndex = prefs[Keys.EQ_PRESET] ?: 0,
-            bassBoostStrength = prefs[Keys.BASS_BOOST] ?: 0,
-            loudnessGainMb = prefs[Keys.LOUDNESS] ?: 0
+            youtubeCookie = cookie,
+            isSignedIn = cookie.contains("SAPISID=") || cookie.contains("__Secure-3PAPISID=")
         )
     }
 
@@ -63,12 +59,7 @@ class PlayTubePreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.QUALITY] = height }
     }
 
-    suspend fun saveEqualizerState(enabled: Boolean, preset: Int, bass: Int, loudness: Int) {
-        context.dataStore.edit {
-            it[Keys.EQ_ENABLED] = enabled
-            it[Keys.EQ_PRESET] = preset
-            it[Keys.BASS_BOOST] = bass
-            it[Keys.LOUDNESS] = loudness
-        }
+    suspend fun setYoutubeCookie(cookie: String) {
+        context.dataStore.edit { it[Keys.YT_COOKIE] = cookie }
     }
 }

@@ -2,4 +2,6 @@
 -keep class com.suvo.playtube.data.model.** { *; }
 -dontwarn org.schabi.newpipe.extractor.**
 -keep class org.schabi.newpipe.extractor.** { *; }
--dontwarn org.mozilla.javascript.**
+-keep class org.mozilla.javascript.** { *; }
+-keep class org.mozilla.classfile.ClassFileWriter
+-dontwarn org.mozilla.javascript.tools.**

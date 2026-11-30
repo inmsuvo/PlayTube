@@ -13,8 +13,8 @@ android {
         applicationId = "com.suvo.playtube"
         minSdk = 31
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -68,7 +68,6 @@ dependencies {
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
-    implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.palette)
     implementation(libs.androidx.datastore.preferences)
 
@@ -77,7 +76,6 @@ dependencies {
     implementation(libs.media3.exoplayer.dash)
     implementation(libs.media3.session)
     implementation(libs.media3.ui)
-    implementation(libs.media3.datasource.okhttp)
 
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)

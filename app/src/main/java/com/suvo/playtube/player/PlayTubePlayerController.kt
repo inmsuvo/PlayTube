@@ -7,6 +7,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -21,6 +22,7 @@ import com.suvo.playtube.data.model.VideoItem
 import com.suvo.playtube.data.repository.PlayTubeRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,10 +50,8 @@ class PlayTubePlayerController(
     private val repository: PlayTubeRepository
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-
-    private val httpFactory = DefaultHttpDataSource.Factory()
-        .setAllowCrossProtocolRedirects(true)
-        .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/133.0.0.0 Safari/537.36")
+    private var playJob: Job? = null
+    private var fallbackAttempted = false
 
     val equalizerController = EqualizerController()
 
@@ -98,6 +98,34 @@ class PlayTubePlayerController(
                 }
             }
 
+            override fun onPlayerError(error: PlaybackException) {
+                val current = _uiState.value.currentVideo
+                val stream = _uiState.value.resolvedStream
+                if (!fallbackAttempted && current != null && stream != null) {
+                    fallbackAttempted = true
+                    val muxed = stream.videoOptions.firstOrNull { it.isMuxed }
+                    if (muxed != null && muxed != _uiState.value.selectedQuality) {
+                        _uiState.value = _uiState.value.copy(selectedQuality = muxed, errorMessage = null)
+                        prepareMediaSource(current, stream, muxed, exoPlayer.currentPosition.coerceAtLeast(0L))
+                        return
+                    }
+                    if (!stream.hlsUrl.isNullOrBlank()) {
+                        prepareHlsOnly(current, stream, exoPlayer.currentPosition.coerceAtLeast(0L))
+                        return
+                    }
+                    if (!stream.audioOnlyUrl.isNullOrBlank()) {
+                        _uiState.value = _uiState.value.copy(isAudioOnlyMode = true, errorMessage = null)
+                        prepareMediaSource(current, stream, null, exoPlayer.currentPosition.coerceAtLeast(0L))
+                        return
+                    }
+                }
+                _uiState.value = _uiState.value.copy(
+                    isBuffering = false,
+                    isPlaying = false,
+                    errorMessage = "Playback failed (${error.errorCodeName}). Tap Retry."
+                )
+            }
+
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 equalizerController.attachToSession(audioSessionId)
             }
@@ -116,17 +144,21 @@ class PlayTubePlayerController(
         }
     }
 
-    fun playVideo(video: VideoItem, preferredQualityHeight: Int = 720) {
+    fun playVideo(video: VideoItem, preferredQualityHeight: Int = 720, forceRefresh: Boolean = false) {
+        playJob?.cancel()
+        fallbackAttempted = false
+        exoPlayer.stop()
         _uiState.value = _uiState.value.copy(
             currentVideo = video,
             isBuffering = true,
             errorMessage = null
         )
 
-        scope.launch {
+        playJob = scope.launch {
             runCatching {
-                val stream = repository.resolveStream(video.videoId)
+                val stream = repository.resolveStream(video.videoId, forceRefresh = forceRefresh)
                 val chosen = stream.videoOptions.firstOrNull { it.height <= preferredQualityHeight }
+                    ?: stream.videoOptions.firstOrNull { it.isMuxed }
                     ?: stream.videoOptions.lastOrNull()
 
                 _uiState.value = _uiState.value.copy(
@@ -137,7 +169,7 @@ class PlayTubePlayerController(
             }.onFailure { err ->
                 _uiState.value = _uiState.value.copy(
                     isBuffering = false,
-                    errorMessage = err.message ?: "Unable to resolve stream"
+                    errorMessage = err.message ?: "Unable to resolve YouTube stream"
                 )
             }
 
@@ -148,19 +180,29 @@ class PlayTubePlayerController(
         }
     }
 
+    fun retryCurrent() {
+        val video = _uiState.value.currentVideo ?: return
+        playVideo(video, _uiState.value.selectedQuality?.height ?: 720, forceRefresh = true)
+    }
+
     fun selectQuality(option: StreamOption) {
         val current = _uiState.value.currentVideo ?: return
         val stream = _uiState.value.resolvedStream ?: return
-        val pos = exoPlayer.currentPosition
-        _uiState.value = _uiState.value.copy(selectedQuality = option, isAudioOnlyMode = false)
+        val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        fallbackAttempted = false
+        _uiState.value = _uiState.value.copy(
+            selectedQuality = option,
+            isAudioOnlyMode = false,
+            errorMessage = null
+        )
         prepareMediaSource(current, stream, option, startPositionMs = pos)
     }
 
     fun toggleAudioOnlyMode(enabled: Boolean) {
         val current = _uiState.value.currentVideo ?: return
         val stream = _uiState.value.resolvedStream ?: return
-        val pos = exoPlayer.currentPosition
-        _uiState.value = _uiState.value.copy(isAudioOnlyMode = enabled)
+        val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        _uiState.value = _uiState.value.copy(isAudioOnlyMode = enabled, errorMessage = null)
         prepareMediaSource(current, stream, _uiState.value.selectedQuality, startPositionMs = pos)
     }
 
@@ -173,14 +215,43 @@ class PlayTubePlayerController(
         if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
     }
 
-    fun seekTo(positionMs: Long) {
-        exoPlayer.seekTo(positionMs)
-        _uiState.value = _uiState.value.copy(positionMs = positionMs)
+    fun stopAndClear() {
+        playJob?.cancel()
+        exoPlayer.stop()
+        exoPlayer.clearMediaItems()
+        _uiState.value = PlaybackUiState()
     }
 
     fun playNextRelated() {
         val next = _uiState.value.relatedVideos.firstOrNull() ?: return
         playVideo(next, _uiState.value.selectedQuality?.height ?: 720)
+    }
+
+    private fun buildHttpFactory(userAgent: String): DefaultHttpDataSource.Factory {
+        return DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
+            .setUserAgent(userAgent.ifBlank { "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0" })
+    }
+
+    private fun prepareHlsOnly(video: VideoItem, stream: ResolvedStream, startPositionMs: Long) {
+        val hls = stream.hlsUrl ?: return
+        val httpFactory = buildHttpFactory(stream.userAgent)
+        val metadata = MediaMetadata.Builder()
+            .setTitle(video.title)
+            .setArtist(video.channelName)
+            .setArtworkUri(Uri.parse(video.thumbnailUrl))
+            .build()
+        val item = MediaItem.Builder()
+            .setUri(hls)
+            .setMediaId(video.videoId)
+            .setMediaMetadata(metadata)
+            .build()
+        val source = HlsMediaSource.Factory(httpFactory).createMediaSource(item)
+        exoPlayer.setMediaSource(source, startPositionMs)
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = true
     }
 
     private fun prepareMediaSource(
@@ -189,6 +260,8 @@ class PlayTubePlayerController(
         option: StreamOption?,
         startPositionMs: Long
     ) {
+        val ua = option?.userAgent?.ifBlank { stream.userAgent } ?: stream.userAgent
+        val httpFactory = buildHttpFactory(ua)
         val metadata = MediaMetadata.Builder()
             .setTitle(video.title)
             .setArtist(video.channelName)
@@ -240,7 +313,13 @@ class PlayTubePlayerController(
                     .build()
                 HlsMediaSource.Factory(httpFactory).createMediaSource(item)
             }
-            else -> return
+            else -> {
+                _uiState.value = _uiState.value.copy(
+                    isBuffering = false,
+                    errorMessage = "No playable format available for this video."
+                )
+                return
+            }
         }
 
         exoPlayer.setMediaSource(mediaSource, startPositionMs)

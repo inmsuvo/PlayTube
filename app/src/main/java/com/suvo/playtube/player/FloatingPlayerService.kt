@@ -41,8 +41,8 @@ class FloatingPlayerService : Service() {
 
     private fun attachFloatingWindow() {
         val density = resources.displayMetrics.density
-        val widthPx = (248 * density).toInt()
-        val heightPx = (140 * density).toInt()
+        val widthPx = (256 * density).toInt()
+        val heightPx = (144 * density).toInt()
 
         val params = WindowManager.LayoutParams(
             widthPx,

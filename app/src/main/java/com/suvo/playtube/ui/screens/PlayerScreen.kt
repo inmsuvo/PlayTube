@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Headphones
@@ -31,8 +32,10 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.WebAsset
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -85,6 +88,7 @@ fun PlayerScreen(
     sleepState: SleepTimerState,
     sleepManager: SleepTimerManager,
     onCollapse: () -> Unit,
+    onRetry: () -> Unit,
     onToggleAudioOnly: (Boolean) -> Unit,
     onSelectQuality: (StreamOption) -> Unit,
     onSelectSpeed: (Float) -> Unit,
@@ -102,7 +106,7 @@ fun PlayerScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(palette.ambientTop, palette.ambientMid, Color(0xFF090A0E))
+                    listOf(palette.ambientTop, palette.ambientMid, Color(0xFF07080C))
                 )
             )
             .statusBarsPadding()
@@ -123,7 +127,7 @@ fun PlayerScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0x88000000)),
+                        .background(Color(0x99000000)),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -145,6 +149,45 @@ fun PlayerScreen(
                 )
             }
 
+            if (playback.isBuffering && playback.errorMessage == null) {
+                CircularProgressIndicator(
+                    color = palette.accent,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+            }
+
+            playback.errorMessage?.let { err ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xCC07080C))
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    PlayTubeAdaptiveSurface(
+                        cornerRadius = PlayTubeTokens.PillRadius,
+                        elevated = true,
+                        modifier = Modifier.clickable { onRetry() }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Retry Stream", color = palette.accent, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+
             IconButton(
                 onClick = onCollapse,
                 modifier = Modifier
@@ -153,11 +196,7 @@ fun PlayerScreen(
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color(0x88000000))
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = "Minimize",
-                    tint = Color.White
-                )
+                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Minimize", tint = Color.White)
             }
         }
 
@@ -194,18 +233,10 @@ fun PlayerScreen(
                         )
                     }
                     item {
-                        ActionPill(
-                            icon = Icons.Rounded.WebAsset,
-                            label = "Floating",
-                            onClick = onLaunchFloating
-                        )
+                        ActionPill(Icons.Rounded.WebAsset, "Floating", onClick = onLaunchFloating)
                     }
                     item {
-                        ActionPill(
-                            icon = Icons.Rounded.PictureInPictureAlt,
-                            label = "PiP",
-                            onClick = onEnterPip
-                        )
+                        ActionPill(Icons.Rounded.PictureInPictureAlt, "PiP", onClick = onEnterPip)
                     }
                     item {
                         ActionPill(
@@ -215,48 +246,26 @@ fun PlayerScreen(
                         )
                     }
                     item {
-                        ActionPill(
-                            icon = Icons.Rounded.Speed,
-                            label = "${playback.playbackSpeed}x",
-                            onClick = { activeSheet = PlayerSheet.SPEED }
-                        )
+                        ActionPill(Icons.Rounded.Speed, "${playback.playbackSpeed}x", onClick = { activeSheet = PlayerSheet.SPEED })
                     }
                     item {
-                        ActionPill(
-                            icon = Icons.Rounded.Equalizer,
-                            label = "EQ",
-                            active = eqState.enabled,
-                            onClick = { activeSheet = PlayerSheet.EQUALIZER }
-                        )
+                        ActionPill(Icons.Rounded.Equalizer, "EQ", active = eqState.enabled, onClick = { activeSheet = PlayerSheet.EQUALIZER })
                     }
                     item {
                         val sleepLabel = if (sleepState.active) {
                             if (sleepState.stopAtEndOfVideo) "End" else "${sleepState.remainingSeconds / 60}m"
                         } else "Sleep"
-                        ActionPill(
-                            icon = Icons.Rounded.Bedtime,
-                            label = sleepLabel,
-                            active = sleepState.active,
-                            onClick = { activeSheet = PlayerSheet.SLEEP }
-                        )
+                        ActionPill(Icons.Rounded.Bedtime, sleepLabel, active = sleepState.active, onClick = { activeSheet = PlayerSheet.SLEEP })
                     }
                     item {
-                        ActionPill(
-                            icon = Icons.Rounded.Download,
-                            label = "Download",
-                            onClick = onDownload
-                        )
+                        ActionPill(Icons.Rounded.Download, "Download", onClick = onDownload)
                     }
                 }
             }
 
             if (playback.relatedVideos.isNotEmpty()) {
                 item(key = "upnext_title") {
-                    Text(
-                        text = "Up Next",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
+                    Text("Up Next", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
                 }
                 items(playback.relatedVideos, key = { it.videoId }) { rel ->
                     PlayTubeAdaptiveSurface(
@@ -264,16 +273,13 @@ fun PlayerScreen(
                             .fillMaxWidth()
                             .clickable { onPlayRelated(rel) }
                     ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             AsyncImage(
                                 model = rel.thumbnailUrl,
                                 contentDescription = rel.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .width(120.dp)
+                                    .width(124.dp)
                                     .aspectRatio(16f / 9f)
                                     .clip(RoundedCornerShape(10.dp))
                             )
@@ -310,17 +316,14 @@ fun PlayerScreen(
                 PlayerSheet.QUALITY -> {
                     Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Video Quality", style = MaterialTheme.typography.titleMedium)
-                        val options = playback.resolvedStream?.videoOptions.orEmpty()
-                        options.forEach { opt ->
+                        playback.resolvedStream?.videoOptions.orEmpty().forEach { opt ->
                             val selected = opt.label == playback.selectedQuality?.label
                             PlayTubeAdaptiveSurface(
                                 elevated = selected,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        onSelectQuality(opt)
-                                        activeSheet = PlayerSheet.NONE
-                                    }
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    onSelectQuality(opt)
+                                    activeSheet = PlayerSheet.NONE
+                                }
                             ) {
                                 Text(
                                     text = opt.label,
@@ -338,12 +341,10 @@ fun PlayerScreen(
                             val selected = playback.playbackSpeed == spd
                             PlayTubeAdaptiveSurface(
                                 elevated = selected,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        onSelectSpeed(spd)
-                                        activeSheet = PlayerSheet.NONE
-                                    }
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    onSelectSpeed(spd)
+                                    activeSheet = PlayerSheet.NONE
+                                }
                             ) {
                                 Text(
                                     text = "${spd}x",
@@ -354,16 +355,8 @@ fun PlayerScreen(
                         }
                     }
                 }
-                PlayerSheet.EQUALIZER -> {
-                    EqualizerSheetContent(eqState = eqState, controller = eqController)
-                }
-                PlayerSheet.SLEEP -> {
-                    SleepTimerSheetContent(
-                        sleepState = sleepState,
-                        manager = sleepManager,
-                        onDismiss = { activeSheet = PlayerSheet.NONE }
-                    )
-                }
+                PlayerSheet.EQUALIZER -> EqualizerSheetContent(eqState, eqController)
+                PlayerSheet.SLEEP -> SleepTimerSheetContent(sleepState, sleepManager) { activeSheet = PlayerSheet.NONE }
                 PlayerSheet.NONE -> Unit
             }
         }
@@ -404,15 +397,10 @@ private fun ActionPill(
 }
 
 @Composable
-fun EqualizerSheetContent(
-    eqState: EqualizerUiState,
-    controller: EqualizerController
-) {
+fun EqualizerSheetContent(eqState: EqualizerUiState, controller: EqualizerController) {
     val palette = LocalDynamicPalette.current
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
@@ -446,11 +434,7 @@ fun EqualizerSheetContent(
 
         eqState.bands.forEach { band ->
             Column {
-                Text(
-                    text = "${band.centerFreqHz} Hz (${band.levelMb / 100} dB)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text("${band.centerFreqHz} Hz (${band.levelMb / 100} dB)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Slider(
                     value = band.levelMb.toFloat(),
                     onValueChange = { controller.setBandLevel(band.index, it.toInt()) },
@@ -462,11 +446,7 @@ fun EqualizerSheetContent(
         }
 
         Column {
-            Text(
-                text = "Bass Boost (${eqState.bassBoostStrength / 10}%)",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text("Bass Boost (${eqState.bassBoostStrength / 10}%)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Slider(
                 value = eqState.bassBoostStrength.toFloat(),
                 onValueChange = { controller.setBassBoost(it.toInt()) },
@@ -477,11 +457,7 @@ fun EqualizerSheetContent(
         }
 
         Column {
-            Text(
-                text = "Loudness Enhancer (+${eqState.loudnessGainMb / 100} dB)",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text("Loudness Enhancer (+${eqState.loudnessGainMb / 100} dB)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Slider(
                 value = eqState.loudnessGainMb.toFloat(),
                 onValueChange = { controller.setLoudnessGain(it.toInt()) },
@@ -495,50 +471,35 @@ fun EqualizerSheetContent(
 }
 
 @Composable
-fun SleepTimerSheetContent(
-    sleepState: SleepTimerState,
-    manager: SleepTimerManager,
-    onDismiss: () -> Unit
-) {
+fun SleepTimerSheetContent(sleepState: SleepTimerState, manager: SleepTimerManager, onDismiss: () -> Unit) {
     val palette = LocalDynamicPalette.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+    Column(modifier = Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Sleep Timer", style = MaterialTheme.typography.titleMedium)
         listOf(15, 30, 45, 60).forEach { mins ->
             PlayTubeAdaptiveSurface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        manager.startMinutes(mins)
-                        onDismiss()
-                    }
+                modifier = Modifier.fillMaxWidth().clickable {
+                    manager.startMinutes(mins)
+                    onDismiss()
+                }
             ) {
                 Text("$mins minutes", modifier = Modifier.padding(14.dp))
             }
         }
         PlayTubeAdaptiveSurface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable {
-                    manager.enableEndOfVideo()
-                    onDismiss()
-                }
+            modifier = Modifier.fillMaxWidth().clickable {
+                manager.enableEndOfVideo()
+                onDismiss()
+            }
         ) {
             Text("End of current video", modifier = Modifier.padding(14.dp))
         }
         if (sleepState.active) {
             PlayTubeAdaptiveSurface(
                 elevated = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        manager.cancel()
-                        onDismiss()
-                    }
+                modifier = Modifier.fillMaxWidth().clickable {
+                    manager.cancel()
+                    onDismiss()
+                }
             ) {
                 Text("Cancel active timer", color = palette.accent, modifier = Modifier.padding(14.dp))
             }
@@ -552,6 +513,7 @@ fun MiniPlayerBar(
     playback: PlaybackUiState,
     onExpand: () -> Unit,
     onTogglePlayPause: () -> Unit,
+    onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val video = playback.currentVideo ?: return
@@ -569,40 +531,33 @@ fun MiniPlayerBar(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 10.dp),
+                modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AsyncImage(
                     model = video.thumbnailUrl,
                     contentDescription = video.title,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(width = 64.dp, height = 40.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                    modifier = Modifier.size(width = 64.dp, height = 38.dp).clip(RoundedCornerShape(8.dp))
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = video.title,
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = video.channelName,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Text(video.title, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(video.channelName, style = MaterialTheme.typography.bodySmall, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = onTogglePlayPause) {
+                IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(36.dp)) {
                     Icon(
                         imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = "Play/Pause",
                         tint = palette.accent
+                    )
+                }
+                IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
