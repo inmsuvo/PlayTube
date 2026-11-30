@@ -568,7 +568,6 @@ fun PlayerScreen(
 }
 
 @Composable
-@Composable
 private fun AnchoredActionPill(
     icon: ImageVector,
     label: String,
@@ -595,6 +594,7 @@ private fun AnchoredActionPill(
     }
 }
 
+@Composable
 private fun ActionPill(icon: ImageVector, label: String, active: Boolean = false, onClick: () -> Unit) {
     val palette = LocalDynamicPalette.current
     SuvoGlassSurface(
