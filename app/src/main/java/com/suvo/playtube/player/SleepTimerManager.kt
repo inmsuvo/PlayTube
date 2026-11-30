@@ -33,9 +33,7 @@ class SleepTimerManager(
                 delay(1000L)
                 remaining -= 1L
                 _state.value = _state.value.copy(remainingSeconds = remaining)
-                if (remaining in 1L..3L) {
-                    onFadeVolume(remaining / 3f)
-                }
+                if (remaining in 1L..3L) onFadeVolume(remaining / 3f)
             }
             onTimerElapsed()
             onFadeVolume(1f)

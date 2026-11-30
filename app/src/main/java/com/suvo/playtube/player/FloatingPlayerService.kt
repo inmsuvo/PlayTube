@@ -57,7 +57,7 @@ class FloatingPlayerService : Service() {
         }
 
         val container = FrameLayout(this).apply {
-            setBackgroundColor(0xFF0E0F12.toInt())
+            setBackgroundColor(0xFF17130B.toInt())
             elevation = 16f * density
         }
 

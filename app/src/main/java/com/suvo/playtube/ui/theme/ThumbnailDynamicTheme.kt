@@ -51,19 +51,26 @@ private suspend fun extractPaletteFromThumbnail(
         val bitmap = (result.drawable as? BitmapDrawable)?.bitmap ?: return@runCatching null
         val p = Palette.from(bitmap).generate()
 
-        val rawAccent = p.vibrantSwatch?.rgb
+        val rawSeed = p.vibrantSwatch?.rgb
             ?: p.lightVibrantSwatch?.rgb
             ?: p.dominantSwatch?.rgb
-            ?: 0xFFFF3355.toInt()
+            ?: 0xFFEAC16C.toInt()
         val rawDark = p.darkVibrantSwatch?.rgb
             ?: p.darkMutedSwatch?.rgb
-            ?: rawAccent
+            ?: rawSeed
+
+        val seed = Color(rawSeed)
+        val dark = Color(rawDark)
 
         DynamicPaletteColors(
-            accent = lerp(Color(rawAccent), Color.White, 0.14f),
-            ambientTop = lerp(Color(rawDark), Color(0xFF0A0C12), 0.58f),
-            ambientMid = lerp(Color(rawDark), Color(0xFF08090E), 0.86f),
-            glassSurface = lerp(Color(rawDark), Color(0xFF10131C), 0.80f).copy(alpha = 0.86f)
+            primary = lerp(seed, Color.White, 0.22f),
+            primaryContainer = lerp(dark, Color(0xFF17130B), 0.45f),
+            background = lerp(dark, Color(0xFF12100C), 0.88f),
+            surfaceLow = lerp(dark, Color(0xFF1C1813), 0.84f),
+            surfaceHigh = lerp(dark, Color(0xFF2B261E), 0.78f),
+            surfaceHighest = lerp(dark, Color(0xFF383228), 0.74f),
+            ambientTop = lerp(dark, Color(0xFF17130B), 0.52f),
+            glassSurface = lerp(dark, Color(0xFF28231B), 0.76f).copy(alpha = 0.76f)
         )
     }.getOrNull()
 }

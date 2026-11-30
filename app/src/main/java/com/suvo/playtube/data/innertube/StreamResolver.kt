@@ -40,20 +40,7 @@ class StreamResolver(
             kioskExtractor.fetchPage()
             kioskExtractor.initialPage.items
                 .filterIsInstance<StreamInfoItem>()
-                .mapNotNull { item ->
-                    val id = extractVideoId(item.url) ?: return@mapNotNull null
-                    VideoItem(
-                        videoId = id,
-                        title = item.name.orEmpty(),
-                        channelName = item.uploaderName.orEmpty().ifBlank { "YouTube" },
-                        channelAvatarUrl = item.uploaderAvatars.lastOrNull()?.url,
-                        thumbnailUrl = item.thumbnails.maxByOrNull { it.width }?.url
-                            ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg",
-                        durationText = formatDuration(item.duration),
-                        viewCountText = formatViews(item.viewCount),
-                        publishedText = item.textualUploadDate.orEmpty()
-                    )
-                }
+                .mapNotNull { mapStreamInfoItem(it) }
         }.getOrDefault(emptyList())
     }
 
@@ -122,6 +109,14 @@ class StreamResolver(
             .distinctBy { it.height }
             .sortedByDescending { it.height }
 
+        val related = runCatching {
+            extractor.relatedItems?.items
+                .orEmpty()
+                .filterIsInstance<StreamInfoItem>()
+                .mapNotNull { mapStreamInfoItem(it) }
+                .filter { it.videoId != videoId }
+        }.getOrDefault(emptyList())
+
         val hls = extractor.hlsUrl?.takeIf { it.isNotBlank() }
         if (sorted.isEmpty() && hls == null && bestAudio == null) {
             throw IllegalStateException("No playable streams extracted by NewPipe for $videoId")
@@ -136,11 +131,11 @@ class StreamResolver(
             audioOnlyUrl = bestAudio,
             hlsUrl = hls,
             videoOptions = sorted,
+            relatedVideos = related,
             userAgent = NEWPIPE_USER_AGENT,
             isLive = hls != null && sorted.isEmpty()
         )
     }
-
 
     private suspend fun resolveViaInnerTubeIos(videoId: String): ResolvedStream {
         val root = innerTubeClient.playerIos(videoId)
@@ -209,7 +204,6 @@ class StreamResolver(
             ?.get("url")?.jsonPrimitive?.contentOrNull
 
         val options = mutableListOf<StreamOption>()
-
         formats.mapNotNull { it as? JsonObject }.forEach { item ->
             val u = item["url"]?.jsonPrimitive?.contentOrNull ?: return@forEach
             val h = item["height"]?.jsonPrimitive?.intOrNull ?: 360
@@ -221,29 +215,9 @@ class StreamResolver(
                 userAgent = InnerTubeClient.ANDROID_USER_AGENT
             )
         }
-
-        if (bestAudio != null) {
-            adaptive.mapNotNull { it as? JsonObject }.forEach { item ->
-                val mime = item["mimeType"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val u = item["url"]?.jsonPrimitive?.contentOrNull ?: return@forEach
-                if (!mime.startsWith("video/")) return@forEach
-                val h = item["height"]?.jsonPrimitive?.intOrNull ?: 720
-                options += StreamOption(
-                    label = item["qualityLabel"]?.jsonPrimitive?.contentOrNull ?: "${h}p",
-                    height = h,
-                    videoUrl = u,
-                    audioUrl = bestAudio,
-                    mimeType = mime.substringBefore(";"),
-                    isMuxed = false,
-                    userAgent = InnerTubeClient.ANDROID_USER_AGENT
-                )
-            }
-        }
-
         if (options.isEmpty() && hls == null && bestAudio == null) {
             throw IllegalStateException("YouTube refused playback for this video")
         }
-
         return ResolvedStream(
             videoId = videoId,
             title = details?.get("title")?.jsonPrimitive?.contentOrNull.orEmpty(),
@@ -254,6 +228,21 @@ class StreamResolver(
             videoOptions = options.distinctBy { it.height }.sortedByDescending { it.height },
             userAgent = InnerTubeClient.ANDROID_USER_AGENT,
             isLive = details?.get("isLiveContent")?.jsonPrimitive?.contentOrNull == "true"
+        )
+    }
+
+    private fun mapStreamInfoItem(item: StreamInfoItem): VideoItem? {
+        val id = extractVideoId(item.url) ?: return null
+        return VideoItem(
+            videoId = id,
+            title = item.name.orEmpty(),
+            channelName = item.uploaderName.orEmpty().ifBlank { "YouTube" },
+            channelAvatarUrl = item.uploaderAvatars.lastOrNull()?.url,
+            thumbnailUrl = item.thumbnails.maxByOrNull { it.width }?.url
+                ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg",
+            durationText = formatDuration(item.duration),
+            viewCountText = formatViews(item.viewCount),
+            publishedText = item.textualUploadDate.orEmpty()
         )
     }
 

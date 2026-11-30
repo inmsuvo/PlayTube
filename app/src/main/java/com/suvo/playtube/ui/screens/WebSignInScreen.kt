@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,7 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.suvo.playtube.ui.theme.PlayTubeTokens
+import com.suvo.playtube.ui.theme.SuvoGlassIconButton
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -49,29 +48,17 @@ fun WebSignInScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(PlayTubeTokens.TopBarHeight)
-                .padding(horizontal = 8.dp),
+                .height(64.dp)
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onClose) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Close",
-                    tint = MaterialTheme.colorScheme.onBackground
-                )
+            SuvoGlassIconButton(onClick = onClose) {
+                Icon(Icons.Rounded.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onBackground)
             }
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(12.dp))
             Column {
-                Text(
-                    text = "Sign in to YouTube",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = "Syncs your personalized Home feed",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text("Sign in to YouTube", style = MaterialTheme.typography.titleMedium)
+                Text("Syncs your personalized Home feed", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -86,18 +73,13 @@ fun WebSignInScreen(
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
 
                     webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView?,
-                            request: WebResourceRequest?
-                        ): Boolean = false
+                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
 
                         override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
                             if (captured || url.isNullOrBlank()) return
                             if (url.contains("youtube.com")) {
-                                val cookie = CookieManager.getInstance()
-                                    .getCookie("https://www.youtube.com")
-                                    .orEmpty()
+                                val cookie = CookieManager.getInstance().getCookie("https://www.youtube.com").orEmpty()
                                 if (cookie.contains("SAPISID=") || cookie.contains("__Secure-3PAPISID=")) {
                                     captured = true
                                     CookieManager.getInstance().flush()

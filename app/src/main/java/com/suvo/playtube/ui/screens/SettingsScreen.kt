@@ -11,19 +11,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.dp
 import com.suvo.playtube.data.model.AppSettings
 import com.suvo.playtube.data.model.UiThemeStyle
+import com.suvo.playtube.ui.theme.G2SquircleShape
+import com.suvo.playtube.ui.theme.LiquidStyle
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
-import com.suvo.playtube.ui.theme.PlayTubeAdaptiveSurface
 import com.suvo.playtube.ui.theme.PlayTubeTokens
+import com.suvo.playtube.ui.theme.SuvoGlassSurface
+import com.suvo.playtube.ui.theme.SuvoLiquidToggle
 
 @Composable
 fun SettingsScreen(
@@ -43,115 +48,105 @@ fun SettingsScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(Brush.verticalGradient(listOf(palette.ambientTop, palette.background)))
+            .statusBarsPadding(),
         contentPadding = PaddingValues(
             start = PlayTubeTokens.HorizontalPadding,
             end = PlayTubeTokens.HorizontalPadding,
-            top = 16.dp,
-            bottom = 156.dp
+            top = 18.dp,
+            bottom = 160.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Text(
-                text = "Settings",
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onBackground
-            )
+            Text("Settings", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
         }
 
         item {
-            PlayTubeAdaptiveSurface(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("YouTube Account Mode", style = MaterialTheme.typography.titleSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        UiModeOptionCard(
-                            title = "YouTube Web Sign-In",
-                            subtitle = if (settings.isSignedIn) "Signed in (cookies active)" else "Personalized Home feed",
-                            selected = settings.isSignedIn,
-                            onClick = onOpenWebSignIn,
-                            modifier = Modifier.weight(1f)
-                        )
-                        UiModeOptionCard(
-                            title = "Guest Mode",
-                            subtitle = if (!settings.isSignedIn) "Active (no login needed)" else "Switch to guest feed",
-                            selected = !settings.isSignedIn,
-                            onClick = onSwitchToGuest,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            PlayTubeAdaptiveSurface(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("UI Style Engine", style = MaterialTheme.typography.titleSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        UiModeOptionCard(
-                            title = "iOS Liquid Glass",
-                            subtitle = "Android 12+ glass & rim",
-                            selected = settings.uiThemeStyle == UiThemeStyle.LIQUID_GLASS,
-                            onClick = { onSelectUiStyle(UiThemeStyle.LIQUID_GLASS) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        UiModeOptionCard(
-                            title = "Material Compose",
-                            subtitle = "Material 3 Dynamic You",
-                            selected = settings.uiThemeStyle == UiThemeStyle.MATERIAL_COMPOSE,
-                            onClick = { onSelectUiStyle(UiThemeStyle.MATERIAL_COMPOSE) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            PlayTubeAdaptiveSurface(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    SettingToggleRow(
-                        title = "Thumbnail Dynamic UI",
-                        subtitle = "Adapt glow & accent colors from video thumbnails",
-                        checked = settings.dynamicThumbnailUi,
-                        onCheckedChange = onToggleDynamicTheme
+            SettingsGroupCard(title = "YouTube Account") {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SegmentOption(
+                        title = "Web Sign-In",
+                        subtitle = if (settings.isSignedIn) "Cookies active" else "Personal feed",
+                        selected = settings.isSignedIn,
+                        onClick = onOpenWebSignIn,
+                        modifier = Modifier.weight(1f)
                     )
-                    SettingToggleRow(
-                        title = "Background Playback",
-                        subtitle = "Keep audio running with media notification controls",
-                        checked = settings.backgroundPlayEnabled,
-                        onCheckedChange = onToggleBackgroundPlay
-                    )
-                    SettingToggleRow(
-                        title = "Auto Picture-in-Picture",
-                        subtitle = "Shrink video into PiP window when pressing Home",
-                        checked = settings.autoPipOnLeave,
-                        onCheckedChange = onToggleAutoPip
+                    SegmentOption(
+                        title = "Guest Mode",
+                        subtitle = if (!settings.isSignedIn) "Active" else "No sign-in",
+                        selected = !settings.isSignedIn,
+                        onClick = onSwitchToGuest,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
         }
 
         item {
-            PlayTubeAdaptiveSurface(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Default Video Quality", style = MaterialTheme.typography.titleSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(360, 480, 720, 1080).forEach { q ->
-                            val selected = settings.preferredQualityHeight == q
-                            PlayTubeAdaptiveSurface(
-                                cornerRadius = PlayTubeTokens.PillRadius,
-                                elevated = selected,
-                                modifier = Modifier.weight(1f).clickable { onSelectQuality(q) }
-                            ) {
-                                Text(
-                                    text = "${q}p",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (selected) palette.accent else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.align(Alignment.Center).padding(vertical = 10.dp)
-                                )
-                            }
+            SettingsGroupCard(title = "UI Style Engine") {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SegmentOption(
+                        title = "Suvo Liquid Glass",
+                        subtitle = "G2 squircle & blur",
+                        selected = settings.uiThemeStyle == UiThemeStyle.LIQUID_GLASS,
+                        onClick = { onSelectUiStyle(UiThemeStyle.LIQUID_GLASS) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SegmentOption(
+                        title = "Material Compose",
+                        subtitle = "Material 3 Dynamic",
+                        selected = settings.uiThemeStyle == UiThemeStyle.MATERIAL_COMPOSE,
+                        onClick = { onSelectUiStyle(UiThemeStyle.MATERIAL_COMPOSE) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        item {
+            SettingsGroupCard(title = "Experience & Playback") {
+                LiquidToggleRow(
+                    title = "Thumbnail Dynamic UI",
+                    subtitle = "Tint ambient surfaces from active video artwork",
+                    checked = settings.dynamicThumbnailUi,
+                    onCheckedChange = onToggleDynamicTheme
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                LiquidToggleRow(
+                    title = "Background Playback",
+                    subtitle = "Keep audio running with media notification controls",
+                    checked = settings.backgroundPlayEnabled,
+                    onCheckedChange = onToggleBackgroundPlay
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                LiquidToggleRow(
+                    title = "Auto Picture-in-Picture",
+                    subtitle = "Shrink video to PiP window when pressing Home",
+                    checked = settings.autoPipOnLeave,
+                    onCheckedChange = onToggleAutoPip
+                )
+            }
+        }
+
+        item {
+            SettingsGroupCard(title = "Default Video Quality") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(360, 480, 720, 1080).forEach { q ->
+                        val selected = settings.preferredQualityHeight == q
+                        SuvoGlassSurface(
+                            cornerRadius = PlayTubeTokens.PillRadius,
+                            elevated = selected,
+                            liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
+                            onClick = { onSelectQuality(q) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = "${q}p",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) palette.primary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.align(Alignment.Center).padding(vertical = 10.dp)
+                            )
                         }
                     }
                 }
@@ -159,20 +154,20 @@ fun SettingsScreen(
         }
 
         item {
-            PlayTubeAdaptiveSurface(
-                modifier = Modifier.fillMaxWidth().clickable { if (!hasOverlayPermission) onRequestOverlayPermission() }
-            ) {
+            SettingsGroupCard(title = "Floating Window") {
                 Row(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { if (!hasOverlayPermission) onRequestOverlayPermission() },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Floating Window Permission", style = MaterialTheme.typography.titleSmall)
+                        Text("Overlay Permission", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            text = if (hasOverlayPermission) "Granted" else "Tap to allow overlay player",
+                            text = if (hasOverlayPermission) "Granted — Floating player ready" else "Tap to allow drawing over other apps",
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (hasOverlayPermission) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (hasOverlayPermission) palette.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -182,7 +177,32 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun UiModeOptionCard(
+private fun SettingsGroupCard(
+    title: String,
+    content: @Composable () -> Unit
+) {
+    val palette = LocalDynamicPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+            modifier = Modifier.padding(start = 6.dp)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(G2SquircleShape(PlayTubeTokens.CardRadius))
+                .background(palette.surfaceLow)
+                .padding(16.dp)
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SegmentOption(
     title: String,
     subtitle: String,
     selected: Boolean,
@@ -190,9 +210,15 @@ private fun UiModeOptionCard(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalDynamicPalette.current
-    PlayTubeAdaptiveSurface(elevated = selected, modifier = modifier.clickable(onClick = onClick)) {
+    SuvoGlassSurface(
+        cornerRadius = PlayTubeTokens.RowRadius,
+        elevated = selected,
+        liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
+        onClick = onClick,
+        modifier = modifier
+    ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            Text(title, style = MaterialTheme.typography.labelMedium, color = if (selected) palette.accent else MaterialTheme.colorScheme.onSurface)
+            Text(title, style = MaterialTheme.typography.labelMedium, color = if (selected) palette.primary else MaterialTheme.colorScheme.onSurface)
             Spacer(modifier = Modifier.height(2.dp))
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -200,14 +226,16 @@ private fun UiModeOptionCard(
 }
 
 @Composable
-private fun SettingToggleRow(
+private fun LiquidToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) },
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -215,6 +243,6 @@ private fun SettingToggleRow(
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        SuvoLiquidToggle(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

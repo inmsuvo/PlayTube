@@ -3,14 +3,19 @@ package com.suvo.playtube.data.innertube
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -84,6 +89,25 @@ class InnerTubeClient(
         }.getOrNull()
     }
 
+    suspend fun getSearchSuggestions(query: String): List<String> = withContext(Dispatchers.IO) {
+        if (query.isBlank()) return@withContext emptyList()
+        runCatching {
+            val encoded = URLEncoder.encode(query.trim(), "UTF-8")
+            val url = "https://suggestqueries-clients6.youtube.com/complete/search?client=firefox&ds=yt&q=$encoded"
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", WEB_USER_AGENT)
+                .get()
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                val root = json.parseToJsonElement(body) as? JsonArray ?: return@use emptyList()
+                val suggestions = root.getOrNull(1)?.jsonArray ?: return@use emptyList()
+                suggestions.mapNotNull { it.jsonPrimitive.contentOrNull }.take(8)
+            }
+        }.getOrDefault(emptyList())
+    }
+
     private suspend fun webContext(): JsonObject {
         val visitor = ensureVisitorData()
         return buildJsonObject {
@@ -114,10 +138,7 @@ class InnerTubeClient(
         }
     }
 
-    suspend fun browseHome(
-        params: String? = null,
-        continuation: String? = null
-    ): JsonObject = postInnerTube(
+    suspend fun browseHome(params: String? = null, continuation: String? = null): JsonObject = postInnerTube(
         endpoint = "browse",
         payload = buildJsonObject {
             put("context", webContext())
@@ -140,10 +161,7 @@ class InnerTubeClient(
         includeAuth = false
     )
 
-    suspend fun searchVideos(
-        query: String,
-        continuation: String? = null
-    ): JsonObject = postInnerTube(
+    suspend fun searchVideos(query: String, continuation: String? = null): JsonObject = postInnerTube(
         endpoint = "search",
         payload = buildJsonObject {
             put("context", webContext())
@@ -165,7 +183,6 @@ class InnerTubeClient(
         },
         includeAuth = true
     )
-
 
     suspend fun playerIos(videoId: String): JsonObject = postInnerTube(
         endpoint = "player",
@@ -251,9 +268,10 @@ class InnerTubeClient(
         const val WEB_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
         const val ANDROID_CLIENT_VERSION = "21.26.364"
-        const val IOS_CLIENT_VERSION = "20.10.4"
-        const val IOS_USER_AGENT = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_1 like Mac OS X;)"
         const val ANDROID_USER_AGENT =
             "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip"
+        const val IOS_CLIENT_VERSION = "20.10.4"
+        const val IOS_USER_AGENT =
+            "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_1 like Mac OS X;)"
     }
 }

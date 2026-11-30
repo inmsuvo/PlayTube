@@ -37,15 +37,12 @@ object YouTubeParser {
             obj["videoRenderer"]?.jsonObject?.let { v ->
                 parseVideoObject(v)?.let { videos.putIfAbsent(it.videoId, it) }
             }
-
             obj["compactVideoRenderer"]?.jsonObject?.let { v ->
                 parseVideoObject(v)?.let { videos.putIfAbsent(it.videoId, it) }
             }
-
             obj["gridVideoRenderer"]?.jsonObject?.let { v ->
                 parseVideoObject(v)?.let { videos.putIfAbsent(it.videoId, it) }
             }
-
             obj["lockupViewModel"]?.jsonObject?.let { lockup ->
                 parseLockupViewModel(lockup)?.let { videos.putIfAbsent(it.videoId, it) }
             }
@@ -68,9 +65,7 @@ object YouTubeParser {
 
     fun parseSearchResponse(root: JsonObject): HomeFeedResult = parseHomeResponse(root)
 
-    fun parseRelatedVideos(root: JsonObject): List<VideoItem> {
-        return parseHomeResponse(root).videos
-    }
+    fun parseRelatedVideos(root: JsonObject): List<VideoItem> = parseHomeResponse(root).videos
 
     private fun parseLockupViewModel(lockup: JsonObject): VideoItem? {
         val contentType = lockup["contentType"]?.jsonPrimitive?.contentOrNull.orEmpty()

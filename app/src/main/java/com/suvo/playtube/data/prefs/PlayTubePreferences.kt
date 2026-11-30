@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.suvo.playtube.data.model.AppSettings
+import com.suvo.playtube.data.model.FeedLayoutMode
 import com.suvo.playtube.data.model.UiThemeStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -17,6 +18,7 @@ class PlayTubePreferences(private val context: Context) {
 
     private object Keys {
         val UI_STYLE = stringPreferencesKey("ui_theme_style")
+        val FEED_LAYOUT = stringPreferencesKey("feed_layout_mode")
         val DYNAMIC_THUMBNAIL = booleanPreferencesKey("dynamic_thumbnail_ui")
         val BG_PLAY = booleanPreferencesKey("background_play_enabled")
         val AUTO_PIP = booleanPreferencesKey("auto_pip_on_leave")
@@ -30,6 +32,9 @@ class PlayTubePreferences(private val context: Context) {
             uiThemeStyle = runCatching {
                 UiThemeStyle.valueOf(prefs[Keys.UI_STYLE] ?: UiThemeStyle.LIQUID_GLASS.name)
             }.getOrDefault(UiThemeStyle.LIQUID_GLASS),
+            feedLayoutMode = runCatching {
+                FeedLayoutMode.valueOf(prefs[Keys.FEED_LAYOUT] ?: FeedLayoutMode.GRID.name)
+            }.getOrDefault(FeedLayoutMode.GRID),
             dynamicThumbnailUi = prefs[Keys.DYNAMIC_THUMBNAIL] ?: true,
             backgroundPlayEnabled = prefs[Keys.BG_PLAY] ?: true,
             autoPipOnLeave = prefs[Keys.AUTO_PIP] ?: true,
@@ -41,6 +46,10 @@ class PlayTubePreferences(private val context: Context) {
 
     suspend fun setUiThemeStyle(style: UiThemeStyle) {
         context.dataStore.edit { it[Keys.UI_STYLE] = style.name }
+    }
+
+    suspend fun setFeedLayoutMode(mode: FeedLayoutMode) {
+        context.dataStore.edit { it[Keys.FEED_LAYOUT] = mode.name }
     }
 
     suspend fun setDynamicThumbnailUi(enabled: Boolean) {

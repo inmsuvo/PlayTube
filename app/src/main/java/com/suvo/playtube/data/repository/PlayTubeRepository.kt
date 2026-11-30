@@ -13,17 +13,21 @@ class PlayTubeRepository(
     private val streamResolver: StreamResolver
 ) {
     private val guestDefaultChips = listOf(
-        FilterChipItem("Trending", fallbackQuery = null, selected = true),
+        FilterChipItem("For You", fallbackQuery = null, selected = true),
         FilterChipItem("Music", fallbackQuery = "trending music videos 2026"),
         FilterChipItem("Gaming", fallbackQuery = "trending gaming videos"),
         FilterChipItem("Tech", fallbackQuery = "tech reviews android smartphones"),
         FilterChipItem("Podcasts", fallbackQuery = "popular podcasts full episode"),
         FilterChipItem("Live", fallbackQuery = "live news music stream"),
-        FilterChipItem("Comedy", fallbackQuery = "trending comedy videos")
+        FilterChipItem("Movies", fallbackQuery = "official movie trailers 2026")
     )
 
     fun setCookie(cookie: String) {
         innerTubeClient.cookie = cookie
+    }
+
+    suspend fun getSearchSuggestions(query: String): List<String> {
+        return innerTubeClient.getSearchSuggestions(query)
     }
 
     suspend fun loadHomeFeed(
@@ -44,9 +48,7 @@ class PlayTubeRepository(
             return primary
         }
 
-        if (continuation != null) {
-            return HomeFeedResult()
-        }
+        if (continuation != null) return HomeFeedResult()
 
         val trending = runCatching {
             val resp = innerTubeClient.browseTrending()
@@ -54,9 +56,7 @@ class PlayTubeRepository(
         }.getOrNull()
 
         if (trending != null && trending.videos.isNotEmpty()) {
-            return trending.copy(
-                chips = if (trending.chips.isNotEmpty()) trending.chips else guestDefaultChips
-            )
+            return trending.copy(chips = if (trending.chips.isNotEmpty()) trending.chips else guestDefaultChips)
         }
 
         val kioskVideos = streamResolver.fetchGuestKioskFeed()
@@ -73,10 +73,19 @@ class PlayTubeRepository(
         return YouTubeParser.parseSearchResponse(response)
     }
 
-    suspend fun loadRelatedVideos(videoId: String): List<VideoItem> {
+    suspend fun loadRelatedVideos(video: VideoItem, fromStream: List<VideoItem>): List<VideoItem> {
+        if (fromStream.isNotEmpty()) return fromStream
+
+        val nextParsed = runCatching {
+            val response = innerTubeClient.getRelatedNext(video.videoId)
+            YouTubeParser.parseRelatedVideos(response).filter { it.videoId != video.videoId }
+        }.getOrDefault(emptyList())
+
+        if (nextParsed.isNotEmpty()) return nextParsed
+
+        val seedQuery = "${video.channelName} ${video.title.split(" ").take(3).joinToString(" ")}".trim()
         return runCatching {
-            val response = innerTubeClient.getRelatedNext(videoId)
-            YouTubeParser.parseRelatedVideos(response)
+            searchVideos(seedQuery).videos.filter { it.videoId != video.videoId }
         }.getOrDefault(emptyList())
     }
 

@@ -9,6 +9,12 @@ enum class UiThemeStyle {
 }
 
 @Serializable
+enum class FeedLayoutMode {
+    GRID,
+    LIST
+}
+
+@Serializable
 data class FilterChipItem(
     val title: String,
     val browseParams: String? = null,
@@ -55,6 +61,7 @@ data class ResolvedStream(
     val audioOnlyUrl: String?,
     val hlsUrl: String?,
     val videoOptions: List<StreamOption>,
+    val relatedVideos: List<VideoItem> = emptyList(),
     val userAgent: String,
     val isLive: Boolean = false,
     val expiresAtEpochMs: Long = System.currentTimeMillis() + 4L * 60L * 60L * 1000L
@@ -73,6 +80,7 @@ data class DownloadRecord(
 
 data class AppSettings(
     val uiThemeStyle: UiThemeStyle = UiThemeStyle.LIQUID_GLASS,
+    val feedLayoutMode: FeedLayoutMode = FeedLayoutMode.GRID,
     val dynamicThumbnailUi: Boolean = true,
     val backgroundPlayEnabled: Boolean = true,
     val autoPipOnLeave: Boolean = true,
