@@ -65,8 +65,6 @@ class PlayTubePlayerController(
 
     val equalizerController = EqualizerController()
 
-    // Progressive Stream Cache (512 MB LRU): caches chunks to disk while playing for instant seek & replay
-    )
 
     private val loadControl = DefaultLoadControl.Builder()
         .setBufferDurationsMs(15_000, 45_000, 500, 1_200)

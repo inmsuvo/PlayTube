@@ -168,23 +168,18 @@ fun DownloadsScreen(
                 }
             }
 
-            // Downloads + Progressive Cache 2-Col Bento Row
+            // Offline Downloads Summary Card
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SuvoGlassSurface(cornerRadius = 22.dp, modifier = Modifier.weight(1f)) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Icon(Icons.Rounded.Download, contentDescription = null, tint = palette.primary)
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text("Downloaded", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                            Text("${downloads.size} videos", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    SuvoGlassSurface(cornerRadius = 22.dp, modifier = Modifier.weight(1f)) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Icon(Icons.Rounded.Cached, contentDescription = null, tint = palette.primary)
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text("Stream Cache", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                            Text("$cacheSizeMb MB cached", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                SuvoGlassSurface(cornerRadius = 22.dp, useAmbientBackdrop = true, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, tint = palette.primary)
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column {
+                            Text("Offline Downloads", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                            Text("${downloads.size} videos saved", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
