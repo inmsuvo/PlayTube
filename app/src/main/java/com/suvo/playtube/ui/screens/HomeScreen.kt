@@ -556,62 +556,6 @@ fun HomeScreen(
 private fun CompactRailCard(video: VideoItem, onClick: () -> Unit) {
     val palette = LocalDynamicPalette.current
 
-    val openVideoMenu: (VideoItem) -> Unit = { video ->
-        val isFav = video.videoId in favoriteIds
-        overlayHost.showSheet(video.title) {
-            SuvoGlassSurface(
-                cornerRadius = PlayTubeTokens.RowRadius,
-                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                onClick = { onToggleFavorite(video); overlayHost.dismiss() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, contentDescription = null, tint = palette.primary)
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text(if (isFav) "Remove from Favorites" else "Add to Favorites", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            SuvoGlassSurface(
-                cornerRadius = PlayTubeTokens.RowRadius,
-                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                onClick = { onShareClick(video); overlayHost.dismiss() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, tint = palette.primary)
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text("Share Video", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            SuvoGlassSurface(
-                cornerRadius = PlayTubeTokens.RowRadius,
-                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                onClick = { onPlayAudioClick(video); overlayHost.dismiss() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Headphones, contentDescription = null, tint = palette.primary)
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text("Play in Background Audio", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            SuvoGlassSurface(
-                cornerRadius = PlayTubeTokens.RowRadius,
-                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                onClick = { onDownloadClick(video); overlayHost.dismiss() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Download, contentDescription = null, tint = palette.primary)
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text("Download for Offline", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-        }
-    }
 
     Column(modifier = Modifier.width(172.dp).clickable(onClick = onClick)) {
         Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(G2SquircleShape(18.dp)).background(palette.surfaceLow)) {
@@ -632,62 +576,6 @@ private fun CompactRailCard(video: VideoItem, onClick: () -> Unit) {
 private fun GridVideoCard(video: VideoItem, onClick: () -> Unit, onMoreClick: () -> Unit, modifier: Modifier = Modifier) {
     val palette = LocalDynamicPalette.current
 
-    val openVideoMenu: (VideoItem) -> Unit = { video ->
-        val isFav = video.videoId in favoriteIds
-        overlayHost.showSheet(video.title) {
-            SuvoGlassSurface(
-                cornerRadius = PlayTubeTokens.RowRadius,
-                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                onClick = { onToggleFavorite(video); overlayHost.dismiss() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, contentDescription = null, tint = palette.primary)
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text(if (isFav) "Remove from Favorites" else "Add to Favorites", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            SuvoGlassSurface(
-                cornerRadius = PlayTubeTokens.RowRadius,
-                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                onClick = { onShareClick(video); overlayHost.dismiss() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, tint = palette.primary)
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text("Share Video", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            SuvoGlassSurface(
-                cornerRadius = PlayTubeTokens.RowRadius,
-                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                onClick = { onPlayAudioClick(video); overlayHost.dismiss() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Headphones, contentDescription = null, tint = palette.primary)
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text("Play in Background Audio", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            SuvoGlassSurface(
-                cornerRadius = PlayTubeTokens.RowRadius,
-                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                onClick = { onDownloadClick(video); overlayHost.dismiss() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Download, contentDescription = null, tint = palette.primary)
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text("Download for Offline", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-        }
-    }
 
     Column(
         modifier = modifier
@@ -718,62 +606,6 @@ private fun GridVideoCard(video: VideoItem, onClick: () -> Unit, onMoreClick: ()
 private fun EditorialListRow(video: VideoItem, onClick: () -> Unit, onMoreClick: () -> Unit) {
     val palette = LocalDynamicPalette.current
 
-    val openVideoMenu: (VideoItem) -> Unit = { video ->
-        val isFav = video.videoId in favoriteIds
-        overlayHost.showSheet(video.title) {
-            SuvoGlassSurface(
-                cornerRadius = PlayTubeTokens.RowRadius,
-                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                onClick = { onToggleFavorite(video); overlayHost.dismiss() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, contentDescription = null, tint = palette.primary)
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text(if (isFav) "Remove from Favorites" else "Add to Favorites", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            SuvoGlassSurface(
-                cornerRadius = PlayTubeTokens.RowRadius,
-                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                onClick = { onShareClick(video); overlayHost.dismiss() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, tint = palette.primary)
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text("Share Video", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            SuvoGlassSurface(
-                cornerRadius = PlayTubeTokens.RowRadius,
-                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                onClick = { onPlayAudioClick(video); overlayHost.dismiss() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Headphones, contentDescription = null, tint = palette.primary)
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text("Play in Background Audio", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            SuvoGlassSurface(
-                cornerRadius = PlayTubeTokens.RowRadius,
-                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                onClick = { onDownloadClick(video); overlayHost.dismiss() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Download, contentDescription = null, tint = palette.primary)
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text("Download for Offline", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-        }
-    }
 
     Row(
         modifier = Modifier
