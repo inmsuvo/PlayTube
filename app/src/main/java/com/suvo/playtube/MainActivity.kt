@@ -143,7 +143,7 @@ class MainActivity : ComponentActivity() {
             }
 
             // Proper Back Press Handling — NEVER closes app while sheet/signin/fullscreen/player/search/other-tab is open!
-            val canHandleBack = overlayHost.activeSheet != null ||
+            val canHandleBack = overlayHost.isShowing ||
                 showWebSignIn ||
                 isFullscreen ||
                 (playerExpanded && playback.currentVideo != null) ||
@@ -152,7 +152,7 @@ class MainActivity : ComponentActivity() {
 
             BackHandler(enabled = canHandleBack) {
                 when {
-                    overlayHost.activeSheet != null -> overlayHost.dismiss()
+                    overlayHost.isShowing -> overlayHost.dismiss()
                     showWebSignIn -> viewModel.closeWebSignIn()
                     isFullscreen -> {
                         isFullscreen = false
@@ -366,9 +366,9 @@ class MainActivity : ComponentActivity() {
                         }
 
                         // z10: ROOT OVERLAY HOST — Every Bottom Sheet & Dialog sits ABOVE Mini-Player & Bottom Nav with REAL Kyant Liquid Glass!
-                        overlayHost.activeSheet?.let { req ->
+                        if (overlayHost.isShowing) {
                             Box(modifier = Modifier.fillMaxSize().zIndex(10f)) {
-                                RootGlassSheetHost(request = req, onDismiss = { overlayHost.dismiss() })
+                                RootGlassSheetHost(host = overlayHost)
                             }
                         }
                     }

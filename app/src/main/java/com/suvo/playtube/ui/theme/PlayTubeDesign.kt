@@ -47,8 +47,8 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
@@ -147,7 +147,7 @@ data class DynamicPaletteColors(
 
 data class OverlaySheetRequest(
     val title: String,
-    val content: @Composable ColumnScope.() -> Unit
+    val content: @Composable () -> Unit
 )
 
 data class GlassPopupAction(
@@ -171,7 +171,7 @@ class OverlayHostState {
 
     val isShowing: Boolean get() = activeSheet != null || activePopup != null
 
-    fun showSheet(title: String, content: @Composable ColumnScope.() -> Unit) {
+    fun showSheet(title: String, content: @Composable () -> Unit) {
         activePopup = null
         activeSheet = OverlaySheetRequest(title, content)
     }
@@ -187,7 +187,529 @@ class OverlayHostState {
     }
 }
 
-val LocalOverlayHost = staticCompositionLocalOf { OverlayHostState() }
+val LocalUiThemeStyle = staticCompositionLocalOf { UiThemeStyle.LIQUID_GLASS }
+val LocalDynamicPalette = staticCompositionLocalOf { DynamicPaletteColors() }
+val LocalScreenBackdrop = staticCompositionLocalOf<Backdrop?> { null }
+val LocalOverlayHost = staticCompositionLocalOf<OverlayHostState> { error("No OverlayHostState provided") }
+
+class G2SquircleShape(private val radius: Dp) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val w = size.width
+        val h = size.height
+        val r = min(with(density) { radius.toPx() }, min(w, h) / 2f)
+        val k = min(r * 1.28f, min(w, h) / 2f)
+        val path = Path().apply {
+            moveTo(k, 0f)
+            lineTo(w - k, 0f)
+            cubicTo(w - k * 0.36f, 0f, w, k * 0.36f, w, k)
+            lineTo(w, h - k)
+            cubicTo(w, h - k * 0.36f, w - k * 0.36f, h, w - k, h)
+            lineTo(k, h)
+            cubicTo(k * 0.36f, h, 0f, h - k * 0.36f, 0f, h - k)
+            lineTo(0f, k)
+            cubicTo(0f, k * 0.36f, k * 0.36f, 0f, k, 0f)
+            close()
+        }
+        return Outline.Generic(path)
+    }
+}
+
+fun Modifier.topScrollFadingEdge(enabled: Boolean, edgeHeight: Dp = 26.dp): Modifier {
+    if (!enabled) return this
+    return this
+        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+        .drawWithContent {
+            drawContent()
+            val px = edgeHeight.toPx()
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    1f to Color.Black,
+                    startY = 0f,
+                    endY = px
+                ),
+                size = Size(size.width, px),
+                blendMode = BlendMode.DstIn
+            )
+        }
+}
+
+private val PlayTubeTypography = Typography(
+    headlineSmall = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
+    titleMedium = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold, lineHeight = 24.sp),
+    titleSmall = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp),
+    bodyLarge = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Normal, lineHeight = 24.sp),
+    bodyMedium = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Normal, lineHeight = 20.sp),
+    bodySmall = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Normal, lineHeight = 18.sp),
+    labelMedium = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+    labelSmall = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium)
+)
+
+@Composable
+fun PlayTubeTheme(
+    style: UiThemeStyle,
+    dynamicPalette: DynamicPaletteColors,
+    dynamicEnabled: Boolean,
+    content: @Composable () -> Unit
+) {
+    val context = LocalContext.current
+    val target = if (dynamicEnabled) dynamicPalette else DynamicPaletteColors()
+
+    val primary by animateColorAsState(target.primary, tween(450), label = "primary")
+    val primaryContainer by animateColorAsState(target.primaryContainer, tween(450), label = "pCont")
+    val background by animateColorAsState(target.background, tween(450), label = "bg")
+    val surfaceLow by animateColorAsState(target.surfaceLow, tween(450), label = "sLow")
+    val surfaceHigh by animateColorAsState(target.surfaceHigh, tween(450), label = "sHigh")
+    val surfaceHighest by animateColorAsState(target.surfaceHighest, tween(450), label = "sHighest")
+    val ambientTop by animateColorAsState(target.ambientTop, tween(450), label = "ambTop")
+    val glassSurface by animateColorAsState(target.glassSurface, tween(450), label = "glass")
+
+    val smooth = DynamicPaletteColors(primary, primaryContainer, background, surfaceLow, surfaceHigh, surfaceHighest, ambientTop, glassSurface)
+
+    val colorScheme = if (style == UiThemeStyle.MATERIAL_COMPOSE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        dynamicDarkColorScheme(context).copy(
+            primary = if (dynamicEnabled) primary else dynamicDarkColorScheme(context).primary,
+            background = background,
+            surface = surfaceLow,
+            surfaceVariant = surfaceHigh,
+            onBackground = Color(0xFFF3EFE8),
+            onSurface = Color(0xFFF3EFE8),
+            onSurfaceVariant = Color(0xFFC8C0B2)
+        )
+    } else {
+        darkColorScheme(
+            primary = primary,
+            onPrimary = Color(0xFF261A00),
+            primaryContainer = primaryContainer,
+            onPrimaryContainer = Color(0xFFFFF0D4),
+            background = background,
+            surface = surfaceLow,
+            surfaceVariant = surfaceHigh,
+            onBackground = Color(0xFFF3EFE8),
+            onSurface = Color(0xFFF3EFE8),
+            onSurfaceVariant = Color(0xFFC8C0B2),
+            outlineVariant = Color(0xFF4D4639),
+            error = Color(0xFFFFB4AB)
+        )
+    }
+
+    CompositionLocalProvider(
+        LocalUiThemeStyle provides style,
+        LocalDynamicPalette provides smooth,
+        LocalContentColor provides colorScheme.onBackground
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = PlayTubeTypography,
+            content = content
+        )
+    }
+}
+
+@Composable
+fun BlurredArtworkBackdrop(
+    thumbnailUrl: String?,
+    enabled: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalDynamicPalette.current
+    Box(modifier = modifier.fillMaxSize().background(palette.background)) {
+        if (enabled && !thumbnailUrl.isNullOrBlank()) {
+            Crossfade(targetState = thumbnailUrl, animationSpec = tween(700), label = "bgArtwork") { url ->
+                AsyncImage(
+                    model = url,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = 0.44f
+                            scaleX = 1.2f
+                            scaleY = 1.2f
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                renderEffect = RenderEffect.createBlurEffect(96f, 96f, Shader.TileMode.MIRROR).asComposeRenderEffect()
+                            }
+                        }
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            palette.ambientTop.copy(alpha = 0.55f),
+                            palette.background.copy(alpha = 0.78f),
+                            palette.background.copy(alpha = 0.94f)
+                        )
+                    )
+                )
+        )
+    }
+}
+
+data class LiquidStyle(
+    val pressScale: Dp = 4.dp,
+    val maxDragScale: Dp = 4.dp,
+    val damping: Float = 0.05f,
+    val glow: Boolean = true
+)
+
+class InteractiveHighlight(private val scope: CoroutineScope) {
+    private val pressSpec = spring<Float>(0.5f, 300f, 0.001f)
+    private val posSpec = spring<Offset>(0.5f, 300f, Offset.VisibilityThreshold)
+    private val press = Animatable(0f, 0.001f)
+    private val pos = Animatable(Offset.Zero, Offset.VectorConverter, Offset.VisibilityThreshold)
+    private var start = Offset.Zero
+
+    val pressProgress: Float get() = press.value
+    val offset: Offset get() = pos.value - start
+
+    private val shader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        runCatching { RuntimeShader(
+            """
+            uniform float2 size;
+            layout(color) uniform half4 color;
+            uniform float radius;
+            uniform float2 position;
+            half4 main(float2 c) {
+                float d = distance(c, position);
+                return color * smoothstep(radius, radius * 0.5, d);
+            }
+            """.trimIndent()
+        ) }.getOrNull()
+    } else null
+
+    fun glowModifier(enabled: Boolean): Modifier = Modifier.drawWithContent {
+        drawContent()
+        val p = press.value
+        if (enabled && p > 0.001f) {
+            if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                drawRect(Color.White.copy(alpha = 0.09f * p), blendMode = BlendMode.Plus)
+                shader.setFloatUniform("size", size.width, size.height)
+                shader.setColorUniform("color", Color.White.copy(alpha = 0.18f * p).toArgb())
+                shader.setFloatUniform("radius", size.minDimension * 1.5f)
+                shader.setFloatUniform("position", pos.value.x.coerceIn(0f, size.width), pos.value.y.coerceIn(0f, size.height))
+                drawRect(ShaderBrush(shader), blendMode = BlendMode.Plus)
+            } else {
+                drawRect(Color.White.copy(alpha = 0.22f * p), blendMode = BlendMode.Plus)
+            }
+        }
+    }
+
+    val gestureModifier: Modifier = Modifier.pointerInput(scope) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            start = down.position
+            scope.launch { press.animateTo(1f, pressSpec) }
+            scope.launch { pos.snapTo(start) }
+            var up = false
+            while (!up) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (change.changedToUpIgnoreConsumed() || change.isConsumed) up = true
+                else scope.launch { pos.snapTo(change.position) }
+            }
+            scope.launch { press.animateTo(0f, pressSpec) }
+            scope.launch { pos.animateTo(start, posSpec) }
+        }
+    }
+}
+
+fun GraphicsLayerScope.liquidTransform(s: LiquidStyle, p: Float, o: Offset, size: Size) {
+    if (size.minDimension <= 0f) return
+    val w = size.width
+    val h = size.height
+    val scale = floatLerp(1f, 1f + s.pressScale.toPx() / h, p)
+    val m = size.minDimension
+    translationX = m * tanh(s.damping * o.x / m)
+    translationY = m * tanh(s.damping * o.y / m)
+    val d = s.maxDragScale.toPx() / h
+    val a = atan2(o.y, o.x)
+    scaleX = scale + d * abs(cos(a) * o.x / size.maxDimension) * min(w / h, 1f)
+    scaleY = scale + d * abs(sin(a) * o.y / size.maxDimension) * min(h / w, 1f)
+}
+
+@Composable
+fun SuvoGlassSurface(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = PlayTubeTokens.CardRadius,
+    elevated: Boolean = false,
+    useLiveBackdrop: Boolean = false,
+    blurRadius: Dp = 4.dp,
+    lensHeight: Dp = 16.dp,
+    lensAmount: Dp = 32.dp,
+    liquidStyle: LiquidStyle? = null,
+    onClick: (() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val style = LocalUiThemeStyle.current
+    val palette = LocalDynamicPalette.current
+    val backdrop = if (useLiveBackdrop) LocalScreenBackdrop.current else null
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val hl = remember(scope) { InteractiveHighlight(scope) }
+    val shape = remember(cornerRadius) { G2SquircleShape(cornerRadius) }
+    val backdropShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+
+    val clickMod = if (onClick != null) {
+        Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null
+        ) {
+            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+            onClick()
+        }
+    } else Modifier
+
+    val pressMod = if (liquidStyle != null && style == UiThemeStyle.LIQUID_GLASS) {
+        Modifier
+            .graphicsLayer { liquidTransform(liquidStyle, hl.pressProgress, hl.offset, size) }
+            .then(hl.gestureModifier)
+    } else Modifier
+
+    if (style == UiThemeStyle.LIQUID_GLASS && backdrop != null) {
+        Box(
+            modifier = modifier
+                .then(pressMod)
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { backdropShape },
+                    effects = {
+                        vibrancy()
+                        blur(blurRadius.toPx())
+                        lens(
+                            refractionHeight = lensHeight.toPx(),
+                            refractionAmount = lensAmount.toPx(),
+                            depthEffect = true,
+                            chromaticAberration = true
+                        )
+                    },
+                    onDrawSurface = {
+                        drawRect(Color.Black.copy(alpha = if (elevated) 0.22f else 0.14f))
+                    }
+                )
+                .clip(backdropShape)
+                .then(if (liquidStyle != null) hl.glowModifier(liquidStyle.glow) else Modifier)
+                .then(clickMod),
+            content = content
+        )
+    } else if (style == UiThemeStyle.LIQUID_GLASS) {
+        val surfaceBg = Brush.verticalGradient(
+            if (elevated) listOf(Color.White.copy(alpha = 0.14f), palette.surfaceHigh.copy(alpha = 0.78f))
+            else listOf(Color.White.copy(alpha = 0.08f), palette.surfaceLow.copy(alpha = 0.74f))
+        )
+        val rimBrush = Brush.linearGradient(
+            listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.08f), palette.primary.copy(alpha = 0.28f))
+        )
+        Box(
+            modifier = modifier
+                .then(pressMod)
+                .clip(shape)
+                .background(surfaceBg)
+                .border(0.9.dp, rimBrush, shape)
+                .then(if (liquidStyle != null) hl.glowModifier(liquidStyle.glow) else Modifier)
+                .then(clickMod),
+            content = content
+        )
+    } else {
+        val fill = if (elevated) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
+        Box(modifier = modifier.clip(shape).background(fill).then(clickMod), content = content)
+    }
+}
+
+@Composable
+fun SuvoGlassIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    useLiveBackdrop: Boolean = false,
+    transparentVideoControl: Boolean = false,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val hl = remember(scope) { InteractiveHighlight(scope) }
+    val shape = CircleShape
+    val lStyle = LiquidStyle(pressScale = 14.dp, maxDragScale = 4.5.dp, damping = 0.05f, glow = true)
+
+    if (transparentVideoControl) {
+        Box(
+            modifier = modifier
+                .size(PlayTubeTokens.CornerButtonSize)
+                .graphicsLayer { liquidTransform(lStyle, hl.pressProgress, hl.offset, size) }
+                .then(hl.gestureModifier)
+                .clip(shape)
+                .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Black.copy(alpha = 0.22f))))
+                .border(0.9.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.10f))), shape)
+                .then(hl.glowModifier(true))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                    onClick()
+                },
+            contentAlignment = Alignment.Center,
+            content = content
+        )
+    } else {
+        SuvoGlassSurface(
+            modifier = modifier.size(PlayTubeTokens.CornerButtonSize),
+            cornerRadius = PlayTubeTokens.PillRadius,
+            elevated = true,
+            useLiveBackdrop = useLiveBackdrop,
+            blurRadius = 6.dp,
+            lensHeight = 6.dp,
+            lensAmount = 18.dp,
+            liquidStyle = lStyle,
+            onClick = onClick
+        ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center, content = content)
+        }
+    }
+}
+
+@Composable
+fun SuvoLiquidToggle(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val palette = LocalDynamicPalette.current
+    val view = LocalView.current
+    var pressed by remember { mutableStateOf(false) }
+
+    val thumbScale by animateFloatAsState(if (pressed) 1.32f else 1f, spring(0.5f, 300f), label = "tScale")
+    val fraction by animateFloatAsState(if (checked) 1f else 0f, spring(0.75f, 400f), label = "tFrac")
+    val trackColor by animateColorAsState(if (checked) palette.primary else palette.surfaceHighest, tween(220), label = "tCol")
+
+    val density = LocalDensity.current
+    val trackW = 64.dp
+    val trackH = 28.dp
+    val thumbW = 38.dp
+    val thumbH = 24.dp
+    val travelPx = with(density) { (trackW - thumbW - 4.dp).toPx() }
+
+    Box(
+        modifier = modifier
+            .size(trackW, trackH)
+            .clip(G2SquircleShape(PlayTubeTokens.PillRadius))
+            .background(trackColor)
+            .pointerInput(checked) {
+                detectTapGestures(
+                    onPress = { pressed = true; tryAwaitRelease(); pressed = false },
+                    onTap = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        onCheckedChange(!checked)
+                    }
+                )
+            }
+            .padding(2.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Box(
+            modifier = Modifier
+                .offset { IntOffset((travelPx * fraction).roundToInt(), 0) }
+                .size(thumbW, thumbH)
+                .graphicsLayer { scaleX = thumbScale; scaleY = thumbScale }
+                .clip(G2SquircleShape(PlayTubeTokens.PillRadius))
+                .background(
+                    Brush.verticalGradient(
+                        if (pressed) listOf(Color.White.copy(alpha = 0.78f), Color.White.copy(alpha = 0.38f))
+                        else listOf(Color.White, Color(0xFFEAEAEA))
+                    )
+                )
+                .border(0.9.dp, Color.White.copy(alpha = 0.85f), G2SquircleShape(PlayTubeTokens.PillRadius))
+        )
+    }
+}
+
+@Composable
+fun SuvoLiquidSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    bufferedFraction: Float = 0f,
+    enabled: Boolean = true,
+    onValueChangeFinished: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalDynamicPalette.current
+    var widthPx by remember { mutableFloatStateOf(1f) }
+    var dragging by remember { mutableStateOf(false) }
+
+    val fraction = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
+    val thumbScaleX by animateFloatAsState(if (dragging) 1.38f else 1f, spring(0.55f, 260f), label = "sx")
+    val thumbScaleY by animateFloatAsState(if (dragging) 1.18f else 1f, spring(0.65f, 260f), label = "sy")
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .pointerInput(enabled, valueRange) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { pos ->
+                    val frac = (pos.x / widthPx).coerceIn(0f, 1f)
+                    onValueChange(valueRange.start + frac * (valueRange.endInclusive - valueRange.start))
+                    onValueChangeFinished?.invoke()
+                }
+            }
+            .pointerInput(enabled, valueRange) {
+                if (!enabled) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = { dragging = true },
+                    onDragEnd = { dragging = false; onValueChangeFinished?.invoke() },
+                    onDragCancel = { dragging = false },
+                    onHorizontalDrag = { change, _ ->
+                        val frac = (change.position.x / widthPx).coerceIn(0f, 1f)
+                        onValueChange(valueRange.start + frac * (valueRange.endInclusive - valueRange.start))
+                    }
+                )
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(7.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.16f))
+                .border(0.6.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+        ) {
+            if (bufferedFraction > 0f) {
+                Box(modifier = Modifier.fillMaxWidth(bufferedFraction.coerceIn(0f, 1f)).fillMaxHeight().background(Color.White.copy(alpha = 0.28f)))
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .fillMaxHeight()
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                if (enabled) palette.primary.copy(alpha = 0.8f) else palette.surfaceHigh,
+                                if (enabled) lerp(palette.primary, Color.White, 0.25f) else palette.surfaceHigh
+                            )
+                        )
+                    )
+            )
+        }
+
+        val thumbW = 36.dp
+        val thumbWPx = with(LocalDensity.current) { thumbW.toPx() }
+        val offsetX = ((widthPx - thumbWPx).coerceAtLeast(0f) * fraction).roundToInt()
+
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(offsetX, 0) }
+                .size(width = thumbW, height = 22.dp)
+                .graphicsLayer { scaleX = thumbScaleX; scaleY = thumbScaleY }
+                .shadow(elevation = if (dragging) 10.dp else 4.dp, shape = G2SquircleShape(12.dp))
+                .clip(G2SquircleShape(12.dp))
+                .background(
+                    Brush.verticalGradient(
+                        if (dragging) listOf(Color.White.copy(alpha = 0.80f), Color.White.copy(alpha = 0.28f), palette.primary.copy(alpha = 0.35f))
+                        else listOf(Color.White.copy(alpha = 0.96f), Color.White.copy(alpha = 0.72f))
+                    )
+                )
+                .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.95f), Color.White.copy(alpha = 0.25f))), G2SquircleShape(12.dp))
+        )
+    }
+}
 
 @Composable
 fun RootGlassSheetHost(
@@ -246,7 +768,6 @@ private fun AnchoredLiquidPopupOverlay(
         val edgePad = with(density) { 12.dp.toPx() }
         val navPad = with(density) { 96.dp.toPx() }
 
-        // Anchor directly beside the target 3-dot button, flipping up if near bottom
         val rawX = request.anchorInWindow.x - menuW + with(density) { 28.dp.toPx() }
         val clampedX = rawX.coerceIn(edgePad, (screenW - menuW - edgePad).coerceAtLeast(edgePad))
         val fitsBelow = request.anchorInWindow.y + estMenuH + navPad < screenH
