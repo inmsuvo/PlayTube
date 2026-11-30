@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">PlayTube</string>
+    <string name="download_channel_name">PlayTube Downloads</string>
+    <string name="floating_channel_name">Floating Player</string>
+</resources>
