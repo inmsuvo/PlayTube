@@ -48,6 +48,11 @@ import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.ExperimentalMaterial3Api
+import com.suvo.playtube.ui.theme.GlassPopupAction
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -91,7 +96,7 @@ import com.suvo.playtube.ui.theme.SuvoGlassIconButton
 import com.suvo.playtube.ui.theme.SuvoGlassSurface
 import com.suvo.playtube.viewmodel.HomeUiState
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HomeScreen(
     state: HomeUiState,
@@ -116,61 +121,33 @@ fun HomeScreen(
     val pullState = rememberPullToRefreshState()
     val palette = LocalDynamicPalette.current
 
-    val openVideoMenu: (VideoItem) -> Unit = { video ->
+    val openVideoMenu: (VideoItem, Offset) -> Unit = { video, anchor ->
         val isFav = video.videoId in favoriteIds
-        overlayHost.showSheet(video.title) {
-            SuvoGlassSurface(
-                cornerRadius = PlayTubeTokens.RowRadius,
-                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                onClick = { onToggleFavorite(video); overlayHost.dismiss() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, contentDescription = null, tint = palette.primary)
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text(if (isFav) "Remove from Favorites" else "Add to Favorites", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            SuvoGlassSurface(
-                cornerRadius = PlayTubeTokens.RowRadius,
-                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                onClick = { onShareClick(video); overlayHost.dismiss() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, tint = palette.primary)
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text("Share Video", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            SuvoGlassSurface(
-                cornerRadius = PlayTubeTokens.RowRadius,
-                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                onClick = { onPlayAudioClick(video); overlayHost.dismiss() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Headphones, contentDescription = null, tint = palette.primary)
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text("Play in Background Audio", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            SuvoGlassSurface(
-                cornerRadius = PlayTubeTokens.RowRadius,
-                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                onClick = { onDownloadClick(video); overlayHost.dismiss() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Download, contentDescription = null, tint = palette.primary)
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Text("Download for Offline", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-        }
+        overlayHost.showPopup(
+            anchorInWindow = anchor,
+            actions = listOf(
+                GlassPopupAction(
+                    label = if (isFav) "Remove Favorite" else "Add to Favorites",
+                    icon = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    onClick = { onToggleFavorite(video) }
+                ),
+                GlassPopupAction(
+                    label = "Share Video",
+                    icon = Icons.Rounded.Share,
+                    onClick = { onShareClick(video) }
+                ),
+                GlassPopupAction(
+                    label = "Background Audio",
+                    icon = Icons.Rounded.Headphones,
+                    onClick = { onPlayAudioClick(video) }
+                ),
+                GlassPopupAction(
+                    label = "Download Offline",
+                    icon = Icons.Rounded.Download,
+                    onClick = { onDownloadClick(video) }
+                )
+            )
+        )
     }
 
     val listState = rememberLazyListState()
@@ -208,10 +185,10 @@ fun HomeScreen(
                 else onPullRefresh()
             },
             indicator = {
-                PullToRefreshDefaults.Indicator(
+                PullToRefreshDefaults.LoadingIndicator(
                     state = pullState,
                     isRefreshing = state.isRefreshing || state.isSearching,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    containerColor = palette.primaryContainer,
                     color = palette.primary,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -243,7 +220,7 @@ fun HomeScreen(
                             EditorialListRow(
                                 video = video,
                                 onClick = { onVideoClick(video) },
-                                onMoreClick = { openVideoMenu(video) }
+                                onMoreClick = { anchor -> openVideoMenu(video, anchor) }
                             )
                         }
                     }
@@ -434,7 +411,7 @@ fun HomeScreen(
                                         GridVideoCard(
                                             video = video,
                                             onClick = { onVideoClick(video) },
-                                            onMoreClick = { openVideoMenu(video) },
+                                            onMoreClick = { anchor -> openVideoMenu(video, anchor) },
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
@@ -443,7 +420,7 @@ fun HomeScreen(
                             }
                         } else {
                             items(restVideos, key = { "list_${it.videoId}" }) { video ->
-                                EditorialListRow(video = video, onClick = { onVideoClick(video) }, onMoreClick = { openVideoMenu(video) })
+                                EditorialListRow(video = video, onClick = { onVideoClick(video) }, onMoreClick = { anchor -> openVideoMenu(video, anchor) })
                             }
                         }
                     }
@@ -584,7 +561,7 @@ private fun CompactRailCard(video: VideoItem, onClick: () -> Unit) {
 }
 
 @Composable
-private fun GridVideoCard(video: VideoItem, onClick: () -> Unit, onMoreClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun GridVideoCard(video: VideoItem, onClick: () -> Unit, onMoreClick: (Offset) -> Unit, modifier: Modifier = Modifier) {
     val palette = LocalDynamicPalette.current
 
 
@@ -607,14 +584,23 @@ private fun GridVideoCard(video: VideoItem, onClick: () -> Unit, onMoreClick: ()
             Spacer(modifier = Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(video.channelName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Icon(Icons.Rounded.MoreVert, contentDescription = "More", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp).clickable(onClick = onMoreClick))
+                var moreAnchor by remember { mutableStateOf(Offset.Zero) }
+                Icon(
+                    Icons.Rounded.MoreVert,
+                    contentDescription = "More",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .onGloballyPositioned { moreAnchor = it.positionInWindow() }
+                        .clickable { onMoreClick(moreAnchor) }
+                )
             }
         }
     }
 }
 
 @Composable
-private fun EditorialListRow(video: VideoItem, onClick: () -> Unit, onMoreClick: () -> Unit) {
+private fun EditorialListRow(video: VideoItem, onClick: () -> Unit, onMoreClick: (Offset) -> Unit) {
     val palette = LocalDynamicPalette.current
 
 
@@ -642,7 +628,13 @@ private fun EditorialListRow(video: VideoItem, onClick: () -> Unit, onMoreClick:
             Spacer(modifier = Modifier.height(4.dp))
             Text(listOf(video.channelName, video.viewCountText).filter { it.isNotBlank() }.joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        IconButton(onClick = onMoreClick, modifier = Modifier.size(30.dp)) {
+        var moreAnchor by remember { mutableStateOf(Offset.Zero) }
+        IconButton(
+            onClick = { onMoreClick(moreAnchor) },
+            modifier = Modifier
+                .size(32.dp)
+                .onGloballyPositioned { moreAnchor = it.positionInWindow() }
+        ) {
             Icon(Icons.Rounded.MoreVert, contentDescription = "More", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         }
     }
