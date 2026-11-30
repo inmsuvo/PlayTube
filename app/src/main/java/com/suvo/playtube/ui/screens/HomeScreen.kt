@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.ExperimentalMaterial3Api
+import com.suvo.playtube.ui.theme.FasterPullToRefreshBox
 import com.suvo.playtube.ui.theme.GlassPopupAction
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -120,7 +121,6 @@ fun HomeScreen(
     onDownloadClick: (VideoItem) -> Unit
 ) {
     val overlayHost = LocalOverlayHost.current
-    val pullState = rememberPullToRefreshState()
     val palette = LocalDynamicPalette.current
 
     val openVideoMenu: (VideoItem, Offset) -> Unit = { video, anchor ->
@@ -179,27 +179,24 @@ fun HomeScreen(
 
     val isRefreshingNow = state.isRefreshing || state.isSearching
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .pullToRefresh(
-                state = pullState,
-                isRefreshing = isRefreshingNow,
-                onRefresh = {
-                    if (state.isSearchActive && state.searchQuery.isNotBlank()) onSubmitSearch(null)
-                    else onPullRefresh()
-                }
-            )
-    ) {
-        // z0: Scrolling Home & Search content (shifts down cleanly with official M3 pull distance)
-        Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        // z0: Suvo FasterPullToRefreshBox (trigger=60dp, max=100dp, tightness=0.7/0.2) + Official M3E ContainedLoadingIndicator
+        FasterPullToRefreshBox(
+            isRefreshing = isRefreshingNow,
+            onRefresh = {
+                if (state.isSearchActive && state.searchQuery.isNotBlank()) onSubmitSearch(null)
+                else onPullRefresh()
+            },
+            indicatorTopOffset = statusTop + 8.dp,
+            triggerDistance = 60.dp,
+            contentDownMaxDistance = 100.dp,
+            contentDownTightness = 0.7f,
+            indicatorDownTightness = 0.2f,
+            modifier = Modifier.fillMaxSize()
+        ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        translationY = (pullState.distanceFraction.coerceIn(0f, 1.4f) * 64.dp.toPx())
-                    },
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = statusTop + 76.dp, bottom = 168.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
@@ -438,16 +435,6 @@ fun HomeScreen(
                 }
             }
         }
-
-        // z6: Official Material 3 Expressive Pull-to-Refresh LoadingIndicator (direct sibling ABOVE Top Bar)
-        PullToRefreshDefaults.LoadingIndicator(
-            state = pullState,
-            isRefreshing = isRefreshingNow,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .zIndex(6f)
-                .padding(top = statusTop + 8.dp)
-        )
 
         // z2 + z3: Progressive Top Bar + Inline Compact Search + Autocomplete
         Column(

@@ -90,6 +90,10 @@ import androidx.compose.ui.zIndex
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import com.suvo.playtube.ui.theme.BlurredArtworkBackdrop
+import com.suvo.playtube.R
+import androidx.compose.foundation.shape.RoundedCornerShape
+import android.view.LayoutInflater
 import coil.compose.AsyncImage
 import com.suvo.playtube.data.model.LocalPlaylist
 import com.suvo.playtube.data.model.StreamOption
@@ -124,6 +128,7 @@ fun PlayerScreen(
     isFavorite: Boolean,
     localPlaylists: List<LocalPlaylist>,
     isFullscreen: Boolean,
+    dynamicThumbnailUi: Boolean = true,
     onToggleFullscreen: () -> Unit,
     onCollapse: () -> Unit,
     onRetry: () -> Unit,
@@ -176,12 +181,24 @@ fun PlayerScreen(
         }
     }
 
+    val dragProgress = (animatedOffsetY.coerceAtLeast(0f) / 300f).coerceIn(0f, 1f)
+    val dragCorner = (dragProgress * 28f).dp
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .offset { IntOffset(0, animatedOffsetY.coerceAtLeast(0f).roundToInt()) }
-            .graphicsLayer { scaleX = dragScale; scaleY = dragScale }
+            .graphicsLayer {
+                translationY = animatedOffsetY.coerceAtLeast(0f)
+                scaleX = dragScale
+                scaleY = dragScale
+            }
+            .clip(RoundedCornerShape(topStart = dragCorner, topEnd = dragCorner))
+            .background(palette.background)
     ) {
+        BlurredArtworkBackdrop(
+            thumbnailUrl = video.thumbnailUrl,
+            enabled = dynamicThumbnailUi
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -245,12 +262,16 @@ fun PlayerScreen(
                 } else {
                     AndroidView(
                         factory = { ctx ->
-                            PlayerView(ctx).apply {
+                            (LayoutInflater.from(ctx).inflate(R.layout.view_playtube_player, null, false) as PlayerView).apply {
                                 player = exoPlayer
                                 useController = false
                             }
                         },
-                        update = { it.player = exoPlayer },
+                        update = { view ->
+                            if (view.player !== exoPlayer) {
+                                view.player = exoPlayer
+                            }
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
                 }

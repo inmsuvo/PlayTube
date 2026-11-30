@@ -47,6 +47,14 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
+import kotlin.math.exp
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.LaunchedEffect
@@ -993,4 +1001,137 @@ fun ShimmerSkeletonBox(modifier: Modifier = Modifier, cornerRadius: Dp = 18.dp) 
         end = Offset(shift + 320f, 180f)
     )
     Box(modifier = modifier.clip(G2SquircleShape(cornerRadius)).background(brush))
+}
+
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun FasterPullToRefreshBox(
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+    indicatorTopOffset: Dp = 8.dp,
+    triggerDistance: Dp = 60.dp,
+    contentDownMaxDistance: Dp = 100.dp,
+    contentDownTightness: Float = 0.7f,
+    indicatorDownTightness: Float = 0.2f,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val density = LocalDensity.current
+    val triggerPx = with(density) { triggerDistance.toPx() }
+    val maxContentPx = with(density) { contentDownMaxDistance.toPx() }
+
+    var rawDragPx by remember { mutableFloatStateOf(0f) }
+    var isDragging by remember { mutableStateOf(false) }
+
+    // Exact FasterPullToRefreshLayout exponential damping curve
+    val dampedContentOffsetPx = remember(rawDragPx, maxContentPx, contentDownTightness) {
+        val calculated = rawDragPx * contentDownTightness
+        if (calculated > maxContentPx) {
+            val extra = calculated - maxContentPx
+            maxContentPx + (maxContentPx * (1.0 - exp((-extra * 0.3 / maxContentPx))).toFloat())
+        } else {
+            calculated
+        }
+    }
+
+    val animatedContentY by animateFloatAsState(
+        targetValue = if (isDragging) dampedContentOffsetPx else 0f,
+        animationSpec = if (isDragging) spring(stiffness = 3000f) else spring(dampingRatio = 0.58f, stiffness = 340f),
+        label = "fasterPtrContentY"
+    )
+
+    val targetIndicatorVisible = isRefreshing || (isDragging && rawDragPx > 4f)
+    val indicatorAlpha by animateFloatAsState(
+        targetValue = when {
+            isRefreshing -> 1f
+            isDragging -> (rawDragPx / (triggerPx * 0.5f)).coerceIn(0f, 1f)
+            else -> 0f
+        },
+        animationSpec = tween(durationMillis = if (isRefreshing) 180 else 220),
+        label = "fasterPtrAlpha"
+    )
+    val indicatorScale by animateFloatAsState(
+        targetValue = if (targetIndicatorVisible) 1f else 0.4f,
+        animationSpec = spring(dampingRatio = 0.52f, stiffness = 380f),
+        label = "fasterPtrScale"
+    )
+    val indicatorMoveY by animateFloatAsState(
+        targetValue = when {
+            isRefreshing -> 0f
+            isDragging -> (rawDragPx * indicatorDownTightness).coerceAtMost(triggerPx)
+            else -> 0f
+        },
+        animationSpec = if (isDragging) spring(stiffness = 3000f) else spring(dampingRatio = 0.62f, stiffness = 360f),
+        label = "fasterPtrIndY"
+    )
+
+    val nestedConnection = remember(isRefreshing, triggerPx, contentDownTightness, maxContentPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (isRefreshing || source != NestedScrollSource.UserInput) return Offset.Zero
+                // If already pulled down and user drags back up, consume drag first
+                if (available.y < 0f && rawDragPx > 0f) {
+                    val consumed = available.y.coerceAtLeast(-rawDragPx)
+                    rawDragPx = (rawDragPx + consumed).coerceAtLeast(0f)
+                    return Offset(0f, consumed)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (isRefreshing || source != NestedScrollSource.UserInput) return Offset.Zero
+                if (available.y > 0f) {
+                    isDragging = true
+                    rawDragPx += available.y
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (isDragging) {
+                    val currentOffset = if (rawDragPx * contentDownTightness > maxContentPx) {
+                        val extra = rawDragPx * contentDownTightness - maxContentPx
+                        maxContentPx + (maxContentPx * (1.0 - exp((-extra * 0.3 / maxContentPx))).toFloat())
+                    } else {
+                        rawDragPx * contentDownTightness
+                    }
+                    isDragging = false
+                    rawDragPx = 0f
+                    if (!isRefreshing && currentOffset >= triggerPx) {
+                        onRefresh()
+                    }
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    Box(modifier = modifier.nestedScroll(nestedConnection)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { translationY = animatedContentY }
+        ) {
+            content()
+        }
+
+        if (indicatorAlpha > 0.01f || isRefreshing) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .zIndex(8f)
+                    .padding(top = indicatorTopOffset)
+                    .graphicsLayer {
+                        alpha = indicatorAlpha
+                        scaleX = indicatorScale
+                        scaleY = indicatorScale
+                        translationY = indicatorMoveY
+                    }
+            ) {
+                ContainedLoadingIndicator()
+            }
+        }
+    }
 }

@@ -263,10 +263,6 @@ class MainActivity : ComponentActivity() {
                                 exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(200))
                             ) {
                                 Box(modifier = Modifier.fillMaxSize()) {
-                                    BlurredArtworkBackdrop(
-                                        thumbnailUrl = playback.currentVideo?.thumbnailUrl,
-                                        enabled = settings.dynamicThumbnailUi
-                                    )
                                     PlayerScreen(
                                         exoPlayer = viewModel.playerController.exoPlayer,
                                         playback = playback,
@@ -277,6 +273,7 @@ class MainActivity : ComponentActivity() {
                                         isFavorite = playback.currentVideo?.videoId in favoriteIds,
                                         localPlaylists = localPlaylists,
                                         isFullscreen = isFullscreen,
+                                        dynamicThumbnailUi = settings.dynamicThumbnailUi,
                                         onToggleFullscreen = {
                                             isFullscreen = !isFullscreen
                                             applyFullscreen(isFullscreen)
@@ -366,10 +363,8 @@ class MainActivity : ComponentActivity() {
                         }
 
                         // z10: ROOT OVERLAY HOST — Every Bottom Sheet & Dialog sits ABOVE Mini-Player & Bottom Nav with REAL Kyant Liquid Glass!
-                        if (overlayHost.isShowing) {
-                            Box(modifier = Modifier.fillMaxSize().zIndex(10f)) {
-                                RootGlassSheetHost(host = overlayHost)
-                            }
+                        Box(modifier = Modifier.fillMaxSize().zIndex(10f)) {
+                            RootGlassSheetHost(host = overlayHost)
                         }
                     }
                 }
