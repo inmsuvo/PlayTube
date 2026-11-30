@@ -20,4 +20,3 @@ Native Jetpack Compose YouTube video client for Android 12+ (`minSdk = 31`, `tar
 1. Open this folder in **Android Studio Ladybug (2024.2+)** with JDK 17.
 2. Let Gradle sync (`gradle/libs.versions.toml` resolves Maven Central, Google, and JitPack for `NewPipeExtractor`).
 3. Run `./gradlew assembleDebug` or click **Run** on an Android 12+ device.
-# PlayTube
