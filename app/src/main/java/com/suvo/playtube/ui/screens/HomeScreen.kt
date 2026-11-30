@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -193,8 +196,10 @@ fun HomeScreen(
         if (shouldPaginate) onLoadMore()
     }
 
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+
     Box(modifier = Modifier.fillMaxSize()) {
-        // z0: PullToRefreshBox wrapping scrolling Home / Search content
+        // z0: Material 3 PullToRefreshBox wrapping scrolling Home & Search content
         PullToRefreshBox(
             state = pullState,
             isRefreshing = state.isRefreshing || state.isSearching,
@@ -206,14 +211,20 @@ fun HomeScreen(
                 PullToRefreshDefaults.Indicator(
                     state = pullState,
                     isRefreshing = state.isRefreshing || state.isSearching,
-                    modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp)
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    color = palette.primary,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .zIndex(6f)
+                        .padding(top = statusTop + 68.dp)
                 )
             },
             modifier = Modifier.fillMaxSize()
         ) {
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(top = 104.dp, bottom = 164.dp),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = statusTop + 76.dp, bottom = 168.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 if (state.isSearchActive) {

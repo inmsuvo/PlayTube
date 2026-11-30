@@ -401,9 +401,9 @@ fun SuvoGlassSurface(
     cornerRadius: Dp = PlayTubeTokens.CardRadius,
     elevated: Boolean = false,
     useLiveBackdrop: Boolean = false,
-    blurRadius: Dp = 14.dp,
-    lensHeight: Dp = 8.dp,
-    lensAmount: Dp = 20.dp,
+    blurRadius: Dp = 4.dp,
+    lensHeight: Dp = 16.dp,
+    lensAmount: Dp = 32.dp,
     liquidStyle: LiquidStyle? = null,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
@@ -434,28 +434,27 @@ fun SuvoGlassSurface(
     } else Modifier
 
     if (style == UiThemeStyle.LIQUID_GLASS && backdrop != null) {
-        val rimBrush = Brush.linearGradient(
-            listOf(Color.White.copy(alpha = 0.40f), Color.White.copy(alpha = 0.08f), palette.primary.copy(alpha = 0.32f))
-        )
         Box(
             modifier = modifier
                 .then(pressMod)
-                .shadow(elevation = if (elevated) 16.dp else 8.dp, shape = backdropShape, ambientColor = Color.Black, spotColor = Color.Black)
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { backdropShape },
                     effects = {
                         vibrancy()
                         blur(blurRadius.toPx())
-                        lens(lensHeight.toPx(), lensAmount.toPx())
+                        lens(
+                            refractionHeight = lensHeight.toPx(),
+                            refractionAmount = lensAmount.toPx(),
+                            depthEffect = true,
+                            chromaticAberration = true
+                        )
                     },
                     onDrawSurface = {
-                        drawRect(palette.primaryContainer.copy(alpha = 0.20f), blendMode = BlendMode.Hue)
-                        drawRect(palette.surfaceHigh.copy(alpha = if (elevated) 0.56f else 0.46f))
+                        drawRect(Color.Black.copy(alpha = if (elevated) 0.22f else 0.14f))
                     }
                 )
                 .clip(backdropShape)
-                .border(0.9.dp, rimBrush, backdropShape)
                 .then(if (liquidStyle != null) hl.glowModifier(liquidStyle.glow) else Modifier)
                 .then(clickMod),
             content = content
@@ -696,22 +695,24 @@ fun RootGlassSheetHost(
         val sheetMod = if (style == UiThemeStyle.LIQUID_GLASS && backdrop != null) {
             Modifier
                 .fillMaxWidth()
-                .shadow(24.dp, shape)
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { shape },
                     effects = {
                         vibrancy()
-                        blur(16.dp.toPx())
-                        lens(24.dp.toPx(), 48.dp.toPx())
+                        blur(8.dp.toPx())
+                        lens(
+                            refractionHeight = 20.dp.toPx(),
+                            refractionAmount = 40.dp.toPx(),
+                            depthEffect = true,
+                            chromaticAberration = true
+                        )
                     },
                     onDrawSurface = {
-                        drawRect(palette.primaryContainer.copy(alpha = 0.20f), blendMode = BlendMode.Hue)
-                        drawRect(palette.surfaceHigh.copy(alpha = 0.72f))
+                        drawRect(Color(0xFF0E0E12).copy(alpha = 0.42f))
                     }
                 )
                 .clip(shape)
-                .border(0.9.dp, Color.White.copy(alpha = 0.28f), shape)
         } else {
             Modifier
                 .fillMaxWidth()
