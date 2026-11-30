@@ -218,7 +218,7 @@ fun PlayerScreen(
                 }
 
                 // Custom Pro Glass Controls Overlay
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = controlsVisible && playback.errorMessage == null,
                     enter = fadeIn(),
                     exit = fadeOut(),
