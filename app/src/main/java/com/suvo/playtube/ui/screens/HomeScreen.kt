@@ -187,7 +187,7 @@ fun HomeScreen(
                 if (state.isSearchActive && state.searchQuery.isNotBlank()) onSubmitSearch(null)
                 else onPullRefresh()
             },
-            indicatorTopOffset = statusTop + 8.dp,
+            indicatorTopOffset = statusTop + 72.dp,
             triggerDistance = 60.dp,
             contentDownMaxDistance = 100.dp,
             contentDownTightness = 0.7f,

@@ -1130,7 +1130,12 @@ fun FasterPullToRefreshBox(
                         translationY = indicatorMoveY
                     }
             ) {
-                ContainedLoadingIndicator()
+                if (isRefreshing) {
+                    ContainedLoadingIndicator()
+                } else {
+                    val pullProgress = (dampedContentOffsetPx / triggerPx).coerceIn(0f, 1f)
+                    ContainedLoadingIndicator(progress = { pullProgress })
+                }
             }
         }
     }

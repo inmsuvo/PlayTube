@@ -325,24 +325,15 @@ class MainActivity : ComponentActivity() {
                                     enter = slideInVertically { it } + fadeIn(),
                                     exit = slideOutVertically { it } + fadeOut()
                                 ) {
-                                    SuvoGlassSurface(
-                                        cornerRadius = 24.dp,
-                                        elevated = true,
-                                        useLiveBackdrop = true,
-                                        blurRadius = 16.dp,
-                                        lensHeight = 6.dp,
-                                        lensAmount = 22.dp,
+                                    MiniPlayerBar(
+                                        playback = playback,
+                                        isFavorite = playback.currentVideo?.videoId in favoriteIds,
+                                        onExpand = { viewModel.setPlayerExpanded(true) },
+                                        onToggleFavorite = viewModel::toggleFavorite,
+                                        onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
+                                        onClose = { viewModel.playerController.stopAndClear() },
                                         modifier = Modifier.padding(horizontal = 16.dp)
-                                    ) {
-                                        MiniPlayerBar(
-                                            playback = playback,
-                                            isFavorite = playback.currentVideo?.videoId in favoriteIds,
-                                            onExpand = { viewModel.setPlayerExpanded(true) },
-                                            onToggleFavorite = viewModel::toggleFavorite,
-                                            onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
-                                            onClose = { viewModel.playerController.stopAndClear() }
-                                        )
-                                    }
+                                    )
                                 }
 
                                 PlayTubeBottomNav(selectedIndex = selectedTab, onSelect = { selectedTab = it })

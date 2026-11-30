@@ -758,7 +758,11 @@ fun MiniPlayerBar(
     SuvoGlassSurface(
         cornerRadius = 24.dp,
         elevated = true,
-        liquidStyle = LiquidStyle(pressScale = 3.dp, maxDragScale = 3.dp),
+        useLiveBackdrop = true,
+        blurRadius = 4.dp,
+        lensHeight = 14.dp,
+        lensAmount = 28.dp,
+        liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 4.dp),
         onClick = onExpand,
         modifier = modifier.fillMaxWidth().height(PlayTubeTokens.MiniPlayerHeight)
     ) {
