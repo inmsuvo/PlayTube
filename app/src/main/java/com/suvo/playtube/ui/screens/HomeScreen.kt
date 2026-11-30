@@ -49,7 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.carousel.HorizontalCenteredHeroCarousel
+import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -217,8 +217,9 @@ fun HomeScreen(
                         // 1. Material 3 HorizontalCenteredHeroCarousel (just like M3 Hero Carousel!)
                         item(key = "m3_hero_carousel") {
                             val carouselState = rememberCarouselState { heroVideos.size }
-                            HorizontalCenteredHeroCarousel(
+                            HorizontalMultiBrowseCarousel(
                                 state = carouselState,
+                                preferredItemWidth = 286.dp,
                                 itemSpacing = 10.dp,
                                 contentPadding = PaddingValues(horizontal = PlayTubeTokens.HorizontalPadding),
                                 modifier = Modifier.fillMaxWidth().height(216.dp)
