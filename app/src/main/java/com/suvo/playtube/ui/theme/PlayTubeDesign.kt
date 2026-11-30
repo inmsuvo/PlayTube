@@ -92,12 +92,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp as floatLerp
 import coil.compose.AsyncImage
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
 import com.suvo.playtube.data.model.UiThemeStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -153,7 +152,7 @@ class OverlayHostState {
 
 val LocalUiThemeStyle = staticCompositionLocalOf { UiThemeStyle.LIQUID_GLASS }
 val LocalDynamicPalette = staticCompositionLocalOf { DynamicPaletteColors() }
-val LocalScreenBackdrop = staticCompositionLocalOf<GraphicsLayer?> { null }
+val LocalScreenBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 val LocalOverlayHost = staticCompositionLocalOf<OverlayHostState> { error("No OverlayHostState provided") }
 
 class G2SquircleShape(private val radius: Dp) : Shape {
@@ -433,45 +432,32 @@ fun SuvoGlassSurface(
     } else Modifier
 
     if (style == UiThemeStyle.LIQUID_GLASS && backdrop != null) {
-        var posInRoot by remember { mutableStateOf(Offset.Zero) }
-        val blurPx = with(LocalDensity.current) { (blurRadius * 2.2f).toPx() }
         val rimBrush = Brush.linearGradient(
-            listOf(Color.White.copy(alpha = 0.42f), Color.White.copy(alpha = 0.10f), palette.primary.copy(alpha = 0.34f))
+            listOf(Color.White.copy(alpha = 0.40f), Color.White.copy(alpha = 0.08f), palette.primary.copy(alpha = 0.32f))
         )
         Box(
             modifier = modifier
                 .then(pressMod)
                 .shadow(elevation = if (elevated) 16.dp else 8.dp, shape = shape, ambientColor = Color.Black, spotColor = Color.Black)
-                .onGloballyPositioned { posInRoot = it.positionInRoot() }
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { shape },
+                    effects = {
+                        vibrancy()
+                        blur(blurRadius.toPx())
+                        lens(lensHeight.toPx(), lensAmount.toPx())
+                    },
+                    onDrawSurface = {
+                        drawRect(palette.primaryContainer.copy(alpha = 0.20f), blendMode = BlendMode.Hue)
+                        drawRect(palette.surfaceHigh.copy(alpha = if (elevated) 0.56f else 0.46f))
+                    }
+                )
                 .clip(shape)
+                .border(0.9.dp, rimBrush, shape)
                 .then(if (liquidStyle != null) hl.glowModifier(liquidStyle.glow) else Modifier)
-                .then(clickMod)
-        ) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .graphicsLayer {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            renderEffect = RenderEffect.createBlurEffect(
-                                blurPx, blurPx, Shader.TileMode.CLAMP
-                            ).asComposeRenderEffect()
-                        }
-                    }
-                    .drawBehind {
-                        translate(left = -posInRoot.x, top = -posInRoot.y) {
-                            drawLayer(backdrop)
-                        }
-                    }
-            )
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(palette.surfaceHigh.copy(alpha = if (elevated) 0.52f else 0.42f))
-                    .background(palette.primaryContainer.copy(alpha = 0.14f))
-                    .border(0.9.dp, rimBrush, shape)
-            )
-            content()
-        }
+                .then(clickMod),
+            content = content
+        )
     } else if (style == UiThemeStyle.LIQUID_GLASS) {
         val surfaceBg = Brush.verticalGradient(
             if (elevated) listOf(Color.White.copy(alpha = 0.14f), palette.surfaceHigh.copy(alpha = 0.78f))
@@ -705,49 +691,38 @@ fun RootGlassSheetHost(
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter
     ) {
-        var sheetPos by remember { mutableStateOf(Offset.Zero) }
-        val sheetBlurPx = with(LocalDensity.current) { 38.dp.toPx() }
-        Box(
-            modifier = Modifier
+        val sheetMod = if (style == UiThemeStyle.LIQUID_GLASS && backdrop != null) {
+            Modifier
                 .fillMaxWidth()
                 .shadow(24.dp, shape)
-                .onGloballyPositioned { sheetPos = it.positionInRoot() }
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { shape },
+                    effects = {
+                        vibrancy()
+                        blur(16.dp.toPx())
+                        lens(24.dp.toPx(), 48.dp.toPx())
+                    },
+                    onDrawSurface = {
+                        drawRect(palette.primaryContainer.copy(alpha = 0.20f), blendMode = BlendMode.Hue)
+                        drawRect(palette.surfaceHigh.copy(alpha = 0.72f))
+                    }
+                )
                 .clip(shape)
+                .border(0.9.dp, Color.White.copy(alpha = 0.28f), shape)
+        } else {
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(palette.surfaceHigh.copy(alpha = 0.94f))
+        }
+
+        Column(
+            modifier = sheetMod
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {})
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
-            if (style == UiThemeStyle.LIQUID_GLASS && backdrop != null) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .graphicsLayer {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                renderEffect = RenderEffect.createBlurEffect(
-                                    sheetBlurPx, sheetBlurPx, Shader.TileMode.CLAMP
-                                ).asComposeRenderEffect()
-                            }
-                        }
-                        .drawBehind {
-                            translate(left = -sheetPos.x, top = -sheetPos.y) {
-                                drawLayer(backdrop)
-                            }
-                        }
-                )
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(palette.surfaceHigh.copy(alpha = 0.68f))
-                        .background(palette.primaryContainer.copy(alpha = 0.16f))
-                        .border(0.9.dp, Color.White.copy(alpha = 0.30f), shape)
-                )
-            } else {
-                Box(modifier = Modifier.matchParentSize().background(palette.surfaceHigh.copy(alpha = 0.96f)))
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 16.dp)
-            ) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
@@ -758,9 +733,8 @@ fun RootGlassSheetHost(
             Spacer(modifier = Modifier.height(14.dp))
             Text(text = request.title, style = MaterialTheme.typography.titleMedium, color = palette.primary)
             Spacer(modifier = Modifier.height(14.dp))
-                request.content()
-                Spacer(modifier = Modifier.height(8.dp))
-            }
+            request.content()
+            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }

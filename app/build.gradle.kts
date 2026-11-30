@@ -7,14 +7,14 @@ plugins {
 
 android {
     namespace = "com.suvo.playtube"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.suvo.playtube"
         minSdk = 31
         targetSdk = 35
-        versionCode = 6
-        versionName = "2.2.0"
+        versionCode = 5
+        versionName = "2.1.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -37,12 +37,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
         isCoreLibraryDesugaringEnabled = true
     }
-
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
-    buildFeatures {
+buildFeatures {
         compose = true
         buildConfig = true
     }
@@ -51,6 +46,12 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
 
@@ -82,4 +83,5 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.coil.compose)
     implementation(libs.newpipe.extractor)
+    implementation(libs.kyant.backdrop)
 }

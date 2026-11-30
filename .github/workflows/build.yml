@@ -2,24 +2,14 @@ name: Build PlayTube APK
 
 on:
   push:
-    branches: [ main, dev ]
+    branches: [ main, master ]
   pull_request:
-    branches: [ main, dev ]
+    branches: [ main, master ]
   workflow_dispatch:
-    inputs:
-      build_type:
-        description: "Build variant (debug or release)"
-        required: true
-        default: "debug"
-        type: choice
-        options:
-          - debug
-          - release
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -28,30 +18,29 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: 17
 
-      - name: Accept Android SDK licenses & install SDK 35
+      - name: Accept Android SDK licenses & Install SDK 36
         run: |
-          SDKMANAGER=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)
-          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+          SDKMANAGER=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n 1)
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Set up Gradle 8.11.1
+      - name: Set up Gradle 8.13
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.11.1"
+          gradle-version: '8.13'
 
       - name: Build Debug APK
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type == 'debug' }}
-        run: gradle assembleDebug
+        run: gradle assembleDebug --no-daemon
 
       - name: Build Release APK (Unsigned)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_type == 'release' }}
-        run: gradle assembleRelease
+        run: gradle assembleRelease --no-daemon
 
       - name: Upload PlayTube APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PlayTube-APK-${{ inputs.build_type || 'debug' }}
-          path: app/build/outputs/apk/**/*.apk
-          if-no-files-found: error
+          name: PlayTube-v6-KyantLiquid-APKs
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk

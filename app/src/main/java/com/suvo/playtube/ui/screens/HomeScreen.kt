@@ -283,7 +283,7 @@ fun HomeScreen(
                         val quickRail = state.videos.drop(6).take(8)
                         val restVideos = state.videos.drop(14).ifEmpty { state.videos.drop(6) }
 
-                        // 1. Material 3 HorizontalCenteredHeroCarousel (just like M3 Hero Carousel!)
+                        // 1. Material 3 HorizontalMultiBrowseCarousel (just like M3 Hero Carousel!)
                         item(key = "m3_hero_carousel") {
                             val carouselState = rememberCarouselState { heroVideos.size }
                             HorizontalMultiBrowseCarousel(

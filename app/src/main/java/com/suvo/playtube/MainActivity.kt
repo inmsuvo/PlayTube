@@ -68,9 +68,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.suvo.playtube.data.model.FeedLayoutMode
 import com.suvo.playtube.data.model.UiThemeStyle
 import com.suvo.playtube.data.model.VideoItem
@@ -138,7 +137,7 @@ class MainActivity : ComponentActivity() {
             var selectedTab by remember { mutableIntStateOf(0) }
             val favoriteIds = remember(favorites) { favorites.map { it.videoId }.toSet() }
             val overlayHost = remember { OverlayHostState() }
-            val screenBackdrop = rememberGraphicsLayer()
+            val screenBackdrop = rememberLayerBackdrop()
 
             // Proper Back Press Handling — NEVER closes app while sheet/signin/fullscreen/player/search/other-tab is open!
             val canHandleBack = overlayHost.activeSheet != null ||
@@ -183,10 +182,7 @@ class MainActivity : ComponentActivity() {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .drawWithContent {
-                                    screenBackdrop.record { this@drawWithContent.drawContent() }
-                                    drawLayer(screenBackdrop)
-                                }
+                                .layerBackdrop(screenBackdrop)
                         ) {
                             BlurredArtworkBackdrop(
                                 thumbnailUrl = activeThumbnail,
