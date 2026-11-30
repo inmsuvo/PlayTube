@@ -61,6 +61,7 @@ import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material.icons.rounded.Share
 import com.suvo.playtube.ui.theme.LocalOverlayHost
@@ -78,6 +79,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -175,32 +177,29 @@ fun HomeScreen(
 
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // z0: Material 3 PullToRefreshBox wrapping scrolling Home & Search content
-        PullToRefreshBox(
-            state = pullState,
-            isRefreshing = state.isRefreshing || state.isSearching,
-            onRefresh = {
-                if (state.isSearchActive && state.searchQuery.isNotBlank()) onSubmitSearch(null)
-                else onPullRefresh()
-            },
-            indicator = {
-                PullToRefreshDefaults.LoadingIndicator(
-                    state = pullState,
-                    isRefreshing = state.isRefreshing || state.isSearching,
-                    containerColor = palette.primaryContainer,
-                    color = palette.primary,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .zIndex(6f)
-                        .padding(top = statusTop + 68.dp)
-                )
-            },
-            modifier = Modifier.fillMaxSize()
-        ) {
+    val isRefreshingNow = state.isRefreshing || state.isSearching
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pullToRefresh(
+                state = pullState,
+                isRefreshing = isRefreshingNow,
+                onRefresh = {
+                    if (state.isSearchActive && state.searchQuery.isNotBlank()) onSubmitSearch(null)
+                    else onPullRefresh()
+                }
+            )
+    ) {
+        // z0: Scrolling Home & Search content (shifts down cleanly with official M3 pull distance)
+        Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationY = (pullState.distanceFraction.coerceIn(0f, 1.4f) * 64.dp.toPx())
+                    },
                 contentPadding = PaddingValues(top = statusTop + 76.dp, bottom = 168.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
@@ -440,6 +439,16 @@ fun HomeScreen(
             }
         }
 
+        // z6: Official Material 3 Expressive Pull-to-Refresh LoadingIndicator (direct sibling ABOVE Top Bar)
+        PullToRefreshDefaults.LoadingIndicator(
+            state = pullState,
+            isRefreshing = isRefreshingNow,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .zIndex(6f)
+                .padding(top = statusTop + 8.dp)
+        )
+
         // z2 + z3: Progressive Top Bar + Inline Compact Search + Autocomplete
         Column(
             modifier = Modifier
@@ -590,7 +599,8 @@ private fun GridVideoCard(video: VideoItem, onClick: () -> Unit, onMoreClick: (O
                     contentDescription = "More",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
-                        .size(20.dp)
+                        .size(30.dp)
+                        .padding(5.dp)
                         .onGloballyPositioned { moreAnchor = it.positionInWindow() }
                         .clickable { onMoreClick(moreAnchor) }
                 )

@@ -56,6 +56,10 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.derivedStateOf
 import com.suvo.playtube.ui.theme.LocalOverlayHost
+import com.suvo.playtube.ui.theme.GlassPopupAction
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.geometry.Offset
 import com.suvo.playtube.ui.theme.topScrollFadingEdge
 import androidx.compose.material.icons.rounded.WebAsset
 import androidx.compose.material3.CircularProgressIndicator
@@ -416,9 +420,66 @@ fun PlayerScreen(
                             item { ActionPill(Icons.Rounded.WebAsset, "Floating", onClick = onLaunchFloating) }
                             item { ActionPill(Icons.Rounded.PictureInPictureAlt, "PiP", onClick = onEnterPip) }
                             item { ActionPill(Icons.Rounded.Share, "Share") { onShare(video) } }
-                            item { ActionPill(Icons.Rounded.PlaylistAdd, "Save") { overlayHost.showSheet("Save to Playlist") { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { SuvoGlassSurface(cornerRadius = PlayTubeTokens.RowRadius, elevated = true, onClick = { onCreateQuickPlaylist("My Mix #${localPlaylists.size + 1}", video); overlayHost.dismiss() }, modifier = Modifier.fillMaxWidth()) { Text("+ Create New Playlist with this Video", color = palette.primary, modifier = Modifier.padding(14.dp)) }; localPlaylists.forEach { pl -> SuvoGlassSurface(cornerRadius = PlayTubeTokens.RowRadius, onClick = { onAddToPlaylist(pl.id, video); overlayHost.dismiss() }, modifier = Modifier.fillMaxWidth()) { Text("${pl.name} (${pl.videos.size} videos)", color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(14.dp)) } } } } } }
-                            item { ActionPill(Icons.Rounded.HighQuality, playback.selectedQuality?.label ?: "Quality") { overlayHost.showSheet("Video Quality") { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { playback.resolvedStream?.videoOptions.orEmpty().forEach { opt -> val selected = opt.label == playback.selectedQuality?.label; SuvoGlassSurface(cornerRadius = PlayTubeTokens.RowRadius, elevated = selected, liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp), onClick = { onSelectQuality(opt); overlayHost.dismiss() }, modifier = Modifier.fillMaxWidth()) { Text(opt.label, color = if (selected) palette.primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(14.dp)) } } } } } }
-                            item { ActionPill(Icons.Rounded.Speed, "${playback.playbackSpeed}x") { overlayHost.showSheet("Playback Speed") { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f).forEach { spd -> val selected = playback.playbackSpeed == spd; SuvoGlassSurface(cornerRadius = PlayTubeTokens.RowRadius, elevated = selected, liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp), onClick = { onSelectSpeed(spd); overlayHost.dismiss() }, modifier = Modifier.fillMaxWidth()) { Text("${spd}x", color = if (selected) palette.primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(14.dp)) } } } } } }
+                            item {
+                                AnchoredActionPill(Icons.Rounded.PlaylistAdd, "Save") { anchor ->
+                                    val actions = buildList {
+                                        add(
+                                            GlassPopupAction(
+                                                label = "+ New Playlist",
+                                                icon = Icons.Rounded.PlaylistAdd,
+                                                tint = palette.primary,
+                                                onClick = { onCreateQuickPlaylist("My Mix #${localPlaylists.size + 1}", video) }
+                                            )
+                                        )
+                                        localPlaylists.forEach { pl ->
+                                            add(
+                                                GlassPopupAction(
+                                                    label = "${pl.name} (${pl.videos.size})",
+                                                    icon = Icons.Rounded.PlaylistAdd,
+                                                    tint = Color.White,
+                                                    onClick = { onAddToPlaylist(pl.id, video) }
+                                                )
+                                            )
+                                        }
+                                    }
+                                    overlayHost.showPopup(anchor, actions)
+                                }
+                            }
+                            item {
+                                AnchoredActionPill(Icons.Rounded.HighQuality, playback.selectedQuality?.label ?: "Quality") { anchor ->
+                                    val opts = playback.resolvedStream?.videoOptions.orEmpty()
+                                    if (opts.isNotEmpty()) {
+                                        overlayHost.showPopup(
+                                            anchor,
+                                            opts.map { opt ->
+                                                val selected = opt.label == playback.selectedQuality?.label
+                                                GlassPopupAction(
+                                                    label = if (selected) "${opt.label} ✓" else opt.label,
+                                                    icon = Icons.Rounded.HighQuality,
+                                                    tint = if (selected) palette.primary else Color.White,
+                                                    onClick = { onSelectQuality(opt) }
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            item {
+                                AnchoredActionPill(Icons.Rounded.Speed, "${playback.playbackSpeed}x") { anchor ->
+                                    overlayHost.showPopup(
+                                        anchor,
+                                        listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f).map { spd ->
+                                            val selected = playback.playbackSpeed == spd
+                                            GlassPopupAction(
+                                                label = if (selected) "${spd}x ✓" else "${spd}x",
+                                                icon = Icons.Rounded.Speed,
+                                                tint = if (selected) palette.primary else Color.White,
+                                                onClick = { onSelectSpeed(spd) }
+                                            )
+                                        }
+                                    )
+                                }
+                            }
                             item {
                                 ActionPill(Icons.Rounded.Equalizer, "EQ", eqState.enabled) {
                                     eqController.attachToSession(exoPlayer.audioSessionId)
@@ -429,7 +490,39 @@ fun PlayerScreen(
                                 val sleepLabel = if (sleepState.active) {
                                     if (sleepState.stopAtEndOfVideo) "End" else "${sleepState.remainingSeconds / 60}m"
                                 } else "Sleep"
-                                ActionPill(Icons.Rounded.Bedtime, sleepLabel, sleepState.active) { overlayHost.showSheet("Sleep Timer") { SleepTimerSheetContent(sleepState, sleepManager) { overlayHost.dismiss() } } }
+                                AnchoredActionPill(Icons.Rounded.Bedtime, sleepLabel, sleepState.active) { anchor ->
+                                    val actions = buildList {
+                                        listOf(15, 30, 45, 60).forEach { mins ->
+                                            add(
+                                                GlassPopupAction(
+                                                    label = "$mins minutes",
+                                                    icon = Icons.Rounded.Bedtime,
+                                                    tint = Color.White,
+                                                    onClick = { sleepManager.startMinutes(mins) }
+                                                )
+                                            )
+                                        }
+                                        add(
+                                            GlassPopupAction(
+                                                label = "End of Video",
+                                                icon = Icons.Rounded.Bedtime,
+                                                tint = palette.primary,
+                                                onClick = { sleepManager.enableEndOfVideo() }
+                                            )
+                                        )
+                                        if (sleepState.active) {
+                                            add(
+                                                GlassPopupAction(
+                                                    label = "Turn Off Timer",
+                                                    icon = Icons.Rounded.Close,
+                                                    tint = Color(0xFFFF6B6B),
+                                                    onClick = { sleepManager.cancel() }
+                                                )
+                                            )
+                                        }
+                                    }
+                                    overlayHost.showPopup(anchor, actions)
+                                }
                             }
                             item { ActionPill(Icons.Rounded.Download, "Download", onClick = onDownload) }
                         }
@@ -475,6 +568,33 @@ fun PlayerScreen(
 }
 
 @Composable
+@Composable
+private fun AnchoredActionPill(
+    icon: ImageVector,
+    label: String,
+    active: Boolean = false,
+    onClick: (Offset) -> Unit
+) {
+    val palette = LocalDynamicPalette.current
+    var anchor by remember { mutableStateOf(Offset.Zero) }
+    SuvoGlassSurface(
+        cornerRadius = PlayTubeTokens.PillRadius,
+        elevated = active,
+        liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
+        onClick = { onClick(anchor) },
+        modifier = Modifier.onGloballyPositioned { anchor = it.positionInWindow() }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, contentDescription = label, tint = if (active) palette.primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = if (active) palette.primary else MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
 private fun ActionPill(icon: ImageVector, label: String, active: Boolean = false, onClick: () -> Unit) {
     val palette = LocalDynamicPalette.current
     SuvoGlassSurface(
