@@ -198,6 +198,7 @@ class OverlayHostState {
 val LocalUiThemeStyle = staticCompositionLocalOf { UiThemeStyle.LIQUID_GLASS }
 val LocalDynamicPalette = staticCompositionLocalOf { DynamicPaletteColors() }
 val LocalScreenBackdrop = staticCompositionLocalOf<Backdrop?> { null }
+val LocalLiquidGlassBlur = staticCompositionLocalOf { false }
 val LocalOverlayHost = staticCompositionLocalOf<OverlayHostState> { error("No OverlayHostState provided") }
 
 class G2SquircleShape(private val radius: Dp) : Shape {
@@ -455,6 +456,7 @@ fun SuvoGlassSurface(
     val style = LocalUiThemeStyle.current
     val palette = LocalDynamicPalette.current
     val backdrop = if (useLiveBackdrop) LocalScreenBackdrop.current else null
+    val glassBlurEnabled = LocalLiquidGlassBlur.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val hl = remember(scope) { InteractiveHighlight(scope) }
@@ -486,7 +488,9 @@ fun SuvoGlassSurface(
                     shape = { backdropShape },
                     effects = {
                         vibrancy()
-                        blur(blurRadius.toPx())
+                        if (glassBlurEnabled) {
+                            blur((blurRadius.coerceAtLeast(10.dp)).toPx())
+                        }
                         lens(
                             refractionHeight = lensHeight.toPx(),
                             refractionAmount = lensAmount.toPx(),
@@ -495,7 +499,15 @@ fun SuvoGlassSurface(
                         )
                     },
                     onDrawSurface = {
-                        drawRect(Color.Black.copy(alpha = if (elevated) 0.22f else 0.14f))
+                        drawRect(
+                            Color.Black.copy(
+                                alpha = if (glassBlurEnabled) {
+                                    if (elevated) 0.28f else 0.20f
+                                } else {
+                                    if (elevated) 0.14f else 0.10f
+                                }
+                            )
+                        )
                     }
                 )
                 .clip(backdropShape)
@@ -741,6 +753,7 @@ private fun AnchoredLiquidPopupOverlay(
 ) {
     val palette = LocalDynamicPalette.current
     val backdrop = LocalScreenBackdrop.current
+    val glassBlurEnabled = LocalLiquidGlassBlur.current
     val style = LocalUiThemeStyle.current
     val density = LocalDensity.current
     val popupShape = remember { RoundedCornerShape(22.dp) }
@@ -800,7 +813,9 @@ private fun AnchoredLiquidPopupOverlay(
                     shape = { popupShape },
                     effects = {
                         vibrancy()
-                        blur(6.dp.toPx())
+                        if (glassBlurEnabled) {
+                            blur(12.dp.toPx())
+                        }
                         lens(
                             refractionHeight = 16.dp.toPx(),
                             refractionAmount = 32.dp.toPx(),
@@ -809,7 +824,7 @@ private fun AnchoredLiquidPopupOverlay(
                         )
                     },
                     onDrawSurface = {
-                        drawRect(Color(0xFF0E0E13).copy(alpha = 0.36f))
+                        drawRect(Color(0xFF0E0E13).copy(alpha = if (glassBlurEnabled) 0.40f else 0.24f))
                     }
                 )
                 .clip(popupShape)
@@ -879,6 +894,7 @@ private fun DraggableLiquidBottomSheet(
 ) {
     val palette = LocalDynamicPalette.current
     val backdrop = LocalScreenBackdrop.current
+    val glassBlurEnabled = LocalLiquidGlassBlur.current
     val style = LocalUiThemeStyle.current
     val density = LocalDensity.current
     val shape = remember { RoundedCornerShape(topStart = PlayTubeTokens.SheetRadius, topEnd = PlayTubeTokens.SheetRadius) }
@@ -915,7 +931,9 @@ private fun DraggableLiquidBottomSheet(
                     shape = { shape },
                     effects = {
                         vibrancy()
-                        blur(8.dp.toPx())
+                        if (glassBlurEnabled) {
+                            blur(14.dp.toPx())
+                        }
                         lens(
                             refractionHeight = 20.dp.toPx(),
                             refractionAmount = 40.dp.toPx(),
@@ -924,7 +942,7 @@ private fun DraggableLiquidBottomSheet(
                         )
                     },
                     onDrawSurface = {
-                        drawRect(Color(0xFF0E0E13).copy(alpha = 0.44f))
+                        drawRect(Color(0xFF0E0E13).copy(alpha = if (glassBlurEnabled) 0.46f else 0.28f))
                     }
                 )
                 .clip(shape)

@@ -274,6 +274,7 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     fun setUiStyle(style: UiThemeStyle) = viewModelScope.launch { preferences.setUiThemeStyle(style) }
     fun setFeedLayoutMode(mode: FeedLayoutMode) = viewModelScope.launch { preferences.setFeedLayoutMode(mode) }
     fun setDynamicThumbnailUi(enabled: Boolean) = viewModelScope.launch { preferences.setDynamicThumbnailUi(enabled) }
+    fun setLiquidGlassBlur(enabled: Boolean) = viewModelScope.launch { preferences.setLiquidGlassBlur(enabled) }
     fun setBackgroundPlay(enabled: Boolean) = viewModelScope.launch { preferences.setBackgroundPlay(enabled) }
     fun setAutoPip(enabled: Boolean) = viewModelScope.launch { preferences.setAutoPip(enabled) }
     fun setPreferredQuality(height: Int) = viewModelScope.launch { preferences.setPreferredQuality(height) }

@@ -46,6 +46,7 @@ fun SettingsScreen(
     onSwitchToGuest: () -> Unit,
     onSelectUiStyle: (UiThemeStyle) -> Unit,
     onToggleDynamicTheme: (Boolean) -> Unit,
+    onToggleLiquidGlassBlur: (Boolean) -> Unit,
     onToggleBackgroundPlay: (Boolean) -> Unit,
     onToggleAutoPip: (Boolean) -> Unit,
     onSelectQuality: (Int) -> Unit,
@@ -114,6 +115,12 @@ fun SettingsScreen(
 
         item {
             SettingsGroupCard(title = "Experience & Playback") {
+                LiquidToggleRow(
+                    title = "Liquid Glass + Blur",
+                    subtitle = "OFF: Pure crystal optical glass • ON: Frosted blur + glass",
+                    checked = settings.liquidGlassBlur,
+                    onCheckedChange = onToggleLiquidGlassBlur
+                )
                 LiquidToggleRow(
                     title = "Thumbnail Dynamic UI",
                     subtitle = "Blurred artwork backdrop & dynamic colors",

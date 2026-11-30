@@ -85,6 +85,7 @@ import com.suvo.playtube.ui.theme.G2SquircleShape
 import com.suvo.playtube.ui.theme.LiquidStyle
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
 import com.suvo.playtube.ui.theme.LocalOverlayHost
+import com.suvo.playtube.ui.theme.LocalLiquidGlassBlur
 import com.suvo.playtube.ui.theme.LocalScreenBackdrop
 import com.suvo.playtube.ui.theme.LocalUiThemeStyle
 import com.suvo.playtube.ui.theme.OverlayHostState
@@ -178,6 +179,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 CompositionLocalProvider(
                     LocalScreenBackdrop provides screenBackdrop,
+                    LocalLiquidGlassBlur provides settings.liquidGlassBlur,
                     LocalOverlayHost provides overlayHost
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
@@ -249,6 +251,7 @@ class MainActivity : ComponentActivity() {
                                         onSwitchToGuest = { viewModel.signOutToGuest() },
                                         onSelectUiStyle = viewModel::setUiStyle,
                                         onToggleDynamicTheme = viewModel::setDynamicThumbnailUi,
+                                        onToggleLiquidGlassBlur = viewModel::setLiquidGlassBlur,
                                         onToggleBackgroundPlay = viewModel::setBackgroundPlay,
                                         onToggleAutoPip = viewModel::setAutoPip,
                                         onSelectQuality = viewModel::setPreferredQuality,

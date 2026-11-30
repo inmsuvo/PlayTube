@@ -27,6 +27,7 @@ class PlayTubePreferences(private val context: Context) {
         val UI_STYLE = stringPreferencesKey("ui_theme_style")
         val FEED_LAYOUT = stringPreferencesKey("feed_layout_mode")
         val DYNAMIC_THUMBNAIL = booleanPreferencesKey("dynamic_thumbnail_ui")
+        val LIQUID_GLASS_BLUR = booleanPreferencesKey("liquid_glass_blur")
         val BG_PLAY = booleanPreferencesKey("background_play_enabled")
         val AUTO_PIP = booleanPreferencesKey("auto_pip_on_leave")
         val QUALITY = intPreferencesKey("preferred_quality_height")
@@ -46,6 +47,7 @@ class PlayTubePreferences(private val context: Context) {
                 FeedLayoutMode.valueOf(prefs[Keys.FEED_LAYOUT] ?: FeedLayoutMode.GRID.name)
             }.getOrDefault(FeedLayoutMode.GRID),
             dynamicThumbnailUi = prefs[Keys.DYNAMIC_THUMBNAIL] ?: true,
+            liquidGlassBlur = prefs[Keys.LIQUID_GLASS_BLUR] ?: false,
             backgroundPlayEnabled = prefs[Keys.BG_PLAY] ?: true,
             autoPipOnLeave = prefs[Keys.AUTO_PIP] ?: true,
             preferredQualityHeight = prefs[Keys.QUALITY] ?: 720,
@@ -146,6 +148,7 @@ class PlayTubePreferences(private val context: Context) {
     suspend fun setUiThemeStyle(style: UiThemeStyle) { context.dataStore.edit { it[Keys.UI_STYLE] = style.name } }
     suspend fun setFeedLayoutMode(mode: FeedLayoutMode) { context.dataStore.edit { it[Keys.FEED_LAYOUT] = mode.name } }
     suspend fun setDynamicThumbnailUi(enabled: Boolean) { context.dataStore.edit { it[Keys.DYNAMIC_THUMBNAIL] = enabled } }
+    suspend fun setLiquidGlassBlur(enabled: Boolean) { context.dataStore.edit { it[Keys.LIQUID_GLASS_BLUR] = enabled } }
     suspend fun setBackgroundPlay(enabled: Boolean) { context.dataStore.edit { it[Keys.BG_PLAY] = enabled } }
     suspend fun setAutoPip(enabled: Boolean) { context.dataStore.edit { it[Keys.AUTO_PIP] = enabled } }
     suspend fun setPreferredQuality(height: Int) { context.dataStore.edit { it[Keys.QUALITY] = height } }

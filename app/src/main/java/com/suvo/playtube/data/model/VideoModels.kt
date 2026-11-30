@@ -99,6 +99,7 @@ data class AppSettings(
     val uiThemeStyle: UiThemeStyle = UiThemeStyle.LIQUID_GLASS,
     val feedLayoutMode: FeedLayoutMode = FeedLayoutMode.GRID,
     val dynamicThumbnailUi: Boolean = true,
+    val liquidGlassBlur: Boolean = false,
     val backgroundPlayEnabled: Boolean = true,
     val autoPipOnLeave: Boolean = true,
     val preferredQualityHeight: Int = 720,
