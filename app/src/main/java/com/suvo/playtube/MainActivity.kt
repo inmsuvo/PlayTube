@@ -137,7 +137,10 @@ class MainActivity : ComponentActivity() {
             var selectedTab by remember { mutableIntStateOf(0) }
             val favoriteIds = remember(favorites) { favorites.map { it.videoId }.toSet() }
             val overlayHost = remember { OverlayHostState() }
-            val screenBackdrop = rememberLayerBackdrop()
+            val screenBackdrop = rememberLayerBackdrop {
+                drawRect(Color(0xFF0A0A0D))
+                drawContent()
+            }
 
             // Proper Back Press Handling — NEVER closes app while sheet/signin/fullscreen/player/search/other-tab is open!
             val canHandleBack = overlayHost.activeSheet != null ||

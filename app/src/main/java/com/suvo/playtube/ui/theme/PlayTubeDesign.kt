@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -330,7 +331,7 @@ class InteractiveHighlight(private val scope: CoroutineScope) {
     val offset: Offset get() = pos.value - start
 
     private val shader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        RuntimeShader(
+        runCatching { RuntimeShader(
             """
             uniform float2 size;
             layout(color) uniform half4 color;
@@ -341,7 +342,7 @@ class InteractiveHighlight(private val scope: CoroutineScope) {
                 return color * smoothstep(radius, radius * 0.5, d);
             }
             """.trimIndent()
-        )
+        ) }.getOrNull()
     } else null
 
     fun glowModifier(enabled: Boolean): Modifier = Modifier.drawWithContent {
@@ -414,6 +415,7 @@ fun SuvoGlassSurface(
     val scope = rememberCoroutineScope()
     val hl = remember(scope) { InteractiveHighlight(scope) }
     val shape = remember(cornerRadius) { G2SquircleShape(cornerRadius) }
+    val backdropShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
 
     val clickMod = if (onClick != null) {
         Modifier.clickable(
@@ -438,10 +440,10 @@ fun SuvoGlassSurface(
         Box(
             modifier = modifier
                 .then(pressMod)
-                .shadow(elevation = if (elevated) 16.dp else 8.dp, shape = shape, ambientColor = Color.Black, spotColor = Color.Black)
+                .shadow(elevation = if (elevated) 16.dp else 8.dp, shape = backdropShape, ambientColor = Color.Black, spotColor = Color.Black)
                 .drawBackdrop(
                     backdrop = backdrop,
-                    shape = { shape },
+                    shape = { backdropShape },
                     effects = {
                         vibrancy()
                         blur(blurRadius.toPx())
@@ -452,8 +454,8 @@ fun SuvoGlassSurface(
                         drawRect(palette.surfaceHigh.copy(alpha = if (elevated) 0.56f else 0.46f))
                     }
                 )
-                .clip(shape)
-                .border(0.9.dp, rimBrush, shape)
+                .clip(backdropShape)
+                .border(0.9.dp, rimBrush, backdropShape)
                 .then(if (liquidStyle != null) hl.glowModifier(liquidStyle.glow) else Modifier)
                 .then(clickMod),
             content = content
@@ -682,7 +684,7 @@ fun RootGlassSheetHost(
     val palette = LocalDynamicPalette.current
     val backdrop = LocalScreenBackdrop.current
     val style = LocalUiThemeStyle.current
-    val shape = remember { G2SquircleShape(PlayTubeTokens.SheetRadius) }
+    val shape = remember { RoundedCornerShape(topStart = PlayTubeTokens.SheetRadius, topEnd = PlayTubeTokens.SheetRadius) }
 
     Box(
         modifier = Modifier
