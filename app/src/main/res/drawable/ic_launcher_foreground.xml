@@ -1,12 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Outer soft glowing squircle badge -->
+    <path android:pathData="M30,34 C30,27 35,24 54,24 C73,24 78,27 78,34 C78,42 78,66 78,74 C78,81 73,84 54,84 C35,84 30,81 30,74 C30,66 30,42 30,34 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="30"
+                android:startY="24"
+                android:endX="78"
+                android:endY="84"
+                android:type="linear">
+                <item android:offset="0" android:color="#FFFF5F6D" />
+                <item android:offset="1" android:color="#FFFFC371" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Glass top specular highlight -->
     <path
-        android:fillColor="#EAC16C"
-        android:pathData="M24,34 C24,27 29,22 36,22 L72,22 C79,22 84,27 84,34 L84,74 C84,81 79,86 72,86 L36,86 C29,86 24,81 24,74 Z" />
+        android:fillColor="#38FFFFFF"
+        android:pathData="M34,35 C34,29.5 39,27 54,27 C69,27 74,29.5 74,35 C74,39 67,43 54,43 C41,43 34,39 34,35 Z" />
+    <!-- Crisp rounded Play glyph -->
     <path
-        android:fillColor="#17130B"
-        android:pathData="M46,39 L70,54 L46,69 Z" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M46,42.5 C46,40.2 48.5,38.8 50.5,40.0 L66.5,50.5 C68.3,51.7 68.3,54.3 66.5,55.5 L50.5,66.0 C48.5,67.2 46,65.8 46,63.5 Z" />
 </vector>

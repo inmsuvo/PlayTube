@@ -2,6 +2,11 @@ package com.suvo.playtube.player
 
 import android.app.PendingIntent
 import android.content.Intent
+import androidx.core.app.NotificationCompat
+import android.os.Build
+import android.content.Context
+import android.app.NotificationManager
+import android.app.NotificationChannel
 import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.ForwardingPlayer
@@ -36,6 +41,13 @@ class PlaybackService : MediaLibraryService() {
         super.onCreate()
         val app = PlayTubeApp.instance
         val controller = app.playerController
+
+        ensureSleepTimerChannel()
+        serviceScope.launch {
+            controller.sleepTimerManager.state.collect { sleep ->
+                updateSleepTimerNotification(sleep)
+            }
+        }
 
         val forwardingPlayer = object : ForwardingPlayer(controller.exoPlayer) {
             override fun getAvailableCommands(): Player.Commands {
@@ -147,7 +159,73 @@ class PlaybackService : MediaLibraryService() {
         super.onDestroy()
     }
 
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_CANCEL_SLEEP_TIMER) {
+            PlayTubeApp.instance.playerController.sleepTimerManager.cancel()
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun ensureSleepTimerChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm.getNotificationChannel(SLEEP_CHANNEL_ID) == null) {
+                val ch = NotificationChannel(
+                    SLEEP_CHANNEL_ID,
+                    "Sleep Timer",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "Live countdown while sleep timer is active"
+                    setShowBadge(false)
+                }
+                nm.createNotificationChannel(ch)
+            }
+        }
+    }
+
+    private fun updateSleepTimerNotification(sleep: SleepTimerState) {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!sleep.active) {
+            nm.cancel(SLEEP_NOTIFICATION_ID)
+            return
+        }
+        val text = if (sleep.stopAtEndOfVideo) {
+            "Playback will stop after current video"
+        } else {
+            val mins = sleep.remainingSeconds / 60L
+            val secs = sleep.remainingSeconds % 60L
+            String.format("%02d:%02d remaining", mins, secs)
+        }
+        val openIntent = PendingIntent.getActivity(
+            this,
+            901,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val cancelIntent = PendingIntent.getService(
+            this,
+            902,
+            Intent(this, PlaybackService::class.java).setAction(ACTION_CANCEL_SLEEP_TIMER),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notif = NotificationCompat.Builder(this, SLEEP_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle("PlayTube Sleep Timer")
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setContentIntent(openIntent)
+            .addAction(0, "Cancel", cancelIntent)
+            .build()
+        runCatching { nm.notify(SLEEP_NOTIFICATION_ID, notif) }
+    }
+
     companion object {
+        private const val SLEEP_CHANNEL_ID = "playtube_sleep_timer"
+        private const val SLEEP_NOTIFICATION_ID = 4092
+        private const val ACTION_CANCEL_SLEEP_TIMER = "com.suvo.playtube.CANCEL_SLEEP_TIMER"
         const val ACTION_TOGGLE_FAVORITE = "com.suvo.playtube.TOGGLE_FAVORITE"
     }
 }

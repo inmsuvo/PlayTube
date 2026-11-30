@@ -3,8 +3,10 @@ package com.suvo.playtube.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,9 +19,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,7 +40,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.suvo.playtube.data.model.AppSettings
 import com.suvo.playtube.data.model.UiThemeStyle
@@ -37,20 +54,19 @@ import com.suvo.playtube.ui.theme.LocalDynamicPalette
 import com.suvo.playtube.ui.theme.PlayTubeTokens
 import com.suvo.playtube.ui.theme.SuvoGlassSurface
 import com.suvo.playtube.ui.theme.SuvoLiquidToggle
+import com.suvo.playtube.ui.theme.verticalFadingEdge
 
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
-    hasOverlayPermission: Boolean,
-    onOpenWebSignIn: () -> Unit,
+    onOpenSignIn: () -> Unit,
     onSwitchToGuest: () -> Unit,
     onSelectUiStyle: (UiThemeStyle) -> Unit,
     onToggleDynamicTheme: (Boolean) -> Unit,
     onToggleLiquidGlassBlur: (Boolean) -> Unit,
     onToggleBackgroundPlay: (Boolean) -> Unit,
     onToggleAutoPip: (Boolean) -> Unit,
-    onSelectQuality: (Int) -> Unit,
-    onRequestOverlayPermission: () -> Unit
+    onSelectQuality: (Int) -> Unit
 ) {
     val palette = LocalDynamicPalette.current
     val context = LocalContext.current
@@ -58,185 +74,334 @@ fun SettingsScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding(),
+            .statusBarsPadding()
+            .verticalFadingEdge(topFade = 20.dp, bottomFade = 36.dp),
         contentPadding = PaddingValues(
             start = PlayTubeTokens.HorizontalPadding,
             end = PlayTubeTokens.HorizontalPadding,
             top = 18.dp,
-            bottom = 164.dp
+            bottom = 172.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
+        // Editorial Header
         item {
-            Text("Settings", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
-        }
-
-        item {
-            SettingsGroupCard(title = "YouTube Account") {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SegmentOption(
-                        title = "Web Sign-In",
-                        subtitle = if (settings.isSignedIn) "Cookies active" else "Personal feed",
-                        selected = settings.isSignedIn,
-                        onClick = onOpenWebSignIn,
-                        modifier = Modifier.weight(1f)
-                    )
-                    SegmentOption(
-                        title = "Guest Mode",
-                        subtitle = if (!settings.isSignedIn) "Active" else "No sign-in",
-                        selected = !settings.isSignedIn,
-                        onClick = onSwitchToGuest,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        item {
-            SettingsGroupCard(title = "UI Style Engine") {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SegmentOption(
-                        title = "Suvo Liquid Glass",
-                        subtitle = "G2 squircle & blur",
-                        selected = settings.uiThemeStyle == UiThemeStyle.LIQUID_GLASS,
-                        onClick = { onSelectUiStyle(UiThemeStyle.LIQUID_GLASS) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    SegmentOption(
-                        title = "Material Compose",
-                        subtitle = "Material 3 Dynamic",
-                        selected = settings.uiThemeStyle == UiThemeStyle.MATERIAL_COMPOSE,
-                        onClick = { onSelectUiStyle(UiThemeStyle.MATERIAL_COMPOSE) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        item {
-            SettingsGroupCard(title = "Experience & Playback") {
-                LiquidToggleRow(
-                    title = "Liquid Glass + Blur",
-                    subtitle = "OFF: Pure crystal optical glass • ON: Frosted blur + glass",
-                    checked = settings.liquidGlassBlur,
-                    onCheckedChange = onToggleLiquidGlassBlur
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Settings",
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onBackground
                 )
-                LiquidToggleRow(
-                    title = "Thumbnail Dynamic UI",
-                    subtitle = "Blurred artwork backdrop & dynamic colors",
-                    checked = settings.dynamicThumbnailUi,
-                    onCheckedChange = onToggleDynamicTheme
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                LiquidToggleRow(
-                    title = "Background Playback",
-                    subtitle = "Keep audio running with media notification controls",
-                    checked = settings.backgroundPlayEnabled,
-                    onCheckedChange = onToggleBackgroundPlay
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                LiquidToggleRow(
-                    title = "Auto Picture-in-Picture",
-                    subtitle = "Shrink video to PiP window when pressing Home",
-                    checked = settings.autoPipOnLeave,
-                    onCheckedChange = onToggleAutoPip
+                Text(
+                    text = "Customize Liquid Glass, playback & account",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
+        // 1. Account Hero Card
         item {
-            SettingsGroupCard(title = "Default Video Quality") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(360, 480, 720, 1080).forEach { q ->
-                        val selected = settings.preferredQualityHeight == q
-                        SuvoGlassSurface(
-                            cornerRadius = PlayTubeTokens.PillRadius,
-                            elevated = selected,
-                            liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                            onClick = { onSelectQuality(q) },
-                            modifier = Modifier.weight(1f)
+            SuvoGlassSurface(
+                cornerRadius = 26.dp,
+                elevated = true,
+                useAmbientBackdrop = true,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(palette.primary.copy(alpha = 0.28f), palette.primaryContainer.copy(alpha = 0.65f))
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
                         ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AccountCircle,
+                                contentDescription = null,
+                                tint = palette.primary,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "${q}p",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (selected) palette.primary else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.align(Alignment.Center).padding(vertical = 10.dp)
+                                text = if (settings.isSignedIn) "YouTube Connected" else "Guest Mode",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color.White
+                            )
+                            Text(
+                                text = if (settings.isSignedIn) "Personalized feed & playlists active" else "Sign in for YouTube Home & playlists",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
-                }
-            }
-        }
 
-        item {
-            SettingsGroupCard(title = "Floating Window") {
-                Row(
-                    modifier = Modifier.fillMaxWidth().clickable { if (!hasOverlayPermission) onRequestOverlayPermission() },
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Overlay Permission", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                        Text(
-                            text = if (hasOverlayPermission) "Granted — Floating player ready" else "Tap to allow drawing over other apps",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (hasOverlayPermission) palette.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SegmentedChoiceButton(
+                            label = if (settings.isSignedIn) "Reconnect" else "Sign In",
+                            selected = settings.isSignedIn,
+                            onClick = onOpenSignIn,
+                            modifier = Modifier.weight(1f)
+                        )
+                        SegmentedChoiceButton(
+                            label = "Guest Mode",
+                            selected = !settings.isSignedIn,
+                            onClick = onSwitchToGuest,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
             }
         }
 
-        // About & Developer Credits (GitHub: inmsuvo | Telegram: @inmsuvo)
+        // 2. Appearance & Liquid Glass Section
         item {
-            SettingsGroupCard(title = "About PlayTube") {
-                Text("PlayTube v2.0", style = MaterialTheme.typography.titleMedium, color = palette.primary)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Crafted by Suvo (@inmsuvo) • Native Jetpack Compose YouTube client with Suvo Liquid Glass UI, progressive stream caching, playlists & background playback.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SuvoGlassSurface(
-                        cornerRadius = PlayTubeTokens.PillRadius,
-                        elevated = true,
-                        liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/inmsuvo")))
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
+            SettingsSectionLabel("Appearance")
+            Spacer(modifier = Modifier.height(8.dp))
+            SuvoGlassSurface(
+                cornerRadius = 26.dp,
+                useAmbientBackdrop = true,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    // UI Style Segmented Switcher
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.align(Alignment.Center).padding(vertical = 11.dp, horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.Code, contentDescription = null, tint = palette.primary, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("GitHub: inmsuvo", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+                        ThemeStyleCard(
+                            icon = Icons.Rounded.AutoAwesome,
+                            title = "Liquid Glass",
+                            subtitle = "Optical refraction",
+                            selected = settings.uiThemeStyle == UiThemeStyle.LIQUID_GLASS,
+                            onClick = { onSelectUiStyle(UiThemeStyle.LIQUID_GLASS) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ThemeStyleCard(
+                            icon = Icons.Rounded.Palette,
+                            title = "Material 3",
+                            subtitle = "Dynamic tonal",
+                            selected = settings.uiThemeStyle == UiThemeStyle.MATERIAL_COMPOSE,
+                            onClick = { onSelectUiStyle(UiThemeStyle.MATERIAL_COMPOSE) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    ModernToggleRow(
+                        icon = Icons.Rounded.BlurOn,
+                        iconBg = Color(0xFF3A82F6),
+                        title = "Liquid Glass + Blur",
+                        subtitle = "OFF: Pure crystal glass • ON: Frosted blur",
+                        checked = settings.liquidGlassBlur,
+                        onCheckedChange = onToggleLiquidGlassBlur
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    ModernToggleRow(
+                        icon = Icons.Rounded.Palette,
+                        iconBg = Color(0xFFEC4899),
+                        title = "Thumbnail Dynamic UI",
+                        subtitle = "Ambient artwork backdrop & adaptive colors",
+                        checked = settings.dynamicThumbnailUi,
+                        onCheckedChange = onToggleDynamicTheme
+                    )
+                }
+            }
+        }
+
+        // 3. Playback Section
+        item {
+            SettingsSectionLabel("Playback")
+            Spacer(modifier = Modifier.height(8.dp))
+            SuvoGlassSurface(
+                cornerRadius = 26.dp,
+                useAmbientBackdrop = true,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    ModernToggleRow(
+                        icon = Icons.Rounded.Headphones,
+                        iconBg = Color(0xFF10B981),
+                        title = "Background Playback",
+                        subtitle = "Keep audio playing with media controls",
+                        checked = settings.backgroundPlayEnabled,
+                        onCheckedChange = onToggleBackgroundPlay
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    ModernToggleRow(
+                        icon = Icons.Rounded.PictureInPictureAlt,
+                        iconBg = Color(0xFFF59E0B),
+                        title = "Auto Picture-in-Picture",
+                        subtitle = "Shrink video into PiP when leaving app",
+                        checked = settings.autoPipOnLeave,
+                        onCheckedChange = onToggleAutoPip
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconBadge(icon = Icons.Rounded.HighQuality, tint = Color(0xFF8B5CF6))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Default Video Quality",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                                color = Color.White
+                            )
+                            Text(
+                                text = "Preferred resolution on video start",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
-                    SuvoGlassSurface(
-                        cornerRadius = PlayTubeTokens.PillRadius,
-                        elevated = true,
-                        liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/inmsuvo")))
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.align(Alignment.Center).padding(vertical = 11.dp, horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        listOf(360, 480, 720, 1080).forEach { q ->
+                            val selected = settings.preferredQualityHeight == q
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) palette.primary.copy(alpha = 0.24f) else Color.Transparent)
+                                    .then(
+                                        if (selected) Modifier.border(0.8.dp, palette.primary.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                                        else Modifier
+                                    )
+                                    .clickable { onSelectQuality(q) }
+                                    .padding(vertical = 9.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "${q}p",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = if (selected) palette.primary else Color.White.copy(alpha = 0.78f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. About & Credits Hero Card
+        item {
+            SettingsSectionLabel("About")
+            Spacer(modifier = Modifier.height(8.dp))
+            SuvoGlassSurface(
+                cornerRadius = 26.dp,
+                elevated = true,
+                useAmbientBackdrop = true,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(G2SquircleShape(15.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(Color(0xFFFF5F6D), Color(0xFFFFC371))
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.Send, contentDescription = null, tint = palette.primary, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("TG: @inmsuvo", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column {
+                            Text(
+                                text = "PlayTube",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White
+                            )
+                            Text(
+                                text = "Built by Suvo (@inmsuvo)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.primary
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SuvoGlassSurface(
+                            cornerRadius = 16.dp,
+                            elevated = true,
+                            liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/inmsuvo")))
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Code, contentDescription = null, tint = palette.primary, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(7.dp))
+                                Text("GitHub", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                            }
+                        }
+
+                        SuvoGlassSurface(
+                            cornerRadius = 16.dp,
+                            elevated = true,
+                            liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/inmsuvo")))
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, tint = palette.primary, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(7.dp))
+                                Text("Telegram", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                            }
                         }
                     }
                 }
@@ -246,56 +411,127 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsGroupCard(title: String, content: @Composable () -> Unit) {
+private fun SettingsSectionLabel(text: String) {
     val palette = LocalDynamicPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 6.dp)
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(G2SquircleShape(PlayTubeTokens.CardRadius))
-                .background(palette.surfaceLow.copy(alpha = 0.80f))
-                .padding(16.dp)
-        ) {
-            content()
-        }
-    }
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = palette.primary.copy(alpha = 0.85f),
+        modifier = Modifier.padding(start = 6.dp)
+    )
 }
 
 @Composable
-private fun SegmentOption(title: String, subtitle: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val palette = LocalDynamicPalette.current
-    SuvoGlassSurface(
-        cornerRadius = PlayTubeTokens.RowRadius,
-        elevated = selected,
-        liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-        onClick = onClick,
-        modifier = modifier
+private fun IconBadge(icon: ImageVector, tint: Color) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(tint.copy(alpha = 0.20f)),
+        contentAlignment = Alignment.Center
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(title, style = MaterialTheme.typography.labelMedium, color = if (selected) palette.primary else MaterialTheme.colorScheme.onSurface)
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
     }
 }
 
 @Composable
-private fun LiquidToggleRow(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun ModernToggleRow(
+    icon: ImageVector,
+    iconBg: Color,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable { onCheckedChange(!checked) },
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        IconBadge(icon = icon, tint = iconBg)
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                color = Color.White
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
+        Spacer(modifier = Modifier.width(10.dp))
         SuvoLiquidToggle(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun SegmentedChoiceButton(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalDynamicPalette.current
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) palette.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
+            .then(
+                if (selected) Modifier.border(0.9.dp, palette.primary.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                else Modifier
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) palette.primary else Color.White.copy(alpha = 0.85f)
+        )
+    }
+}
+
+@Composable
+private fun ThemeStyleCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalDynamicPalette.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (selected) palette.primary.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.05f))
+            .border(
+                width = if (selected) 1.2.dp else 0.7.dp,
+                color = if (selected) palette.primary.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.10f),
+                shape = RoundedCornerShape(18.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (selected) palette.primary else Color.White.copy(alpha = 0.75f),
+            modifier = Modifier.size(20.dp)
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = if (selected) palette.primary else Color.White
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

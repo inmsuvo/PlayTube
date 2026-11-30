@@ -1,4 +1,4 @@
-name: Build PlayTube APK
+name: Build PlayTube Release APK
 
 on:
   push:
@@ -31,16 +31,11 @@ jobs:
         with:
           gradle-version: '8.13'
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon
-
-      - name: Build Release APK (Unsigned)
+      - name: Build Release APK
         run: gradle assembleRelease --no-daemon
 
-      - name: Upload PlayTube APK Artifact
+      - name: Upload PlayTube Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: PlayTube-v6-KyantLiquid-APKs
-          path: |
-            app/build/outputs/apk/debug/*.apk
-            app/build/outputs/apk/release/*.apk
+          name: PlayTube-Release-APK
+          path: app/build/outputs/apk/release/*.apk

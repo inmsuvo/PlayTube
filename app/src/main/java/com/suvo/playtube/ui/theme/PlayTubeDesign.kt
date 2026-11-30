@@ -198,6 +198,7 @@ class OverlayHostState {
 val LocalUiThemeStyle = staticCompositionLocalOf { UiThemeStyle.LIQUID_GLASS }
 val LocalDynamicPalette = staticCompositionLocalOf { DynamicPaletteColors() }
 val LocalScreenBackdrop = staticCompositionLocalOf<Backdrop?> { null }
+val LocalAmbientBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 val LocalLiquidGlassBlur = staticCompositionLocalOf { false }
 val LocalOverlayHost = staticCompositionLocalOf<OverlayHostState> { error("No OverlayHostState provided") }
 
@@ -446,6 +447,7 @@ fun SuvoGlassSurface(
     cornerRadius: Dp = PlayTubeTokens.CardRadius,
     elevated: Boolean = false,
     useLiveBackdrop: Boolean = false,
+    useAmbientBackdrop: Boolean = false,
     blurRadius: Dp = 4.dp,
     lensHeight: Dp = 16.dp,
     lensAmount: Dp = 32.dp,
@@ -455,7 +457,11 @@ fun SuvoGlassSurface(
 ) {
     val style = LocalUiThemeStyle.current
     val palette = LocalDynamicPalette.current
-    val backdrop = if (useLiveBackdrop) LocalScreenBackdrop.current else null
+    val backdrop = when {
+        useLiveBackdrop -> LocalScreenBackdrop.current
+        useAmbientBackdrop -> LocalAmbientBackdrop.current
+        else -> null
+    }
     val glassBlurEnabled = LocalLiquidGlassBlur.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -994,6 +1000,7 @@ private fun DraggableLiquidBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 460.dp)
+                    .verticalFadingEdge(topFade = 12.dp, bottomFade = 18.dp)
                     .verticalScroll(rememberScrollState())
             ) {
                 request.content()
@@ -1158,3 +1165,66 @@ fun FasterPullToRefreshBox(
         }
     }
 }
+
+
+fun Modifier.verticalFadingEdge(
+    topFade: Dp = 20.dp,
+    bottomFade: Dp = 28.dp
+): Modifier = this
+    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    .drawWithContent {
+        drawContent()
+        val topPx = topFade.toPx().coerceAtMost(size.height * 0.25f)
+        val bottomPx = bottomFade.toPx().coerceAtMost(size.height * 0.25f)
+        if (topPx > 0f && size.height > 0f) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, Color.Black),
+                    startY = 0f,
+                    endY = topPx
+                ),
+                blendMode = BlendMode.DstIn
+            )
+        }
+        if (bottomPx > 0f && size.height > 0f) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.Black, Color.Transparent),
+                    startY = size.height - bottomPx,
+                    endY = size.height
+                ),
+                blendMode = BlendMode.DstIn
+            )
+        }
+    }
+
+fun Modifier.horizontalFadingEdge(
+    startFade: Dp = 14.dp,
+    endFade: Dp = 22.dp
+): Modifier = this
+    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    .drawWithContent {
+        drawContent()
+        val startPx = startFade.toPx().coerceAtMost(size.width * 0.2f)
+        val endPx = endFade.toPx().coerceAtMost(size.width * 0.2f)
+        if (startPx > 0f && size.width > 0f) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Transparent, Color.Black),
+                    startX = 0f,
+                    endX = startPx
+                ),
+                blendMode = BlendMode.DstIn
+            )
+        }
+        if (endPx > 0f && size.width > 0f) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Black, Color.Transparent),
+                    startX = size.width - endPx,
+                    endX = size.width
+                ),
+                blendMode = BlendMode.DstIn
+            )
+        }
+    }

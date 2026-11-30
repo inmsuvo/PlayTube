@@ -11,12 +11,8 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.datasource.cache.CacheDataSource
-import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
-import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -70,14 +66,11 @@ class PlayTubePlayerController(
     val equalizerController = EqualizerController()
 
     // Progressive Stream Cache (512 MB LRU): caches chunks to disk while playing for instant seek & replay
-    private val streamCache: SimpleCache = SimpleCache(
-        File(appContext.cacheDir, "playtube_stream_cache"),
-        LeastRecentlyUsedCacheEvictor(512L * 1024L * 1024L),
-        StandaloneDatabaseProvider(appContext)
     )
 
     private val loadControl = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(15_000, 90_000, 1_500, 3_000)
+        .setBufferDurationsMs(15_000, 45_000, 500, 1_200)
+        .setPrioritizeTimeOverSizeThresholds(true)
         .build()
 
     val exoPlayer: ExoPlayer = ExoPlayer.Builder(appContext)
@@ -166,7 +159,7 @@ class PlayTubePlayerController(
                         positionMs = exoPlayer.currentPosition.coerceAtLeast(0L),
                         bufferedMs = exoPlayer.bufferedPosition.coerceAtLeast(0L),
                         durationMs = exoPlayer.duration.coerceAtLeast(0L),
-                        cacheBytesUsed = streamCache.cacheSpace
+                        cacheBytesUsed = 0L
                     )
                 }
                 delay(400L)
@@ -308,19 +301,12 @@ class PlayTubePlayerController(
         _uiState.value = PlaybackUiState()
     }
 
-    fun currentCacheMb(): Long = streamCache.cacheSpace / (1024L * 1024L)
-
     private fun buildCachedFactory(userAgent: String): DataSource.Factory {
-        val upstream = DefaultHttpDataSource.Factory()
+        return DefaultHttpDataSource.Factory()
+            .setUserAgent(userAgent)
+            .setConnectTimeoutMs(8_000)
+            .setReadTimeoutMs(8_000)
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(20_000)
-            .setUserAgent(userAgent.ifBlank { "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0" })
-
-        return CacheDataSource.Factory()
-            .setCache(streamCache)
-            .setUpstreamDataSourceFactory(upstream)
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     }
 
     private fun prepareHlsOnly(video: VideoItem, stream: ResolvedStream, startPositionMs: Long) {
@@ -409,6 +395,5 @@ class PlayTubePlayerController(
         sleepTimerManager.cancel()
         equalizerController.release()
         exoPlayer.release()
-        runCatching { streamCache.release() }
     }
 }

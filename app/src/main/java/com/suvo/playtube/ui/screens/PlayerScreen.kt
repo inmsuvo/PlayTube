@@ -56,6 +56,13 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.derivedStateOf
 import com.suvo.playtube.ui.theme.LocalOverlayHost
+import com.suvo.playtube.ui.theme.verticalFadingEdge
+import com.suvo.playtube.ui.theme.horizontalFadingEdge
+import com.suvo.playtube.ui.theme.LocalScreenBackdrop
+import com.suvo.playtube.ui.theme.LocalAmbientBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import androidx.compose.runtime.CompositionLocalProvider
 import com.suvo.playtube.ui.theme.GlassPopupAction
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -145,7 +152,6 @@ fun PlayerScreen(
     onSelectQuality: (StreamOption) -> Unit,
     onSelectSpeed: (Float) -> Unit,
     onEnterPip: () -> Unit,
-    onLaunchFloating: () -> Unit,
     onShare: (VideoItem) -> Unit,
     onDownload: () -> Unit,
     onPlayRelated: (VideoItem) -> Unit
@@ -195,10 +201,17 @@ fun PlayerScreen(
             .clip(RoundedCornerShape(topStart = dragCorner, topEnd = dragCorner))
             .background(palette.background)
     ) {
-        BlurredArtworkBackdrop(
-            thumbnailUrl = video.thumbnailUrl,
-            enabled = dynamicThumbnailUi
-        )
+        val playerAmbientBackdrop = rememberLayerBackdrop {
+            drawRect(palette.background)
+            drawContent()
+        }
+        Box(modifier = Modifier.fillMaxSize().layerBackdrop(playerAmbientBackdrop)) {
+            BlurredArtworkBackdrop(
+                thumbnailUrl = video.thumbnailUrl,
+                enabled = dynamicThumbnailUi
+            )
+        }
+        CompositionLocalProvider(LocalAmbientBackdrop provides playerAmbientBackdrop) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -254,26 +267,32 @@ fun PlayerScreen(
                         )
                     }
             ) {
-                if (playback.isAudioOnlyMode) {
-                    AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    Box(modifier = Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
-                        Text("Background Audio Mode", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                val videoBackdrop = rememberLayerBackdrop {
+                    drawRect(Color.Black)
+                    drawContent()
+                }
+                Box(modifier = Modifier.fillMaxSize().layerBackdrop(videoBackdrop)) {
+                    if (playback.isAudioOnlyMode) {
+                        AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        Box(modifier = Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
+                            Text("Background Audio Mode", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                        }
+                    } else {
+                        AndroidView(
+                            factory = { ctx ->
+                                (LayoutInflater.from(ctx).inflate(R.layout.view_playtube_player, null, false) as PlayerView).apply {
+                                    player = exoPlayer
+                                    useController = false
+                                }
+                            },
+                            update = { view ->
+                                if (view.player !== exoPlayer) {
+                                    view.player = exoPlayer
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
-                } else {
-                    AndroidView(
-                        factory = { ctx ->
-                            (LayoutInflater.from(ctx).inflate(R.layout.view_playtube_player, null, false) as PlayerView).apply {
-                                player = exoPlayer
-                                useController = false
-                            }
-                        },
-                        update = { view ->
-                            if (view.player !== exoPlayer) {
-                                view.player = exoPlayer
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
                 }
 
                 if (playback.isBuffering && playback.errorMessage == null) {
@@ -292,6 +311,7 @@ fun PlayerScreen(
                     exit = fadeOut(),
                     modifier = Modifier.fillMaxSize()
                 ) {
+                    CompositionLocalProvider(LocalScreenBackdrop provides videoBackdrop) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -304,7 +324,7 @@ fun PlayerScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (!controlsLocked) {
-                                SuvoGlassIconButton(
+                                SuvoGlassIconButton(useLiveBackdrop = true, 
                                     onClick = if (isFullscreen) onToggleFullscreen else onCollapse,
                                     transparentVideoControl = true,
                                     modifier = Modifier.size(38.dp)
@@ -313,7 +333,7 @@ fun PlayerScreen(
                                 }
                             } else Spacer(modifier = Modifier.size(38.dp))
 
-                            SuvoGlassIconButton(
+                            SuvoGlassIconButton(useLiveBackdrop = true, 
                                 onClick = { controlsLocked = !controlsLocked },
                                 transparentVideoControl = true,
                                 modifier = Modifier.size(38.dp)
@@ -333,13 +353,13 @@ fun PlayerScreen(
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                SuvoGlassIconButton(onClick = onPlayPrevious, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
+                                SuvoGlassIconButton(useLiveBackdrop = true, onClick = onPlayPrevious, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
                                     Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color.White)
                                 }
-                                SuvoGlassIconButton(onClick = { onSeekBy(-10_000L) }, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
+                                SuvoGlassIconButton(useLiveBackdrop = true, onClick = { onSeekBy(-10_000L) }, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
                                     Icon(Icons.Rounded.Replay10, contentDescription = "-10s", tint = Color.White)
                                 }
-                                SuvoGlassIconButton(onClick = onTogglePlayPause, transparentVideoControl = true, modifier = Modifier.size(56.dp)) {
+                                SuvoGlassIconButton(useLiveBackdrop = true, onClick = onTogglePlayPause, transparentVideoControl = true, modifier = Modifier.size(56.dp)) {
                                     Icon(
                                         imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                         contentDescription = "Play/Pause",
@@ -347,10 +367,10 @@ fun PlayerScreen(
                                         modifier = Modifier.size(30.dp)
                                     )
                                 }
-                                SuvoGlassIconButton(onClick = { onSeekBy(10_000L) }, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
+                                SuvoGlassIconButton(useLiveBackdrop = true, onClick = { onSeekBy(10_000L) }, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
                                     Icon(Icons.Rounded.Forward10, contentDescription = "+10s", tint = Color.White)
                                 }
-                                SuvoGlassIconButton(onClick = onPlayNext, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
+                                SuvoGlassIconButton(useLiveBackdrop = true, onClick = onPlayNext, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
                                     Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White)
                                 }
                             }
@@ -376,6 +396,7 @@ fun PlayerScreen(
                                 )
                             }
                         }
+                    }
                     }
                 }
 
@@ -436,9 +457,8 @@ fun PlayerScreen(
                     }
 
                     item(key = "actions") {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyRow(modifier = Modifier.fillMaxWidth().horizontalFadingEdge(startFade = 12.dp, endFade = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             item { ActionPill(Icons.Rounded.Headphones, if (playback.isAudioOnlyMode) "Video" else "BG Audio", playback.isAudioOnlyMode) { onToggleAudioOnly(!playback.isAudioOnlyMode) } }
-                            item { ActionPill(Icons.Rounded.WebAsset, "Floating", onClick = onLaunchFloating) }
                             item { ActionPill(Icons.Rounded.PictureInPictureAlt, "PiP", onClick = onEnterPip) }
                             item { ActionPill(Icons.Rounded.Share, "Share") { onShare(video) } }
                             item {
@@ -587,6 +607,7 @@ fun PlayerScreen(
 
     }
 }
+    }
 
 @Composable
 private fun AnchoredActionPill(
@@ -600,6 +621,7 @@ private fun AnchoredActionPill(
     SuvoGlassSurface(
         cornerRadius = PlayTubeTokens.PillRadius,
         elevated = active,
+        useAmbientBackdrop = true,
         liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
         onClick = { onClick(anchor) },
         modifier = Modifier.onGloballyPositioned { anchor = it.positionInWindow() }
@@ -621,6 +643,7 @@ private fun ActionPill(icon: ImageVector, label: String, active: Boolean = false
     SuvoGlassSurface(
         cornerRadius = PlayTubeTokens.PillRadius,
         elevated = active,
+        useAmbientBackdrop = true,
         liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
         onClick = onClick
     ) {

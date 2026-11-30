@@ -49,6 +49,12 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.ExperimentalMaterial3Api
 import com.suvo.playtube.ui.theme.FasterPullToRefreshBox
+import com.suvo.playtube.ui.theme.verticalFadingEdge
+import com.suvo.playtube.ui.theme.horizontalFadingEdge
+import com.suvo.playtube.ui.theme.LocalScreenBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import androidx.compose.runtime.CompositionLocalProvider
 import com.suvo.playtube.ui.theme.GlassPopupAction
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -178,6 +184,10 @@ fun HomeScreen(
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     val isRefreshingNow = state.isRefreshing || state.isSearching
+    val homeFeedBackdrop = rememberLayerBackdrop {
+        drawRect(Color(0xFF0A0A0D))
+        drawContent()
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // z0: Suvo FasterPullToRefreshBox (trigger=60dp, max=100dp, tightness=0.7/0.2) + Official M3E ContainedLoadingIndicator
@@ -192,11 +202,11 @@ fun HomeScreen(
             contentDownMaxDistance = 100.dp,
             contentDownTightness = 0.7f,
             indicatorDownTightness = 0.2f,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize().layerBackdrop(homeFeedBackdrop)
         ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().verticalFadingEdge(topFade = 24.dp, bottomFade = 36.dp),
                 contentPadding = PaddingValues(top = statusTop + 76.dp, bottom = 168.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
@@ -224,6 +234,7 @@ fun HomeScreen(
                     if (state.chips.isNotEmpty()) {
                         item(key = "chips_row") {
                             LazyRow(
+                                modifier = Modifier.fillMaxWidth().horizontalFadingEdge(startFade = 14.dp, endFade = 24.dp),
                                 contentPadding = PaddingValues(horizontal = PlayTubeTokens.HorizontalPadding),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -232,6 +243,7 @@ fun HomeScreen(
                                     SuvoGlassSurface(
                                         cornerRadius = PlayTubeTokens.PillRadius,
                                         elevated = selected,
+                                        useAmbientBackdrop = true,
                                         liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
                                         onClick = { onSelectChip(chip) }
                                     ) {
@@ -275,7 +287,7 @@ fun HomeScreen(
                                 preferredItemWidth = 286.dp,
                                 itemSpacing = 10.dp,
                                 contentPadding = PaddingValues(horizontal = PlayTubeTokens.HorizontalPadding),
-                                modifier = Modifier.fillMaxWidth().height(216.dp)
+                                modifier = Modifier.fillMaxWidth().height(216.dp).horizontalFadingEdge(startFade = 10.dp, endFade = 18.dp)
                             ) { index ->
                                 val video = heroVideos[index]
                                 Box(
@@ -436,7 +448,8 @@ fun HomeScreen(
             }
         }
 
-        // z2 + z3: Progressive Top Bar + Inline Compact Search + Autocomplete
+        // z2 + z3: Progressive Top Bar + Inline Compact Search + Autocomplete (REAL live Kyant Liquid Glass!)
+        CompositionLocalProvider(LocalScreenBackdrop provides homeFeedBackdrop) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -459,7 +472,7 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    SuvoGlassIconButton(onClick = onOpenSignIn) {
+                    SuvoGlassIconButton(onClick = onOpenSignIn, useLiveBackdrop = true) {
                         Icon(
                             imageVector = Icons.Rounded.AccountCircle,
                             contentDescription = "Account",
@@ -467,7 +480,7 @@ fun HomeScreen(
                         )
                     }
                     Text("PlayTube", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
-                    SuvoGlassIconButton(onClick = { onToggleSearch(true) }) {
+                    SuvoGlassIconButton(onClick = { onToggleSearch(true) }, useLiveBackdrop = true) {
                         Icon(Icons.Rounded.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.onSurface)
                     }
                 }
@@ -475,6 +488,7 @@ fun HomeScreen(
                 SuvoGlassSurface(
                     cornerRadius = PlayTubeTokens.FieldRadius,
                     elevated = true,
+                    useLiveBackdrop = true,
                     liquidStyle = LiquidStyle(pressScale = 3.dp, maxDragScale = 3.dp),
                     modifier = Modifier.fillMaxWidth().height(52.dp)
                 ) {
@@ -510,6 +524,7 @@ fun HomeScreen(
                     SuvoGlassSurface(
                         cornerRadius = 22.dp,
                         elevated = true,
+                        useLiveBackdrop = true,
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                     ) {
                         Column(modifier = Modifier.padding(vertical = 6.dp)) {
@@ -531,6 +546,7 @@ fun HomeScreen(
                     }
                 }
             }
+        }
         }
 
     }

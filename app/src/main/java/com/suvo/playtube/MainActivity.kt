@@ -9,7 +9,6 @@ import android.media.audiofx.AudioEffect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -86,6 +85,7 @@ import com.suvo.playtube.ui.theme.LiquidStyle
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
 import com.suvo.playtube.ui.theme.LocalOverlayHost
 import com.suvo.playtube.ui.theme.LocalLiquidGlassBlur
+import com.suvo.playtube.ui.theme.LocalAmbientBackdrop
 import com.suvo.playtube.ui.theme.LocalScreenBackdrop
 import com.suvo.playtube.ui.theme.LocalUiThemeStyle
 import com.suvo.playtube.ui.theme.OverlayHostState
@@ -189,11 +189,18 @@ class MainActivity : ComponentActivity() {
                                 .fillMaxSize()
                                 .layerBackdrop(screenBackdrop)
                         ) {
-                            BlurredArtworkBackdrop(
-                                thumbnailUrl = activeThumbnail,
-                                enabled = settings.dynamicThumbnailUi
-                            )
+                            val mainAmbientBackdrop = rememberLayerBackdrop {
+                                drawRect(Color(0xFF0A0A0D))
+                                drawContent()
+                            }
+                            Box(modifier = Modifier.fillMaxSize().layerBackdrop(mainAmbientBackdrop)) {
+                                BlurredArtworkBackdrop(
+                                    thumbnailUrl = activeThumbnail,
+                                    enabled = settings.dynamicThumbnailUi
+                                )
+                            }
 
+                            CompositionLocalProvider(LocalAmbientBackdrop provides mainAmbientBackdrop) {
                             AnimatedContent(
                                 targetState = selectedTab,
                                 transitionSpec = {
@@ -236,7 +243,6 @@ class MainActivity : ComponentActivity() {
                                         youtubePlaylists = ytPlaylists,
                                         downloads = downloads,
                                         history = history,
-                                        cacheSizeMb = viewModel.playerController.currentCacheMb(),
                                         onPlayVideo = { viewModel.playVideo(it, expandPlayer = true) },
                                         onPlayPlaylist = { viewModel.playPlaylist(it, 0) },
                                         onPlayYoutubePlaylist = { viewModel.playYoutubePlaylist(it) },
@@ -246,18 +252,17 @@ class MainActivity : ComponentActivity() {
                                     )
                                     else -> SettingsScreen(
                                         settings = settings,
-                                        hasOverlayPermission = Settings.canDrawOverlays(this@MainActivity),
-                                        onOpenWebSignIn = { viewModel.openWebSignIn() },
+                                        onOpenSignIn = { viewModel.openWebSignIn() },
                                         onSwitchToGuest = { viewModel.signOutToGuest() },
                                         onSelectUiStyle = viewModel::setUiStyle,
                                         onToggleDynamicTheme = viewModel::setDynamicThumbnailUi,
                                         onToggleLiquidGlassBlur = viewModel::setLiquidGlassBlur,
                                         onToggleBackgroundPlay = viewModel::setBackgroundPlay,
                                         onToggleAutoPip = viewModel::setAutoPip,
-                                        onSelectQuality = viewModel::setPreferredQuality,
-                                        onRequestOverlayPermission = { requestOverlayPermission() }
+                                        onSelectQuality = viewModel::setPreferredQuality
                                     )
                                 }
+                            }
                             }
 
                             androidx.compose.animation.AnimatedVisibility(
@@ -302,7 +307,6 @@ class MainActivity : ComponentActivity() {
                                         onSelectQuality = viewModel::selectQuality,
                                         onSelectSpeed = viewModel::setSpeed,
                                         onEnterPip = { enterPipNow() },
-                                        onLaunchFloating = { launchFloatingOrAskPermission() },
                                         onShare = { shareVideo(it) },
                                         onDownload = { viewModel.downloadCurrentVideo() },
                                         onPlayRelated = { viewModel.playVideo(it, expandPlayer = true) }
@@ -403,14 +407,6 @@ class MainActivity : ComponentActivity() {
 
     private fun enterPipNow() {
         enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
-    }
-
-    private fun launchFloatingOrAskPermission() {
-        if (Settings.canDrawOverlays(this)) viewModel.startFloatingWindow() else requestOverlayPermission()
-    }
-
-    private fun requestOverlayPermission() {
-        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
     }
 
     override fun onUserLeaveHint() {

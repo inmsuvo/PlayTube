@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Cached
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
@@ -56,6 +55,8 @@ import com.suvo.playtube.ui.theme.PlayTubeTokens
 import com.suvo.playtube.ui.theme.SuvoGlassIconButton
 import com.suvo.playtube.ui.theme.LocalOverlayHost
 import com.suvo.playtube.ui.theme.SuvoGlassSurface
+import com.suvo.playtube.ui.theme.horizontalFadingEdge
+import com.suvo.playtube.ui.theme.verticalFadingEdge
 
 @Composable
 fun DownloadsScreen(
@@ -64,7 +65,6 @@ fun DownloadsScreen(
     youtubePlaylists: List<PlaylistSummary>,
     downloads: List<DownloadRecord>,
     history: List<VideoItem>,
-    cacheSizeMb: Long,
     onPlayVideo: (VideoItem) -> Unit,
     onPlayPlaylist: (List<VideoItem>) -> Unit,
     onPlayYoutubePlaylist: (String) -> Unit,
