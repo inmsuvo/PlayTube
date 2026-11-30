@@ -231,6 +231,11 @@ class StreamResolver(
     }
 
     private fun mapStreamInfoItem(item: StreamInfoItem): VideoItem? {
+        if (item.isShortFormContent) return null
+        if (item.url.orEmpty().contains("/shorts/", ignoreCase = true)) return null
+        if (item.duration in 1L..65L) return null
+        val titleStr = item.name.orEmpty()
+        if (titleStr.contains("#shorts", ignoreCase = true) || titleStr.contains("#short", ignoreCase = true)) return null
         val id = extractVideoId(item.url) ?: return null
         return VideoItem(
             videoId = id,

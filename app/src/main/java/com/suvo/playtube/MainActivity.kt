@@ -13,6 +13,7 @@ import android.provider.Settings
 import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,6 +48,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -59,14 +61,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.suvo.playtube.data.model.FeedLayoutMode
 import com.suvo.playtube.data.model.UiThemeStyle
+import com.suvo.playtube.data.model.VideoItem
 import com.suvo.playtube.player.PlaybackService
 import com.suvo.playtube.ui.screens.DownloadsScreen
 import com.suvo.playtube.ui.screens.HomeScreen
@@ -78,9 +84,13 @@ import com.suvo.playtube.ui.theme.BlurredArtworkBackdrop
 import com.suvo.playtube.ui.theme.G2SquircleShape
 import com.suvo.playtube.ui.theme.LiquidStyle
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
+import com.suvo.playtube.ui.theme.LocalOverlayHost
+import com.suvo.playtube.ui.theme.LocalScreenBackdrop
 import com.suvo.playtube.ui.theme.LocalUiThemeStyle
+import com.suvo.playtube.ui.theme.OverlayHostState
 import com.suvo.playtube.ui.theme.PlayTubeTheme
 import com.suvo.playtube.ui.theme.PlayTubeTokens
+import com.suvo.playtube.ui.theme.RootGlassSheetHost
 import com.suvo.playtube.ui.theme.SuvoGlassSurface
 import com.suvo.playtube.ui.theme.rememberThumbnailDynamicPalette
 import com.suvo.playtube.viewmodel.PlayTubeViewModel
@@ -124,7 +134,32 @@ class MainActivity : ComponentActivity() {
             val showWebSignIn by viewModel.showWebSignIn.collectAsState()
 
             var isFullscreen by remember { mutableStateOf(false) }
+            var selectedTab by remember { mutableIntStateOf(0) }
             val favoriteIds = remember(favorites) { favorites.map { it.videoId }.toSet() }
+            val overlayHost = remember { OverlayHostState() }
+            val screenBackdrop = rememberLayerBackdrop()
+
+            // Proper Back Press Handling — NEVER closes app while sheet/signin/fullscreen/player/search/other-tab is open!
+            val canHandleBack = overlayHost.activeSheet != null ||
+                showWebSignIn ||
+                isFullscreen ||
+                (playerExpanded && playback.currentVideo != null) ||
+                homeState.isSearchActive ||
+                selectedTab != 0
+
+            BackHandler(enabled = canHandleBack) {
+                when {
+                    overlayHost.activeSheet != null -> overlayHost.dismiss()
+                    showWebSignIn -> viewModel.closeWebSignIn()
+                    isFullscreen -> {
+                        isFullscreen = false
+                        applyFullscreen(false)
+                    }
+                    playerExpanded && playback.currentVideo != null -> viewModel.setPlayerExpanded(false)
+                    homeState.isSearchActive -> viewModel.toggleInlineSearch(false)
+                    selectedTab != 0 -> selectedTab = 0
+                }
+            }
 
             val activeThumbnail = playback.currentVideo?.thumbnailUrl
                 ?: homeState.videos.firstOrNull()?.thumbnailUrl
@@ -138,172 +173,214 @@ class MainActivity : ComponentActivity() {
                 dynamicPalette = dynamicPalette,
                 dynamicEnabled = settings.dynamicThumbnailUi
             ) {
-                var selectedTab by remember { mutableIntStateOf(0) }
-
-                Box(modifier = Modifier.fillMaxSize()) {
-                    // Global blurred playing/featured thumbnail backdrop behind EVERY screen!
-                    BlurredArtworkBackdrop(
-                        thumbnailUrl = activeThumbnail,
-                        enabled = settings.dynamicThumbnailUi
-                    )
-
-                    // Smooth directional AnimatedContent transitions between tabs
-                    AnimatedContent(
-                        targetState = selectedTab,
-                        transitionSpec = {
-                            val dir = if (targetState > initialState) 1 else -1
-                            (slideInHorizontally(tween(300)) { dir * it / 5 } + fadeIn(tween(260))) togetherWith
-                                (slideOutHorizontally(tween(240)) { -dir * it / 5 } + fadeOut(tween(200)))
-                        },
-                        label = "tabTransition",
-                        modifier = Modifier.fillMaxSize()
-                    ) { tab ->
-                        when (tab) {
-                            0 -> HomeScreen(
-                                state = homeState,
-                                layoutMode = settings.feedLayoutMode,
-                                isSignedIn = settings.isSignedIn,
-                                favoriteIds = favoriteIds,
-                                onSelectChip = { viewModel.refreshHome(it) },
-                                onToggleLayout = {
-                                    val next = if (settings.feedLayoutMode == FeedLayoutMode.GRID) FeedLayoutMode.LIST else FeedLayoutMode.GRID
-                                    viewModel.setFeedLayoutMode(next)
-                                },
-                                onToggleSearch = viewModel::toggleInlineSearch,
-                                onSearchQueryChange = viewModel::updateSearchQuery,
-                                onSubmitSearch = viewModel::submitSearch,
-                                onPullRefresh = { viewModel.refreshHome(isPullRefresh = true) },
-                                onLoadMore = { viewModel.loadMoreHome() },
-                                onOpenSignIn = { viewModel.openWebSignIn() },
-                                onVideoClick = { viewModel.playVideo(it, expandPlayer = true) },
-                                onToggleFavorite = viewModel::toggleFavorite,
-                                onPlayAudioClick = {
-                                    viewModel.playVideo(it, expandPlayer = false)
-                                    viewModel.toggleAudioOnly(true)
-                                },
-                                onDownloadClick = { viewModel.downloadVideo(it) }
-                            )
-                            1 -> DownloadsScreen(
-                                favorites = favorites,
-                                localPlaylists = localPlaylists,
-                                youtubePlaylists = ytPlaylists,
-                                downloads = downloads,
-                                history = history,
-                                cacheSizeMb = viewModel.playerController.currentCacheMb(),
-                                onPlayVideo = { viewModel.playVideo(it, expandPlayer = true) },
-                                onPlayPlaylist = { viewModel.playPlaylist(it, 0) },
-                                onPlayYoutubePlaylist = { viewModel.playYoutubePlaylist(it) },
-                                onCreatePlaylist = { viewModel.createPlaylist(it) },
-                                onDeletePlaylist = viewModel::deletePlaylist,
-                                onDeleteDownload = viewModel::removeDownload
-                            )
-                            else -> SettingsScreen(
-                                settings = settings,
-                                hasOverlayPermission = Settings.canDrawOverlays(this@MainActivity),
-                                onOpenWebSignIn = { viewModel.openWebSignIn() },
-                                onSwitchToGuest = { viewModel.signOutToGuest() },
-                                onSelectUiStyle = viewModel::setUiStyle,
-                                onToggleDynamicTheme = viewModel::setDynamicThumbnailUi,
-                                onToggleBackgroundPlay = viewModel::setBackgroundPlay,
-                                onToggleAutoPip = viewModel::setAutoPip,
-                                onSelectQuality = viewModel::setPreferredQuality,
-                                onRequestOverlayPermission = { requestOverlayPermission() }
-                            )
-                        }
-                    }
-
-                    // Bottom Mini-Player + Floating Glass Capsule Tab Bar
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .navigationBarsPadding(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = playback.currentVideo != null && !playerExpanded,
-                            enter = slideInVertically { it } + fadeIn(),
-                            exit = slideOutVertically { it } + fadeOut()
+                CompositionLocalProvider(
+                    LocalScreenBackdrop provides screenBackdrop,
+                    LocalOverlayHost provides overlayHost
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        // z0: Captured Backdrop Content Layer (all floating Liquid Glass surfaces are SIBLINGS of this Box!)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .layerBackdrop(screenBackdrop)
                         ) {
-                            MiniPlayerBar(
-                                playback = playback,
-                                isFavorite = playback.currentVideo?.videoId in favoriteIds,
-                                onExpand = { viewModel.setPlayerExpanded(true) },
-                                onToggleFavorite = viewModel::toggleFavorite,
-                                onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
-                                onClose = { viewModel.playerController.stopAndClear() },
-                                modifier = Modifier.padding(horizontal = 16.dp)
-                            )
-                        }
-
-                        PlayTubeBottomNav(selectedIndex = selectedTab, onSelect = { selectedTab = it })
-                    }
-
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = playerExpanded && playback.currentVideo != null,
-                        enter = slideInVertically(tween(340)) { it } + fadeIn(tween(240)),
-                        exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(200))
-                    ) {
-                        Box(modifier = Modifier.fillMaxSize()) {
                             BlurredArtworkBackdrop(
-                                thumbnailUrl = playback.currentVideo?.thumbnailUrl,
+                                thumbnailUrl = activeThumbnail,
                                 enabled = settings.dynamicThumbnailUi
                             )
-                            PlayerScreen(
-                                exoPlayer = viewModel.playerController.exoPlayer,
-                                playback = playback,
-                                eqState = eqState,
-                                eqController = viewModel.playerController.equalizerController,
-                                sleepState = sleepState,
-                                sleepManager = viewModel.playerController.sleepTimerManager,
-                                isFavorite = playback.currentVideo?.videoId in favoriteIds,
-                                localPlaylists = localPlaylists,
-                                isFullscreen = isFullscreen,
-                                onToggleFullscreen = {
-                                    isFullscreen = !isFullscreen
-                                    applyFullscreen(isFullscreen)
+
+                            AnimatedContent(
+                                targetState = selectedTab,
+                                transitionSpec = {
+                                    val dir = if (targetState > initialState) 1 else -1
+                                    (slideInHorizontally(tween(300)) { dir * it / 5 } + fadeIn(tween(260))) togetherWith
+                                        (slideOutHorizontally(tween(240)) { -dir * it / 5 } + fadeOut(tween(200)))
                                 },
-                                onCollapse = {
-                                    if (isFullscreen) {
-                                        isFullscreen = false
-                                        applyFullscreen(false)
+                                label = "tabTransition",
+                                modifier = Modifier.fillMaxSize()
+                            ) { tab ->
+                                when (tab) {
+                                    0 -> HomeScreen(
+                                        state = homeState,
+                                        layoutMode = settings.feedLayoutMode,
+                                        isSignedIn = settings.isSignedIn,
+                                        favoriteIds = favoriteIds,
+                                        onSelectChip = { viewModel.refreshHome(it) },
+                                        onToggleLayout = {
+                                            val next = if (settings.feedLayoutMode == FeedLayoutMode.GRID) FeedLayoutMode.LIST else FeedLayoutMode.GRID
+                                            viewModel.setFeedLayoutMode(next)
+                                        },
+                                        onToggleSearch = viewModel::toggleInlineSearch,
+                                        onSearchQueryChange = viewModel::updateSearchQuery,
+                                        onSubmitSearch = viewModel::submitSearch,
+                                        onPullRefresh = { viewModel.refreshHome(isPullRefresh = true) },
+                                        onLoadMore = { viewModel.loadMoreHome() },
+                                        onOpenSignIn = { viewModel.openWebSignIn() },
+                                        onVideoClick = { viewModel.playVideo(it, expandPlayer = true) },
+                                        onToggleFavorite = viewModel::toggleFavorite,
+                                        onPlayAudioClick = {
+                                            viewModel.playVideo(it, expandPlayer = false)
+                                            viewModel.toggleAudioOnly(true)
+                                        },
+                                        onShareClick = { shareVideo(it) },
+                                        onDownloadClick = { viewModel.downloadVideo(it) }
+                                    )
+                                    1 -> DownloadsScreen(
+                                        favorites = favorites,
+                                        localPlaylists = localPlaylists,
+                                        youtubePlaylists = ytPlaylists,
+                                        downloads = downloads,
+                                        history = history,
+                                        cacheSizeMb = viewModel.playerController.currentCacheMb(),
+                                        onPlayVideo = { viewModel.playVideo(it, expandPlayer = true) },
+                                        onPlayPlaylist = { viewModel.playPlaylist(it, 0) },
+                                        onPlayYoutubePlaylist = { viewModel.playYoutubePlaylist(it) },
+                                        onCreatePlaylist = { viewModel.createPlaylist(it) },
+                                        onDeletePlaylist = viewModel::deletePlaylist,
+                                        onDeleteDownload = viewModel::removeDownload
+                                    )
+                                    else -> SettingsScreen(
+                                        settings = settings,
+                                        hasOverlayPermission = Settings.canDrawOverlays(this@MainActivity),
+                                        onOpenWebSignIn = { viewModel.openWebSignIn() },
+                                        onSwitchToGuest = { viewModel.signOutToGuest() },
+                                        onSelectUiStyle = viewModel::setUiStyle,
+                                        onToggleDynamicTheme = viewModel::setDynamicThumbnailUi,
+                                        onToggleBackgroundPlay = viewModel::setBackgroundPlay,
+                                        onToggleAutoPip = viewModel::setAutoPip,
+                                        onSelectQuality = viewModel::setPreferredQuality,
+                                        onRequestOverlayPermission = { requestOverlayPermission() }
+                                    )
+                                }
+                            }
+
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = playerExpanded && playback.currentVideo != null,
+                                enter = slideInVertically(tween(340)) { it } + fadeIn(tween(240)),
+                                exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(200))
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    BlurredArtworkBackdrop(
+                                        thumbnailUrl = playback.currentVideo?.thumbnailUrl,
+                                        enabled = settings.dynamicThumbnailUi
+                                    )
+                                    PlayerScreen(
+                                        exoPlayer = viewModel.playerController.exoPlayer,
+                                        playback = playback,
+                                        eqState = eqState,
+                                        eqController = viewModel.playerController.equalizerController,
+                                        sleepState = sleepState,
+                                        sleepManager = viewModel.playerController.sleepTimerManager,
+                                        isFavorite = playback.currentVideo?.videoId in favoriteIds,
+                                        localPlaylists = localPlaylists,
+                                        isFullscreen = isFullscreen,
+                                        onToggleFullscreen = {
+                                            isFullscreen = !isFullscreen
+                                            applyFullscreen(isFullscreen)
+                                        },
+                                        onCollapse = {
+                                            if (isFullscreen) {
+                                                isFullscreen = false
+                                                applyFullscreen(false)
+                                            }
+                                            viewModel.setPlayerExpanded(false)
+                                        },
+                                        onRetry = { viewModel.playerController.retryCurrent() },
+                                        onToggleFavorite = viewModel::toggleFavorite,
+                                        onAddToPlaylist = viewModel::addVideoToPlaylist,
+                                        onCreateQuickPlaylist = { name, vid -> viewModel.createPlaylist(name, vid) },
+                                        onOpenSystemEq = { openSystemEqualizer() },
+                                        onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
+                                        onSeekTo = { viewModel.playerController.seekTo(it) },
+                                        onSeekBy = { viewModel.playerController.seekBy(it) },
+                                        onPlayPrevious = { viewModel.playerController.playPrevious() },
+                                        onPlayNext = { viewModel.playerController.playNextRelated() },
+                                        onToggleAudioOnly = viewModel::toggleAudioOnly,
+                                        onSelectQuality = viewModel::selectQuality,
+                                        onSelectSpeed = viewModel::setSpeed,
+                                        onEnterPip = { enterPipNow() },
+                                        onLaunchFloating = { launchFloatingOrAskPermission() },
+                                        onShare = { shareVideo(it) },
+                                        onDownload = { viewModel.downloadCurrentVideo() },
+                                        onPlayRelated = { viewModel.playVideo(it, expandPlayer = true) }
+                                    )
+                                }
+                            }
+                        }
+
+                        // z3: Floating Liquid Glass Mini-Player + Capsule Bottom Nav (SIBLINGS of layerBackdrop -> REAL optical refraction!)
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = !playerExpanded && !showWebSignIn,
+                            enter = fadeIn(tween(200)),
+                            exit = fadeOut(tween(150)),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .zIndex(3f)
+                                .navigationBarsPadding()
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = playback.currentVideo != null,
+                                    enter = slideInVertically { it } + fadeIn(),
+                                    exit = slideOutVertically { it } + fadeOut()
+                                ) {
+                                    SuvoGlassSurface(
+                                        cornerRadius = 24.dp,
+                                        elevated = true,
+                                        useLiveBackdrop = true,
+                                        blurRadius = 16.dp,
+                                        lensHeight = 6.dp,
+                                        lensAmount = 22.dp,
+                                        modifier = Modifier.padding(horizontal = 16.dp)
+                                    ) {
+                                        MiniPlayerBar(
+                                            playback = playback,
+                                            isFavorite = playback.currentVideo?.videoId in favoriteIds,
+                                            onExpand = { viewModel.setPlayerExpanded(true) },
+                                            onToggleFavorite = viewModel::toggleFavorite,
+                                            onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
+                                            onClose = { viewModel.playerController.stopAndClear() }
+                                        )
                                     }
-                                    viewModel.setPlayerExpanded(false)
-                                },
-                                onRetry = { viewModel.playerController.retryCurrent() },
-                                onToggleFavorite = viewModel::toggleFavorite,
-                                onAddToPlaylist = viewModel::addVideoToPlaylist,
-                                onCreateQuickPlaylist = { name, vid -> viewModel.createPlaylist(name, vid) },
-                                onOpenSystemEq = { openSystemEqualizer() },
-                                onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
-                                onSeekTo = { viewModel.playerController.seekTo(it) },
-                                onSeekBy = { viewModel.playerController.seekBy(it) },
-                                onPlayPrevious = { viewModel.playerController.playPrevious() },
-                                onPlayNext = { viewModel.playerController.playNextRelated() },
-                                onToggleAudioOnly = viewModel::toggleAudioOnly,
-                                onSelectQuality = viewModel::selectQuality,
-                                onSelectSpeed = viewModel::setSpeed,
-                                onEnterPip = { enterPipNow() },
-                                onLaunchFloating = { launchFloatingOrAskPermission() },
-                                onDownload = { viewModel.downloadCurrentVideo() },
-                                onPlayRelated = { viewModel.playVideo(it, expandPlayer = true) }
+                                }
+
+                                PlayTubeBottomNav(selectedIndex = selectedTab, onSelect = { selectedTab = it })
+                            }
+                        }
+
+                        // z5: Web Sign-In Screen
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showWebSignIn,
+                            enter = slideInVertically(tween(320)) { it } + fadeIn(),
+                            exit = slideOutVertically(tween(240)) { it } + fadeOut(),
+                            modifier = Modifier.fillMaxSize().zIndex(5f)
+                        ) {
+                            WebSignInScreen(
+                                onSignedIn = viewModel::onWebSignInSuccess,
+                                onClose = viewModel::closeWebSignIn
                             )
                         }
-                    }
 
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = showWebSignIn,
-                        enter = slideInVertically(tween(320)) { it } + fadeIn(),
-                        exit = slideOutVertically(tween(240)) { it } + fadeOut()
-                    ) {
-                        WebSignInScreen(
-                            onSignedIn = viewModel::onWebSignInSuccess,
-                            onClose = viewModel::closeWebSignIn
-                        )
+                        // z10: ROOT OVERLAY HOST — Every Bottom Sheet & Dialog sits ABOVE Mini-Player & Bottom Nav with REAL Kyant Liquid Glass!
+                        overlayHost.activeSheet?.let { req ->
+                            Box(modifier = Modifier.fillMaxSize().zIndex(10f)) {
+                                RootGlassSheetHost(request = req, onDismiss = { overlayHost.dismiss() })
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    private fun shareVideo(video: VideoItem) {
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, video.title)
+            putExtra(Intent.EXTRA_TEXT, "${video.title}\nhttps://youtu.be/${video.videoId}")
+        }
+        runCatching { startActivity(Intent.createChooser(shareIntent, "Share via")) }
     }
 
     private fun openSystemEqualizer() {
@@ -384,6 +461,10 @@ private fun PlayTubeBottomNav(selectedIndex: Int, onSelect: (Int) -> Unit) {
         SuvoGlassSurface(
             cornerRadius = PlayTubeTokens.PillRadius,
             elevated = true,
+            useLiveBackdrop = true,
+            blurRadius = 16.dp,
+            lensHeight = 8.dp,
+            lensAmount = 24.dp,
             liquidStyle = LiquidStyle(pressScale = 3.dp, maxDragScale = 3.dp),
             modifier = Modifier
                 .fillMaxWidth()

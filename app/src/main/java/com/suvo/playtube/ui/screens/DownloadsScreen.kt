@@ -54,9 +54,8 @@ import com.suvo.playtube.ui.theme.LiquidStyle
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
 import com.suvo.playtube.ui.theme.PlayTubeTokens
 import com.suvo.playtube.ui.theme.SuvoGlassIconButton
-import com.suvo.playtube.ui.theme.SuvoGlassSheetOverlay
+import com.suvo.playtube.ui.theme.LocalOverlayHost
 import com.suvo.playtube.ui.theme.SuvoGlassSurface
-import com.suvo.playtube.ui.theme.backdropBlurIf
 
 @Composable
 fun DownloadsScreen(
@@ -74,14 +73,47 @@ fun DownloadsScreen(
     onDeleteDownload: (String) -> Unit
 ) {
     val palette = LocalDynamicPalette.current
-    var showCreateDialog by remember { mutableStateOf(false) }
-    var newPlaylistName by remember { mutableStateOf("") }
+    val overlayHost = LocalOverlayHost.current
+    val openCreateSheet: () -> Unit = {
+        overlayHost.showSheet("Create Playlist") {
+            var name by remember { mutableStateOf("") }
+            SuvoGlassSurface(cornerRadius = PlayTubeTokens.FieldRadius, elevated = true, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Box(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
+                    if (name.isEmpty()) {
+                        Text("Playlist name...", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    BasicTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(palette.primary),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            SuvoGlassSurface(
+                cornerRadius = PlayTubeTokens.PillRadius,
+                elevated = true,
+                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
+                onClick = {
+                    if (name.isNotBlank()) {
+                        onCreatePlaylist(name)
+                        overlayHost.dismiss()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Create Playlist", color = palette.primary, style = MaterialTheme.typography.titleSmall, modifier = Modifier.align(Alignment.Center).padding(14.dp))
+            }
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .backdropBlurIf(showCreateDialog, radiusPx = 28f)
                 .statusBarsPadding(),
             contentPadding = PaddingValues(
                 start = PlayTubeTokens.HorizontalPadding,
@@ -98,7 +130,7 @@ fun DownloadsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Library", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
-                    SuvoGlassIconButton(onClick = { showCreateDialog = true }) {
+                    SuvoGlassIconButton(onClick = { openCreateSheet() }) {
                         Icon(Icons.Rounded.Add, contentDescription = "New Playlist", tint = palette.primary)
                     }
                 }
@@ -279,42 +311,5 @@ fun DownloadsScreen(
             }
         }
 
-        if (showCreateDialog) {
-            Box(modifier = Modifier.fillMaxSize().zIndex(4f)) {
-                SuvoGlassSheetOverlay("Create Playlist", onDismiss = { showCreateDialog = false }) {
-                    SuvoGlassSurface(cornerRadius = PlayTubeTokens.FieldRadius, elevated = true, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                        Box(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
-                            if (newPlaylistName.isEmpty()) {
-                                Text("Playlist name...", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            BasicTextField(
-                                value = newPlaylistName,
-                                onValueChange = { newPlaylistName = it },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                                cursorBrush = SolidColor(palette.primary),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    SuvoGlassSurface(
-                        cornerRadius = PlayTubeTokens.PillRadius,
-                        elevated = true,
-                        liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                        onClick = {
-                            if (newPlaylistName.isNotBlank()) {
-                                onCreatePlaylist(newPlaylistName)
-                                newPlaylistName = ""
-                                showCreateDialog = false
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Create Playlist", color = palette.primary, style = MaterialTheme.typography.titleSmall, modifier = Modifier.align(Alignment.Center).padding(14.dp))
-                    }
-                }
-            }
-        }
     }
 }

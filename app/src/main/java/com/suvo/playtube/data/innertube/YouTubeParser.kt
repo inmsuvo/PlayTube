@@ -139,6 +139,7 @@ object YouTubeParser {
             ?.get("image")?.jsonObject?.get("sources")?.jsonArray
             ?.lastOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull
 
+        if (isShortDuration(duration) || title.contains("#shorts", ignoreCase = true) || title.contains("#short", ignoreCase = true)) return null
         return VideoItem(
             videoId = videoId,
             title = title,
@@ -174,6 +175,7 @@ object YouTubeParser {
 
         val isLive = duration.isBlank() && views.contains("watching", ignoreCase = true)
 
+        if (isShortDuration(duration) || title.contains("#shorts", ignoreCase = true) || title.contains("#short", ignoreCase = true)) return null
         return VideoItem(
             videoId = videoId,
             title = title,
@@ -185,6 +187,18 @@ object YouTubeParser {
             publishedText = published,
             isLive = isLive
         )
+    }
+
+    private fun isShortDuration(duration: String): Boolean {
+        val clean = duration.trim()
+        if (clean.isBlank() || clean.equals("LIVE", ignoreCase = true)) return false
+        val parts = clean.split(":").mapNotNull { it.toIntOrNull() }
+        val totalSec = when (parts.size) {
+            2 -> parts[0] * 60 + parts[1]
+            3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]
+            else -> return false
+        }
+        return totalSec in 1..65
     }
 
     private fun readText(element: JsonElement?): String {

@@ -13,8 +13,8 @@ android {
         applicationId = "com.suvo.playtube"
         minSdk = 31
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.0.0"
+        versionCode = 5
+        versionName = "2.1.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -82,4 +82,5 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.coil.compose)
     implementation(libs.newpipe.extractor)
+    implementation(libs.kyant.backdrop)
 }

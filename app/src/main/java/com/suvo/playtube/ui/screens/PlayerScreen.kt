@@ -51,7 +51,12 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.derivedStateOf
+import com.suvo.playtube.ui.theme.LocalOverlayHost
+import com.suvo.playtube.ui.theme.topScrollFadingEdge
 import androidx.compose.material.icons.rounded.WebAsset
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -96,15 +101,12 @@ import com.suvo.playtube.ui.theme.LocalDynamicPalette
 import com.suvo.playtube.ui.theme.PlayTubeTokens
 import com.suvo.playtube.ui.theme.ShimmerSkeletonBox
 import com.suvo.playtube.ui.theme.SuvoGlassIconButton
-import com.suvo.playtube.ui.theme.SuvoGlassSheetOverlay
 import com.suvo.playtube.ui.theme.SuvoGlassSurface
 import com.suvo.playtube.ui.theme.SuvoLiquidSlider
 import com.suvo.playtube.ui.theme.SuvoLiquidToggle
-import com.suvo.playtube.ui.theme.backdropBlurIf
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-private enum class PlayerSheet { NONE, QUALITY, SPEED, EQUALIZER, SLEEP, PLAYLIST }
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -135,12 +137,15 @@ fun PlayerScreen(
     onSelectSpeed: (Float) -> Unit,
     onEnterPip: () -> Unit,
     onLaunchFloating: () -> Unit,
+    onShare: (VideoItem) -> Unit,
     onDownload: () -> Unit,
     onPlayRelated: (VideoItem) -> Unit
 ) {
+    val overlayHost = LocalOverlayHost.current
+    val upNextListState = rememberLazyListState()
+    val upNextScrolled by remember { derivedStateOf { upNextListState.firstVisibleItemIndex > 0 || upNextListState.firstVisibleItemScrollOffset > 8 } }
     val palette = LocalDynamicPalette.current
     val video = playback.currentVideo ?: return
-    var activeSheet by remember { mutableStateOf(PlayerSheet.NONE) }
     var controlsVisible by remember { mutableStateOf(true) }
     var controlsLocked by remember { mutableStateOf(false) }
     var seekFeedback by remember { mutableStateOf<String?>(null) }
@@ -176,7 +181,6 @@ fun PlayerScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .backdropBlurIf(activeSheet != PlayerSheet.NONE, radiusPx = 28f)
                 .then(if (!isFullscreen) Modifier.statusBarsPadding() else Modifier)
         ) {
             // Pro Gesture Video Container (Drag Down = Minimize, Drag Up = Fullscreen, Double-Tap = ±10s)
@@ -376,9 +380,12 @@ fun PlayerScreen(
 
             if (!isFullscreen) {
                 LazyColumn(
+                    state = upNextListState,
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.navigationBarsPadding()
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .topScrollFadingEdge(upNextScrolled)
                 ) {
                     item(key = "meta") {
                         Row(verticalAlignment = Alignment.Top) {
@@ -408,20 +415,21 @@ fun PlayerScreen(
                             item { ActionPill(Icons.Rounded.Headphones, if (playback.isAudioOnlyMode) "Video" else "BG Audio", playback.isAudioOnlyMode) { onToggleAudioOnly(!playback.isAudioOnlyMode) } }
                             item { ActionPill(Icons.Rounded.WebAsset, "Floating", onClick = onLaunchFloating) }
                             item { ActionPill(Icons.Rounded.PictureInPictureAlt, "PiP", onClick = onEnterPip) }
-                            item { ActionPill(Icons.Rounded.PlaylistAdd, "Save") { activeSheet = PlayerSheet.PLAYLIST } }
-                            item { ActionPill(Icons.Rounded.HighQuality, playback.selectedQuality?.label ?: "Quality") { activeSheet = PlayerSheet.QUALITY } }
-                            item { ActionPill(Icons.Rounded.Speed, "${playback.playbackSpeed}x") { activeSheet = PlayerSheet.SPEED } }
+                            item { ActionPill(Icons.Rounded.Share, "Share") { onShare(video) } }
+                            item { ActionPill(Icons.Rounded.PlaylistAdd, "Save") { overlayHost.showSheet("Save to Playlist") { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { SuvoGlassSurface(cornerRadius = PlayTubeTokens.RowRadius, elevated = true, onClick = { onCreateQuickPlaylist("My Mix #${localPlaylists.size + 1}", video); overlayHost.dismiss() }, modifier = Modifier.fillMaxWidth()) { Text("+ Create New Playlist with this Video", color = palette.primary, modifier = Modifier.padding(14.dp)) }; localPlaylists.forEach { pl -> SuvoGlassSurface(cornerRadius = PlayTubeTokens.RowRadius, onClick = { onAddToPlaylist(pl.id, video); overlayHost.dismiss() }, modifier = Modifier.fillMaxWidth()) { Text("${pl.name} (${pl.videos.size} videos)", color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(14.dp)) } } } } } }
+                            item { ActionPill(Icons.Rounded.HighQuality, playback.selectedQuality?.label ?: "Quality") { overlayHost.showSheet("Video Quality") { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { playback.resolvedStream?.videoOptions.orEmpty().forEach { opt -> val selected = opt.label == playback.selectedQuality?.label; SuvoGlassSurface(cornerRadius = PlayTubeTokens.RowRadius, elevated = selected, liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp), onClick = { onSelectQuality(opt); overlayHost.dismiss() }, modifier = Modifier.fillMaxWidth()) { Text(opt.label, color = if (selected) palette.primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(14.dp)) } } } } } }
+                            item { ActionPill(Icons.Rounded.Speed, "${playback.playbackSpeed}x") { overlayHost.showSheet("Playback Speed") { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f).forEach { spd -> val selected = playback.playbackSpeed == spd; SuvoGlassSurface(cornerRadius = PlayTubeTokens.RowRadius, elevated = selected, liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp), onClick = { onSelectSpeed(spd); overlayHost.dismiss() }, modifier = Modifier.fillMaxWidth()) { Text("${spd}x", color = if (selected) palette.primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(14.dp)) } } } } } }
                             item {
                                 ActionPill(Icons.Rounded.Equalizer, "EQ", eqState.enabled) {
                                     eqController.attachToSession(exoPlayer.audioSessionId)
-                                    activeSheet = PlayerSheet.EQUALIZER
+                                    overlayHost.showSheet("Equalizer & AudioFX") { EqualizerSheetContent(eqState, eqController, exoPlayer.audioSessionId, onOpenSystemEq) }
                                 }
                             }
                             item {
                                 val sleepLabel = if (sleepState.active) {
                                     if (sleepState.stopAtEndOfVideo) "End" else "${sleepState.remainingSeconds / 60}m"
                                 } else "Sleep"
-                                ActionPill(Icons.Rounded.Bedtime, sleepLabel, sleepState.active) { activeSheet = PlayerSheet.SLEEP }
+                                ActionPill(Icons.Rounded.Bedtime, sleepLabel, sleepState.active) { overlayHost.showSheet("Sleep Timer") { SleepTimerSheetContent(sleepState, sleepManager) { overlayHost.dismiss() } } }
                             }
                             item { ActionPill(Icons.Rounded.Download, "Download", onClick = onDownload) }
                         }
@@ -463,79 +471,6 @@ fun PlayerScreen(
             }
         }
 
-        // z4: In-tree Glass Sheet Overlays
-        if (activeSheet != PlayerSheet.NONE) {
-            Box(modifier = Modifier.fillMaxSize().zIndex(4f)) {
-                when (activeSheet) {
-                    PlayerSheet.QUALITY -> SuvoGlassSheetOverlay("Video Quality", onDismiss = { activeSheet = PlayerSheet.NONE }) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            playback.resolvedStream?.videoOptions.orEmpty().forEach { opt ->
-                                val selected = opt.label == playback.selectedQuality?.label
-                                SuvoGlassSurface(
-                                    cornerRadius = PlayTubeTokens.RowRadius,
-                                    elevated = selected,
-                                    liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                                    onClick = { onSelectQuality(opt); activeSheet = PlayerSheet.NONE },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(opt.label, color = if (selected) palette.primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(14.dp))
-                                }
-                            }
-                        }
-                    }
-                    PlayerSheet.SPEED -> SuvoGlassSheetOverlay("Playback Speed", onDismiss = { activeSheet = PlayerSheet.NONE }) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f).forEach { spd ->
-                                val selected = playback.playbackSpeed == spd
-                                SuvoGlassSurface(
-                                    cornerRadius = PlayTubeTokens.RowRadius,
-                                    elevated = selected,
-                                    liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                                    onClick = { onSelectSpeed(spd); activeSheet = PlayerSheet.NONE },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("${spd}x", color = if (selected) palette.primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(14.dp))
-                                }
-                            }
-                        }
-                    }
-                    PlayerSheet.EQUALIZER -> SuvoGlassSheetOverlay("Equalizer & AudioFX", onDismiss = { activeSheet = PlayerSheet.NONE }) {
-                        EqualizerSheetContent(eqState, eqController, exoPlayer.audioSessionId, onOpenSystemEq)
-                    }
-                    PlayerSheet.SLEEP -> SuvoGlassSheetOverlay("Sleep Timer", onDismiss = { activeSheet = PlayerSheet.NONE }) {
-                        SleepTimerSheetContent(sleepState, sleepManager) { activeSheet = PlayerSheet.NONE }
-                    }
-                    PlayerSheet.PLAYLIST -> SuvoGlassSheetOverlay("Save to Playlist", onDismiss = { activeSheet = PlayerSheet.NONE }) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SuvoGlassSurface(
-                                cornerRadius = PlayTubeTokens.RowRadius,
-                                elevated = true,
-                                onClick = {
-                                    onCreateQuickPlaylist("My Mix #${localPlaylists.size + 1}", video)
-                                    activeSheet = PlayerSheet.NONE
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("+ Create New Playlist with this Video", color = palette.primary, modifier = Modifier.padding(14.dp))
-                            }
-                            localPlaylists.forEach { pl ->
-                                SuvoGlassSurface(
-                                    cornerRadius = PlayTubeTokens.RowRadius,
-                                    onClick = {
-                                        onAddToPlaylist(pl.id, video)
-                                        activeSheet = PlayerSheet.NONE
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("${pl.name} (${pl.videos.size} videos)", color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(14.dp))
-                                }
-                            }
-                        }
-                    }
-                    PlayerSheet.NONE -> Unit
-                }
-            }
-        }
     }
 }
 
