@@ -1,6 +1,5 @@
 package com.suvo.playtube.ui.screens
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -8,7 +7,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,7 +54,6 @@ import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
@@ -106,7 +103,10 @@ import com.suvo.playtube.ui.theme.LocalOverlayHost
 import com.suvo.playtube.ui.theme.LocalScreenBackdrop
 import com.suvo.playtube.ui.theme.PlayTubeTokens
 import com.suvo.playtube.ui.theme.ShimmerSkeletonBox
-import com.suvo.playtube.ui.theme.SuvoGlassIconButton
+import com.suvo.playtube.ui.theme.LiquidChip
+import com.suvo.playtube.ui.theme.LiquidIconButton
+import com.suvo.playtube.ui.theme.LiquidListItemContainer
+import com.suvo.playtube.ui.theme.LiquidPillButton
 import com.suvo.playtube.ui.theme.SuvoGlassSurface
 import com.suvo.playtube.ui.theme.horizontalFadingEdge
 import com.suvo.playtube.ui.theme.verticalFadingEdge
@@ -175,15 +175,17 @@ fun HomeScreen(
         overlayHost.showSheet("Subscribed Channels") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 state.subscribedChannels.forEach { ch ->
+                    LiquidListItemContainer(
+                        cornerRadius = 16.dp,
+                        onClick = {
+                            overlayHost.dismiss()
+                            onChannelClick(ch)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(G2SquircleShape(16.dp))
-                            .background(palette.surfaceLow.copy(alpha = 0.72f))
-                            .clickable {
-                                overlayHost.dismiss()
-                                onChannelClick(ch)
-                            }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -206,6 +208,7 @@ fun HomeScreen(
                                 )
                             }
                         }
+                    }
                     }
                 }
             }
@@ -322,39 +325,46 @@ fun HomeScreen(
                             )
                         }
                         items(recentSearches.take(8), key = { "recent_$it" }) { recent ->
-                            Row(
+                            LiquidListItemContainer(
+                                cornerRadius = 16.dp,
+                                onClick = { runSearch(recent) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = PlayTubeTokens.HorizontalPadding)
-                                    .clip(G2SquircleShape(16.dp))
-                                    .background(palette.surfaceLow.copy(alpha = 0.72f))
-                                    .clickable { runSearch(recent) }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.History,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = recent,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.NorthWest,
-                                    contentDescription = "Fill query",
-                                    tint = palette.primary,
+                                Row(
                                     modifier = Modifier
-                                        .size(18.dp)
-                                        .clickable { onSearchQueryChange(recent) }
-                                )
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.History,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(
+                                        text = recent,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    LiquidIconButton(
+                                        onClick = { onSearchQueryChange(recent) },
+                                        size = 30.dp
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.NorthWest,
+                                            contentDescription = "Fill query",
+                                            tint = palette.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -367,21 +377,11 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(state.chips, key = { it.title }) { chip ->
-                                    val selected = chip.title == state.selectedChipTitle
-                                    SuvoGlassSurface(
-                                        cornerRadius = PlayTubeTokens.PillRadius,
-                                        elevated = selected,
-                                        useAmbientBackdrop = true,
-                                        liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
+                                    LiquidChip(
+                                        label = chip.title,
+                                        selected = chip.title == state.selectedChipTitle,
                                         onClick = { onSelectChip(chip) }
-                                    ) {
-                                        Text(
-                                            text = chip.title,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (selected) palette.primary else MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp)
-                                        )
-                                    }
+                                    )
                                 }
                             }
                         }
@@ -402,20 +402,12 @@ fun HomeScreen(
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onBackground
                                 )
-                                SuvoGlassSurface(
-                                    cornerRadius = PlayTubeTokens.PillRadius,
-                                    elevated = false,
-                                    useAmbientBackdrop = true,
-                                    liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                                    onClick = openAllChannelsSheet
-                                ) {
-                                    Text(
-                                        text = "See more",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = palette.primary,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                    )
-                                }
+                                LiquidPillButton(
+                                    label = "See more",
+                                    active = true,
+                                    onClick = openAllChannelsSheet,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                )
                             }
                         }
                         item(key = "subs_row") {
@@ -624,29 +616,13 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text("Discover", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
-                                SuvoGlassSurface(
-                                    cornerRadius = PlayTubeTokens.PillRadius,
-                                    elevated = true,
-                                    liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                                    onClick = onToggleLayout
-                                ) {
-                                    AnimatedContent(
-                                        targetState = layoutMode,
-                                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
-                                        label = "layoutIcon"
-                                    ) { mode ->
-                                        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(
-                                                imageVector = if (mode == FeedLayoutMode.GRID) Icons.Rounded.GridView else Icons.Rounded.ViewAgenda,
-                                                contentDescription = "Switch Layout",
-                                                tint = palette.primary,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(if (mode == FeedLayoutMode.GRID) "Grid" else "List", style = MaterialTheme.typography.labelSmall, color = palette.primary)
-                                        }
-                                    }
-                                }
+                                LiquidPillButton(
+                                    label = if (layoutMode == FeedLayoutMode.GRID) "Grid" else "List",
+                                    icon = if (layoutMode == FeedLayoutMode.GRID) Icons.Rounded.GridView else Icons.Rounded.ViewAgenda,
+                                    active = true,
+                                    onClick = onToggleLayout,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                )
                             }
                         }
 
@@ -714,7 +690,7 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        SuvoGlassIconButton(onClick = onOpenSignIn, useLiveBackdrop = true) {
+                        LiquidIconButton(onClick = onOpenSignIn, useLiveBackdrop = true) {
                             if (isSignedIn && userAvatarUrl.isNotBlank()) {
                                 AsyncImage(
                                     model = userAvatarUrl,
@@ -731,7 +707,7 @@ fun HomeScreen(
                             }
                         }
                         Text("PlayTube", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
-                        SuvoGlassIconButton(onClick = { onToggleSearch(true) }, useLiveBackdrop = true) {
+                        LiquidIconButton(onClick = { onToggleSearch(true) }, useLiveBackdrop = true) {
                             Icon(Icons.Rounded.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.onSurface)
                         }
                     }
@@ -781,7 +757,7 @@ fun HomeScreen(
                                         .focusRequester(searchFocusRequester)
                                 )
                             }
-                            IconButton(
+                            LiquidIconButton(
                                 onClick = {
                                     if (state.searchQuery.isNotEmpty()) {
                                         onSearchQueryChange("")
@@ -793,9 +769,10 @@ fun HomeScreen(
                                         onToggleSearch(false)
                                     }
                                 },
-                                modifier = Modifier.size(34.dp)
+                                size = 34.dp,
+                                useLiveBackdrop = true
                             ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Close Search", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(Icons.Rounded.Close, contentDescription = "Close Search", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -823,7 +800,9 @@ fun HomeScreen(
                                         Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Text(keyword, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                        Icon(Icons.Rounded.NorthWest, contentDescription = "Fill", tint = palette.primary, modifier = Modifier.size(16.dp).clickable { onSearchQueryChange(keyword) })
+                                        LiquidIconButton(onClick = { onSearchQueryChange(keyword) }, size = 28.dp, useLiveBackdrop = true) {
+                                            Icon(Icons.Rounded.NorthWest, contentDescription = "Fill", tint = palette.primary, modifier = Modifier.size(15.dp))
+                                        }
                                     }
                                 }
                             }
@@ -877,10 +856,8 @@ private fun SearchVideoCard(
     val palette = LocalDynamicPalette.current
     var moreAnchor by remember { mutableStateOf(Offset.Zero) }
 
-    SuvoGlassSurface(
+    LiquidListItemContainer(
         cornerRadius = 22.dp,
-        elevated = false,
-        useAmbientBackdrop = true,
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
@@ -960,11 +937,10 @@ private fun SearchVideoCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                IconButton(
+                LiquidIconButton(
                     onClick = { onMoreClick(moreAnchor) },
-                    modifier = Modifier
-                        .size(32.dp)
-                        .onGloballyPositioned { moreAnchor = it.positionInWindow() }
+                    size = 32.dp,
+                    modifier = Modifier.onGloballyPositioned { moreAnchor = it.positionInWindow() }
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.MoreVert,
@@ -1013,36 +989,39 @@ private fun CompactRailCard(video: VideoItem, onClick: () -> Unit) {
 private fun GridVideoCard(video: VideoItem, onClick: () -> Unit, onMoreClick: (Offset) -> Unit, modifier: Modifier = Modifier) {
     val palette = LocalDynamicPalette.current
 
-    Column(
+    LiquidListItemContainer(
+        cornerRadius = 20.dp,
+        onClick = onClick,
         modifier = modifier
-            .clip(G2SquircleShape(20.dp))
-            .background(palette.surfaceLow.copy(alpha = 0.80f))
-            .clickable(onClick = onClick)
     ) {
-        Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f)) {
-            AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            if (video.durationText.isNotBlank()) {
-                Box(modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(G2SquircleShape(8.dp)).background(Color(0xCC000000)).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                    Text(video.durationText, style = MaterialTheme.typography.labelSmall, color = Color.White)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f)) {
+                AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                if (video.durationText.isNotBlank()) {
+                    Box(modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(G2SquircleShape(8.dp)).background(Color(0xCC000000)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                        Text(video.durationText, style = MaterialTheme.typography.labelSmall, color = Color.White)
+                    }
                 }
             }
-        }
-        Column(modifier = Modifier.padding(10.dp)) {
-            Text(video.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(video.channelName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                var moreAnchor by remember { mutableStateOf(Offset.Zero) }
-                Icon(
-                    Icons.Rounded.MoreVert,
-                    contentDescription = "More",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(30.dp)
-                        .padding(5.dp)
-                        .onGloballyPositioned { moreAnchor = it.positionInWindow() }
-                        .clickable { onMoreClick(moreAnchor) }
-                )
+            Column(modifier = Modifier.padding(10.dp)) {
+                Text(video.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(video.channelName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    var moreAnchor by remember { mutableStateOf(Offset.Zero) }
+                    LiquidIconButton(
+                        onClick = { onMoreClick(moreAnchor) },
+                        size = 30.dp,
+                        modifier = Modifier.onGloballyPositioned { moreAnchor = it.positionInWindow() }
+                    ) {
+                        Icon(
+                            Icons.Rounded.MoreVert,
+                            contentDescription = "More",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
             }
         }
     }
@@ -1052,38 +1031,41 @@ private fun GridVideoCard(video: VideoItem, onClick: () -> Unit, onMoreClick: (O
 private fun EditorialListRow(video: VideoItem, onClick: () -> Unit, onMoreClick: (Offset) -> Unit) {
     val palette = LocalDynamicPalette.current
 
-    Row(
+    LiquidListItemContainer(
+        cornerRadius = 20.dp,
+        onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = PlayTubeTokens.HorizontalPadding)
-            .clip(G2SquircleShape(20.dp))
-            .background(palette.surfaceLow.copy(alpha = 0.80f))
-            .clickable(onClick = onClick)
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(modifier = Modifier.width(136.dp).aspectRatio(16f / 9f).clip(G2SquircleShape(14.dp)).background(palette.surfaceHigh)) {
-            AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            if (video.durationText.isNotBlank()) {
-                Box(modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(G2SquircleShape(6.dp)).background(Color(0xCC000000)).padding(horizontal = 5.dp, vertical = 2.dp)) {
-                    Text(video.durationText, style = MaterialTheme.typography.labelSmall, color = Color.White)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(modifier = Modifier.width(136.dp).aspectRatio(16f / 9f).clip(G2SquircleShape(14.dp)).background(palette.surfaceHigh)) {
+                AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                if (video.durationText.isNotBlank()) {
+                    Box(modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(G2SquircleShape(6.dp)).background(Color(0xCC000000)).padding(horizontal = 5.dp, vertical = 2.dp)) {
+                        Text(video.durationText, style = MaterialTheme.typography.labelSmall, color = Color.White)
+                    }
                 }
             }
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(video.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(listOf(video.channelName, video.viewCountText).filter { it.isNotBlank() }.joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        var moreAnchor by remember { mutableStateOf(Offset.Zero) }
-        IconButton(
-            onClick = { onMoreClick(moreAnchor) },
-            modifier = Modifier
-                .size(32.dp)
-                .onGloballyPositioned { moreAnchor = it.positionInWindow() }
-        ) {
-            Icon(Icons.Rounded.MoreVert, contentDescription = "More", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(video.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(listOf(video.channelName, video.viewCountText).filter { it.isNotBlank() }.joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            var moreAnchor by remember { mutableStateOf(Offset.Zero) }
+            LiquidIconButton(
+                onClick = { onMoreClick(moreAnchor) },
+                size = 32.dp,
+                modifier = Modifier.onGloballyPositioned { moreAnchor = it.positionInWindow() }
+            ) {
+                Icon(Icons.Rounded.MoreVert, contentDescription = "More", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            }
         }
     }
 }

@@ -27,6 +27,9 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -585,8 +588,8 @@ fun SuvoGlassSurface(
     val style = LocalUiThemeStyle.current
     val palette = LocalDynamicPalette.current
     val backdrop = when {
-        useLiveBackdrop -> LocalScreenBackdrop.current
-        useAmbientBackdrop -> LocalAmbientBackdrop.current
+        useLiveBackdrop -> LocalScreenBackdrop.current ?: LocalAmbientBackdrop.current
+        useAmbientBackdrop -> LocalAmbientBackdrop.current ?: LocalScreenBackdrop.current
         else -> null
     }
     val glassBlurEnabled = LocalLiquidGlassBlur.current
@@ -673,9 +676,11 @@ fun SuvoGlassSurface(
 }
 
 @Composable
-fun SuvoGlassIconButton(
+fun LiquidIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    size: Dp = PlayTubeTokens.CornerButtonSize,
+    active: Boolean = false,
     useLiveBackdrop: Boolean = false,
     transparentVideoControl: Boolean = false,
     content: @Composable BoxScope.() -> Unit
@@ -684,13 +689,17 @@ fun SuvoGlassIconButton(
     val scope = rememberCoroutineScope()
     val hl = remember(scope) { InteractiveHighlight(scope) }
     val shape = CircleShape
-    val lStyle = LiquidStyle(pressScale = 14.dp, maxDragScale = 4.5.dp, damping = 0.05f, glow = true)
+    val lStyle = remember(size) {
+        val scale = if (size < 40.dp) 6.dp else 14.dp
+        val drag = if (size < 40.dp) 3.dp else 4.5.dp
+        LiquidStyle(pressScale = scale, maxDragScale = drag, damping = 0.05f, glow = true)
+    }
 
     if (transparentVideoControl) {
         Box(
             modifier = modifier
-                .size(PlayTubeTokens.CornerButtonSize)
-                .graphicsLayer { liquidTransform(lStyle, hl.pressProgress, hl.offset, size) }
+                .size(size)
+                .graphicsLayer { liquidTransform(lStyle, hl.pressProgress, hl.offset, size = this.size) }
                 .then(hl.gestureModifier)
                 .clip(shape)
                 .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Black.copy(alpha = 0.22f))))
@@ -705,10 +714,11 @@ fun SuvoGlassIconButton(
         )
     } else {
         SuvoGlassSurface(
-            modifier = modifier.size(PlayTubeTokens.CornerButtonSize),
+            modifier = modifier.size(size),
             cornerRadius = PlayTubeTokens.PillRadius,
-            elevated = true,
+            elevated = active || size >= 40.dp,
             useLiveBackdrop = useLiveBackdrop,
+            useAmbientBackdrop = !useLiveBackdrop,
             blurRadius = 6.dp,
             lensHeight = 6.dp,
             lensAmount = 18.dp,
@@ -718,6 +728,135 @@ fun SuvoGlassIconButton(
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center, content = content)
         }
     }
+}
+
+@Composable
+fun SuvoGlassIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    useLiveBackdrop: Boolean = false,
+    transparentVideoControl: Boolean = false,
+    content: @Composable BoxScope.() -> Unit
+) {
+    LiquidIconButton(
+        onClick = onClick,
+        modifier = modifier,
+        useLiveBackdrop = useLiveBackdrop,
+        transparentVideoControl = transparentVideoControl,
+        content = content
+    )
+}
+
+@Composable
+fun LiquidPillButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    active: Boolean = false,
+    useLiveBackdrop: Boolean = false,
+    cornerRadius: Dp = PlayTubeTokens.PillRadius,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 13.dp, vertical = 9.dp),
+    onAnchoredClick: ((Offset) -> Unit)? = null
+) {
+    val palette = LocalDynamicPalette.current
+    var anchor by remember { mutableStateOf(Offset.Zero) }
+    val contentTint = if (active) palette.primary else MaterialTheme.colorScheme.onSurface
+    val finalMod = if (onAnchoredClick != null) {
+        modifier.onGloballyPositioned { anchor = it.positionInWindow() }
+    } else modifier
+
+    SuvoGlassSurface(
+        modifier = finalMod,
+        cornerRadius = cornerRadius,
+        elevated = active,
+        useLiveBackdrop = useLiveBackdrop,
+        useAmbientBackdrop = !useLiveBackdrop,
+        liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp, damping = 0.05f, glow = true),
+        onClick = {
+            if (onAnchoredClick != null) onAnchoredClick(anchor) else onClick()
+        }
+    ) {
+        Row(
+            modifier = Modifier.align(Alignment.Center).padding(contentPadding),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = contentTint,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = contentTint,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+fun LiquidChip(
+    label: String,
+    selected: Boolean,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    useLiveBackdrop: Boolean = false,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 15.dp, vertical = 9.dp)
+) {
+    val palette = LocalDynamicPalette.current
+    SuvoGlassSurface(
+        modifier = modifier,
+        cornerRadius = PlayTubeTokens.PillRadius,
+        elevated = selected,
+        useLiveBackdrop = useLiveBackdrop,
+        useAmbientBackdrop = !useLiveBackdrop,
+        liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp, damping = 0.05f, glow = true),
+        onClick = onClick
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) palette.primary else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.align(Alignment.Center).padding(contentPadding),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+fun LiquidListItemContainer(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = PlayTubeTokens.RowRadius,
+    elevated: Boolean = false,
+    liquidStyle: LiquidStyle? = null,
+    onClick: (() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit
+) {
+    SuvoGlassSurface(
+        modifier = modifier,
+        cornerRadius = cornerRadius,
+        elevated = elevated,
+        useAmbientBackdrop = true,
+        liquidStyle = liquidStyle,
+        onClick = onClick,
+        content = content
+    )
+}
+
+@Composable
+fun LiquidToggle(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    SuvoLiquidToggle(checked = checked, onCheckedChange = onCheckedChange, modifier = modifier)
 }
 
 @Composable

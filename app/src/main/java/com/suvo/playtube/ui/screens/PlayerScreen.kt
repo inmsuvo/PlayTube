@@ -77,7 +77,6 @@ import com.suvo.playtube.ui.theme.topScrollFadingEdge
 import androidx.compose.material.icons.rounded.WebAsset
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -127,7 +126,9 @@ import com.suvo.playtube.ui.theme.LiquidStyle
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
 import com.suvo.playtube.ui.theme.PlayTubeTokens
 import com.suvo.playtube.ui.theme.ShimmerSkeletonBox
-import com.suvo.playtube.ui.theme.SuvoGlassIconButton
+import com.suvo.playtube.ui.theme.LiquidIconButton
+import com.suvo.playtube.ui.theme.LiquidListItemContainer
+import com.suvo.playtube.ui.theme.LiquidPillButton
 import com.suvo.playtube.ui.theme.SuvoGlassSurface
 import com.suvo.playtube.ui.theme.SuvoLiquidSlider
 import com.suvo.playtube.ui.theme.SuvoLiquidToggle
@@ -379,7 +380,7 @@ fun PlayerScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (!controlsLocked) {
-                                SuvoGlassIconButton(useLiveBackdrop = true, 
+                                LiquidIconButton(useLiveBackdrop = true, 
                                     onClick = if (isFullscreen) onToggleFullscreen else onCollapse,
                                     transparentVideoControl = true,
                                     modifier = Modifier.size(38.dp)
@@ -388,7 +389,7 @@ fun PlayerScreen(
                                 }
                             } else Spacer(modifier = Modifier.size(38.dp))
 
-                            SuvoGlassIconButton(useLiveBackdrop = true, 
+                            LiquidIconButton(useLiveBackdrop = true, 
                                 onClick = { controlsLocked = !controlsLocked },
                                 transparentVideoControl = true,
                                 modifier = Modifier.size(38.dp)
@@ -408,13 +409,13 @@ fun PlayerScreen(
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                SuvoGlassIconButton(useLiveBackdrop = true, onClick = onPlayPrevious, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
+                                LiquidIconButton(useLiveBackdrop = true, onClick = onPlayPrevious, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
                                     Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color.White)
                                 }
-                                SuvoGlassIconButton(useLiveBackdrop = true, onClick = { onSeekBy(-10_000L) }, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
+                                LiquidIconButton(useLiveBackdrop = true, onClick = { onSeekBy(-10_000L) }, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
                                     Icon(Icons.Rounded.Replay10, contentDescription = "-10s", tint = Color.White)
                                 }
-                                SuvoGlassIconButton(useLiveBackdrop = true, onClick = onTogglePlayPause, transparentVideoControl = true, modifier = Modifier.size(56.dp)) {
+                                LiquidIconButton(useLiveBackdrop = true, onClick = onTogglePlayPause, transparentVideoControl = true, modifier = Modifier.size(56.dp)) {
                                     Icon(
                                         imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                         contentDescription = "Play/Pause",
@@ -422,10 +423,10 @@ fun PlayerScreen(
                                         modifier = Modifier.size(30.dp)
                                     )
                                 }
-                                SuvoGlassIconButton(useLiveBackdrop = true, onClick = { onSeekBy(10_000L) }, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
+                                LiquidIconButton(useLiveBackdrop = true, onClick = { onSeekBy(10_000L) }, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
                                     Icon(Icons.Rounded.Forward10, contentDescription = "+10s", tint = Color.White)
                                 }
-                                SuvoGlassIconButton(useLiveBackdrop = true, onClick = onPlayNext, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
+                                LiquidIconButton(useLiveBackdrop = true, onClick = onPlayNext, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
                                     Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White)
                                 }
                             }
@@ -450,8 +451,8 @@ fun PlayerScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (isScrubbing) palette.primary else Color.White
                                     )
-                                    IconButton(onClick = onToggleFullscreen, modifier = Modifier.size(32.dp)) {
-                                        Icon(if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, contentDescription = "Fullscreen", tint = Color.White)
+                                    LiquidIconButton(onClick = onToggleFullscreen, size = 32.dp, transparentVideoControl = true) {
+                                        Icon(if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, contentDescription = "Fullscreen", tint = Color.White, modifier = Modifier.size(18.dp))
                                     }
                                 }
                                 SuvoLiquidSlider(
@@ -482,18 +483,13 @@ fun PlayerScreen(
                     ) {
                         Text(err, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                         Spacer(modifier = Modifier.height(12.dp))
-                        SuvoGlassSurface(
-                            cornerRadius = PlayTubeTokens.PillRadius,
-                            elevated = true,
-                            liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                            onClick = onRetry
-                        ) {
-                            Row(modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = null, tint = palette.primary, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Retry Stream", color = palette.primary, style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
+                        LiquidPillButton(
+                            label = "Retry Stream",
+                            icon = Icons.Rounded.Refresh,
+                            active = true,
+                            onClick = onRetry,
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
+                        )
                     }
                 }
             }
@@ -520,7 +516,7 @@ fun PlayerScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            SuvoGlassIconButton(onClick = { onToggleFavorite(video) }, modifier = Modifier.size(42.dp)) {
+                            LiquidIconButton(onClick = { onToggleFavorite(video) }, modifier = Modifier.size(42.dp)) {
                                 Icon(
                                     imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                     contentDescription = "Favorite",
@@ -574,24 +570,16 @@ fun PlayerScreen(
                                 }
                             )
                             Spacer(modifier = Modifier.weight(1f))
-                            SuvoGlassSurface(
-                                cornerRadius = PlayTubeTokens.PillRadius,
-                                elevated = !isSubscribed,
-                                useAmbientBackdrop = true,
-                                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
+                            LiquidPillButton(
+                                label = if (isSubscribed) "Subscribed" else "Subscribe",
+                                active = isSubscribed,
                                 onClick = {
                                     if (isSignedIn) onToggleSubscribe(effectiveChannelId, video.channelName)
                                     else promptSignIn("Sign in with your YouTube account to subscribe to channels.")
-                                }
-                            ) {
-                                Text(
-                                    text = if (isSubscribed) "Subscribed" else "Subscribe",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (isSubscribed) palette.primary else Color.White,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-                                )
-                            }
-                            SuvoGlassIconButton(
+                                },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
+                            )
+                            LiquidIconButton(
                                 onClick = {
                                     if (isSignedIn) onToggleNotification(effectiveChannelId, video.channelName)
                                     else promptSignIn("Sign in with your YouTube account to manage channel notifications.")
@@ -725,30 +713,13 @@ fun PlayerScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("Up Next", style = MaterialTheme.typography.titleSmall, color = palette.primary)
-                            SuvoGlassSurface(
-                                cornerRadius = PlayTubeTokens.PillRadius,
-                                useAmbientBackdrop = true,
-                                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                                onClick = onToggleUpNextLayout
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = if (upNextGridMode) Icons.Rounded.GridView else Icons.Rounded.ViewAgenda,
-                                        contentDescription = "Switch Up Next Layout",
-                                        tint = palette.primary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = if (upNextGridMode) "Grid" else "List",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = palette.primary
-                                    )
-                                }
-                            }
+                            LiquidPillButton(
+                                label = if (upNextGridMode) "Grid" else "List",
+                                icon = if (upNextGridMode) Icons.Rounded.GridView else Icons.Rounded.ViewAgenda,
+                                active = true,
+                                onClick = onToggleUpNextLayout,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            )
                         }
                     }
 
@@ -762,23 +733,23 @@ fun PlayerScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 pair.forEach { rel ->
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(G2SquircleShape(18.dp))
-                                            .background(palette.surfaceLow.copy(alpha = 0.80f))
-                                            .clickable { onPlayRelated(rel) }
+                                    LiquidListItemContainer(
+                                        cornerRadius = 18.dp,
+                                        onClick = { onPlayRelated(rel) },
+                                        modifier = Modifier.weight(1f)
                                     ) {
-                                        AsyncImage(
-                                            model = rel.thumbnailUrl,
-                                            contentDescription = rel.title,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f)
-                                        )
-                                        Column(modifier = Modifier.padding(9.dp)) {
-                                            Text(rel.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                            Spacer(modifier = Modifier.height(3.dp))
-                                            Text(rel.channelName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            AsyncImage(
+                                                model = rel.thumbnailUrl,
+                                                contentDescription = rel.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f)
+                                            )
+                                            Column(modifier = Modifier.padding(9.dp)) {
+                                                Text(rel.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                Spacer(modifier = Modifier.height(3.dp))
+                                                Text(rel.channelName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
                                         }
                                     }
                                 }
@@ -787,26 +758,29 @@ fun PlayerScreen(
                         }
                     } else {
                         items(playback.relatedVideos, key = { it.videoId }) { rel ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(G2SquircleShape(20.dp))
-                                    .background(palette.surfaceLow.copy(alpha = 0.78f))
-                                    .clickable { onPlayRelated(rel) }
-                                    .padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            LiquidListItemContainer(
+                                cornerRadius = 20.dp,
+                                onClick = { onPlayRelated(rel) },
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                AsyncImage(
-                                    model = rel.thumbnailUrl,
-                                    contentDescription = rel.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.width(120.dp).aspectRatio(16f / 9f).clip(G2SquircleShape(12.dp))
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(rel.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Spacer(modifier = Modifier.height(3.dp))
-                                    Text(rel.channelName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AsyncImage(
+                                        model = rel.thumbnailUrl,
+                                        contentDescription = rel.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.width(120.dp).aspectRatio(16f / 9f).clip(G2SquircleShape(12.dp))
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(rel.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Text(rel.channelName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                    }
                                 }
                             }
                         }
@@ -826,43 +800,23 @@ private fun AnchoredActionPill(
     active: Boolean = false,
     onClick: (Offset) -> Unit
 ) {
-    val palette = LocalDynamicPalette.current
-    var anchor by remember { mutableStateOf(Offset.Zero) }
-    SuvoGlassSurface(
-        cornerRadius = PlayTubeTokens.PillRadius,
-        elevated = active,
-        useAmbientBackdrop = true,
-        liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-        onClick = { onClick(anchor) },
-        modifier = Modifier.onGloballyPositioned { anchor = it.positionInWindow() }
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(icon, contentDescription = label, tint = if (active) palette.primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, color = if (active) palette.primary else MaterialTheme.colorScheme.onSurface)
-        }
-    }
+    LiquidPillButton(
+        label = label,
+        icon = icon,
+        active = active,
+        onClick = {},
+        onAnchoredClick = onClick
+    )
 }
 
 @Composable
 private fun ActionPill(icon: ImageVector, label: String, active: Boolean = false, onClick: () -> Unit) {
-    val palette = LocalDynamicPalette.current
-    SuvoGlassSurface(
-        cornerRadius = PlayTubeTokens.PillRadius,
-        elevated = active,
-        useAmbientBackdrop = true,
-        liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
+    LiquidPillButton(
+        label = label,
+        icon = icon,
+        active = active,
         onClick = onClick
-    ) {
-        Row(modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = label, tint = if (active) palette.primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, color = if (active) palette.primary else MaterialTheme.colorScheme.onSurface)
-        }
-    }
+    )
 }
 
 @Composable
@@ -870,7 +824,7 @@ private fun SleepTimerSheetContent(sleepState: SleepTimerState, manager: SleepTi
     val palette = LocalDynamicPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(15, 30, 45, 60).forEach { mins ->
-            SuvoGlassSurface(
+            LiquidListItemContainer(
                 cornerRadius = PlayTubeTokens.RowRadius,
                 liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
                 onClick = { manager.startMinutes(mins); onDismiss() },
@@ -879,7 +833,7 @@ private fun SleepTimerSheetContent(sleepState: SleepTimerState, manager: SleepTi
                 Text("$mins minutes", color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(14.dp))
             }
         }
-        SuvoGlassSurface(
+        LiquidListItemContainer(
             cornerRadius = PlayTubeTokens.RowRadius,
             liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
             onClick = { manager.enableEndOfVideo(); onDismiss() },
@@ -888,7 +842,7 @@ private fun SleepTimerSheetContent(sleepState: SleepTimerState, manager: SleepTi
             Text("End of current video", color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(14.dp))
         }
         if (sleepState.active) {
-            SuvoGlassSurface(
+            LiquidListItemContainer(
                 cornerRadius = PlayTubeTokens.RowRadius,
                 elevated = true,
                 onClick = { manager.cancel(); onDismiss() },
@@ -938,14 +892,16 @@ fun MiniPlayerBar(
                     Text(video.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(video.channelName, style = MaterialTheme.typography.bodySmall, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = { onToggleFavorite(video) }, modifier = Modifier.size(34.dp)) {
-                    Icon(if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, contentDescription = "Fav", tint = if (isFavorite) palette.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
+                LiquidIconButton(onClick = { onToggleFavorite(video) }, size = 34.dp, active = isFavorite, useLiveBackdrop = true) {
+                    Icon(if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, contentDescription = "Fav", tint = if (isFavorite) palette.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 }
-                IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(34.dp)) {
-                    Icon(if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "Play/Pause", tint = palette.primary)
+                Spacer(modifier = Modifier.width(6.dp))
+                LiquidIconButton(onClick = onTogglePlayPause, size = 34.dp, active = true, useLiveBackdrop = true) {
+                    Icon(if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "Play/Pause", tint = palette.primary, modifier = Modifier.size(19.dp))
                 }
-                IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                LiquidIconButton(onClick = onClose, size = 32.dp, useLiveBackdrop = true) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
                 }
             }
             Box(modifier = Modifier.fillMaxWidth(progress).height(2.5.dp).background(palette.primary))

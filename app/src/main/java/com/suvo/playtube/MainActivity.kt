@@ -5,14 +5,9 @@ import android.app.PictureInPictureParams
 import androidx.core.content.ContextCompat
 import android.content.pm.PackageManager
 import android.widget.Toast
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.currentStateAsState
-import com.suvo.playtube.ui.theme.BeatGlowDriver
 import com.suvo.playtube.ui.theme.BeatGlowLayer
-import com.suvo.playtube.ui.theme.BeatGlowState
 import com.suvo.playtube.ui.theme.LocalBeatGlow
-import androidx.compose.runtime.DisposableEffect
+import com.suvo.playtube.ui.theme.rememberAudioBeatGlowState
 import androidx.compose.runtime.LaunchedEffect
 import android.graphics.drawable.Icon
 import android.content.IntentFilter
@@ -217,30 +212,14 @@ class MainActivity : ComponentActivity() {
             }
             val overlayHost = remember { OverlayHostState() }
 
-            // Beat Sync Glow: default OFF. Analyzer + animation loop only run while enabled, playing and in foreground.
-            val beatGlow = remember { BeatGlowState() }
-            val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-            val micGranted = ContextCompat.checkSelfPermission(
-                this@MainActivity, Manifest.permission.RECORD_AUDIO
-            ) == PackageManager.PERMISSION_GRANTED
-            val beatActive = settings.beatSyncEnabled && micGranted && playback.isPlaying &&
-                lifecycleState.isAtLeast(Lifecycle.State.STARTED)
-            LaunchedEffect(settings.beatSyncEnabled, micGranted) {
-                if (settings.beatSyncEnabled && !micGranted) viewModel.setBeatSync(false)
-            }
-            LaunchedEffect(beatActive, playback.currentVideo?.videoId) {
-                viewModel.playerController.beatAnalyzer.update(
-                    beatActive,
-                    viewModel.playerController.exoPlayer.audioSessionId
-                )
-            }
-            DisposableEffect(Unit) {
-                onDispose { viewModel.playerController.beatAnalyzer.update(false, 0) }
-            }
-            BeatGlowDriver(
-                state = beatGlow,
-                levels = viewModel.playerController.beatAnalyzer.levels,
-                active = beatActive
+            val beatGlow = rememberAudioBeatGlowState(
+                owner = "main",
+                beatSyncEnabled = settings.beatSyncEnabled,
+                isPlaying = playback.isPlaying,
+                currentVideoId = playback.currentVideo?.videoId,
+                audioSessionId = viewModel.playerController.exoPlayer.audioSessionId,
+                beatAnalyzer = viewModel.playerController.beatAnalyzer,
+                onPermissionMissing = { viewModel.setBeatSync(false) }
             )
             val screenBackdrop = rememberLayerBackdrop {
                 drawRect(Color(0xFF0A0A0D))

@@ -1,7 +1,5 @@
 package com.suvo.playtube.ui.screens
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -9,6 +7,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,7 +29,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -48,15 +46,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.currentStateAsState
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.suvo.playtube.PlayTubeApp
@@ -64,10 +57,12 @@ import com.suvo.playtube.data.model.AppSettings
 import com.suvo.playtube.player.EqPresets
 import com.suvo.playtube.player.EqualizerController
 import com.suvo.playtube.player.EqualizerUiState
-import com.suvo.playtube.ui.theme.BeatGlowDriver
 import com.suvo.playtube.ui.theme.BeatGlowLayer
-import com.suvo.playtube.ui.theme.BeatGlowState
 import com.suvo.playtube.ui.theme.BlurredArtworkBackdrop
+import com.suvo.playtube.ui.theme.LiquidChip
+import com.suvo.playtube.ui.theme.LiquidIconButton
+import com.suvo.playtube.ui.theme.LiquidPillButton
+import com.suvo.playtube.ui.theme.LiquidToggle
 import com.suvo.playtube.ui.theme.LocalAmbientBackdrop
 import com.suvo.playtube.ui.theme.LocalBeatGlow
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
@@ -75,9 +70,8 @@ import com.suvo.playtube.ui.theme.LocalLiquidGlassBlur
 import com.suvo.playtube.ui.theme.LocalScreenBackdrop
 import com.suvo.playtube.ui.theme.PlayTubeTheme
 import com.suvo.playtube.ui.theme.PlayTubeTokens
-import com.suvo.playtube.ui.theme.SuvoGlassIconButton
 import com.suvo.playtube.ui.theme.SuvoGlassSurface
-import com.suvo.playtube.ui.theme.SuvoLiquidToggle
+import com.suvo.playtube.ui.theme.rememberAudioBeatGlowState
 import com.suvo.playtube.ui.theme.rememberThumbnailDynamicPalette
 import kotlin.math.cos
 import kotlin.math.sin
@@ -85,30 +79,18 @@ import kotlin.math.sin
 @Composable
 fun EqualizerRoot(onBack: () -> Unit) {
     val app = PlayTubeApp.instance
-    val context = LocalContext.current
     val controller = app.playerController.equalizerController
     val settings by app.preferences.settingsFlow.collectAsState(initial = AppSettings())
     val playback by app.playerController.uiState.collectAsState()
     val eq by controller.state.collectAsState()
 
-    val beatGlow = remember { BeatGlowState() }
-    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val micGranted = ContextCompat.checkSelfPermission(
-        context, Manifest.permission.RECORD_AUDIO
-    ) == PackageManager.PERMISSION_GRANTED
-    val beatActive = settings.beatSyncEnabled && micGranted && playback.isPlaying &&
-        lifecycleState.isAtLeast(Lifecycle.State.STARTED)
-
-    LaunchedEffect(beatActive, playback.currentVideo?.videoId) {
-        app.playerController.beatAnalyzer.update(
-            beatActive,
-            app.playerController.exoPlayer.audioSessionId
-        )
-    }
-    BeatGlowDriver(
-        state = beatGlow,
-        levels = app.playerController.beatAnalyzer.levels,
-        active = beatActive
+    val beatGlow = rememberAudioBeatGlowState(
+        owner = "equalizer",
+        beatSyncEnabled = settings.beatSyncEnabled,
+        isPlaying = playback.isPlaying,
+        currentVideoId = playback.currentVideo?.videoId,
+        audioSessionId = app.playerController.exoPlayer.audioSessionId,
+        beatAnalyzer = app.playerController.beatAnalyzer
     )
 
     val thumbnail = playback.currentVideo?.thumbnailUrl
@@ -156,7 +138,6 @@ private fun EqualizerContent(
     nowPlaying: String?,
     onBack: () -> Unit
 ) {
-    val palette = LocalDynamicPalette.current
     fun touch() { if (!eq.enabled) controller.setEnabled(true) }
 
     Column(
@@ -170,7 +151,7 @@ private fun EqualizerContent(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SuvoGlassIconButton(onClick = onBack) {
+            LiquidIconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
             }
             Spacer(modifier = Modifier.width(14.dp))
@@ -187,40 +168,26 @@ private fun EqualizerContent(
                     maxLines = 1
                 )
             }
-            SuvoLiquidToggle(checked = eq.enabled, onCheckedChange = { controller.setEnabled(it) })
+            LiquidToggle(checked = eq.enabled, onCheckedChange = { controller.setEnabled(it) })
         }
 
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(EqPresets.all.keys.toList()) { name ->
-                val selected = eq.preset == name
-                SuvoGlassSurface(
-                    cornerRadius = PlayTubeTokens.PillRadius,
-                    elevated = selected,
-                    useAmbientBackdrop = true,
-                    onClick = { touch(); controller.selectPreset(name) }
-                ) {
-                    Text(
-                        name,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) palette.primary else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-                    )
-                }
+                LiquidChip(
+                    label = name,
+                    selected = eq.preset == name,
+                    onClick = { touch(); controller.selectPreset(name) },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
+                )
             }
             if (eq.preset == "Custom") {
                 item {
-                    SuvoGlassSurface(
-                        cornerRadius = PlayTubeTokens.PillRadius,
-                        elevated = true,
-                        useAmbientBackdrop = true
-                    ) {
-                        Text(
-                            "Custom",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = palette.primary,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-                        )
-                    }
+                    LiquidChip(
+                        label = "Custom",
+                        selected = true,
+                        onClick = null,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
+                    )
                 }
             }
         }
@@ -308,25 +275,18 @@ private fun EqualizerContent(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    SuvoLiquidToggle(checked = eq.limiter, onCheckedChange = { touch(); controller.setLimiter(it) })
+                    LiquidToggle(checked = eq.limiter, onCheckedChange = { touch(); controller.setLimiter(it) })
                 }
             }
         }
 
-        SuvoGlassSurface(
-            cornerRadius = PlayTubeTokens.PillRadius,
-            elevated = true,
-            useAmbientBackdrop = true,
+        LiquidPillButton(
+            label = "Reset all",
+            active = true,
             onClick = { controller.resetAll() },
+            contentPadding = PaddingValues(vertical = 14.dp, horizontal = 20.dp),
             modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                "Reset all",
-                style = MaterialTheme.typography.labelLarge,
-                color = palette.primary,
-                modifier = Modifier.align(Alignment.Center).padding(vertical = 14.dp)
-            )
-        }
+        )
     }
 }
 
@@ -402,7 +362,6 @@ private fun RotaryEffectKnob(
                 val center = Offset(size.width / 2f, size.height / 2f)
                 val outerRadius = (size.minDimension / 2f) - 2.dp.toPx()
 
-                // Subtle tick marks around the 270-degree sweep
                 val tickCount = 15
                 for (i in 0..tickCount) {
                     val frac = i / tickCount.toFloat()
@@ -434,7 +393,6 @@ private fun RotaryEffectKnob(
                     )
                 }
 
-                // Background arc track
                 drawArc(
                     color = Color.White.copy(alpha = 0.14f),
                     startAngle = startAngle,
@@ -445,7 +403,6 @@ private fun RotaryEffectKnob(
                     style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
                 )
 
-                // Active value arc
                 if (bipolar) {
                     val midAngle = startAngle + totalSweep / 2f
                     val sweep = (normalized - 0.5f) * totalSweep
@@ -472,7 +429,6 @@ private fun RotaryEffectKnob(
                     )
                 }
 
-                // Rotary knob body
                 val knobRadius = (size.minDimension / 2f) - 18.dp.toPx()
                 if (isDragging) {
                     drawCircle(
@@ -513,7 +469,6 @@ private fun RotaryEffectKnob(
                     style = Stroke(width = 1.4.dp.toPx())
                 )
 
-                // Rotating indicator notch on the knob face
                 val pointerAngleDeg = startAngle + normalized * totalSweep
                 val pointerRad = Math.toRadians(pointerAngleDeg.toDouble())
                 val notchStart = knobRadius * 0.34f

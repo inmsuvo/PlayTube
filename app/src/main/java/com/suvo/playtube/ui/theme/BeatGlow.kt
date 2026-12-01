@@ -1,22 +1,31 @@
 package com.suvo.playtube.ui.theme
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import com.suvo.playtube.player.BeatAnalyzer
 import com.suvo.playtube.player.BeatLevels
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.cos
@@ -36,6 +45,51 @@ class BeatGlowState {
 }
 
 val LocalBeatGlow = staticCompositionLocalOf<BeatGlowState?> { null }
+
+/**
+ * Shared audio-reactive BeatGlow controller reused by both MainActivity and EqualizerActivity.
+ * Registers this screen as an independent consumer of [beatAnalyzer] so transitioning between
+ * activities never stops the shared FFT capture.
+ */
+@Composable
+fun rememberAudioBeatGlowState(
+    owner: String,
+    beatSyncEnabled: Boolean,
+    isPlaying: Boolean,
+    currentVideoId: String?,
+    audioSessionId: Int,
+    beatAnalyzer: BeatAnalyzer,
+    onPermissionMissing: (() -> Unit)? = null
+): BeatGlowState {
+    val context = LocalContext.current
+    val state = remember { BeatGlowState() }
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val micGranted = ContextCompat.checkSelfPermission(
+        context, Manifest.permission.RECORD_AUDIO
+    ) == PackageManager.PERMISSION_GRANTED
+    val beatActive = beatSyncEnabled && micGranted && isPlaying &&
+        lifecycleState.isAtLeast(Lifecycle.State.STARTED)
+
+    LaunchedEffect(beatSyncEnabled, micGranted) {
+        if (beatSyncEnabled && !micGranted) {
+            onPermissionMissing?.invoke()
+        }
+    }
+    LaunchedEffect(owner, beatActive, currentVideoId, audioSessionId) {
+        beatAnalyzer.setConsumerActive(owner, beatActive, audioSessionId)
+    }
+    DisposableEffect(owner) {
+        onDispose {
+            beatAnalyzer.setConsumerActive(owner, false, 0)
+        }
+    }
+    BeatGlowDriver(
+        state = state,
+        levels = beatAnalyzer.levels,
+        active = beatActive
+    )
+    return state
+}
 
 /**
  * Runs the 60fps smoothing loop. The loop only runs while [active] or while fading out,

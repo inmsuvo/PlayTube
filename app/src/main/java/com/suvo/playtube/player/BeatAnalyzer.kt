@@ -17,8 +17,8 @@ data class BeatLevels(
 
 /**
  * Reads the FFT of ExoPlayer's audio session via android.media.audiofx.Visualizer and exposes
- * normalized bass / mid / high levels. Needs RECORD_AUDIO. Does nothing (zero cost) until
- * [update] is called with active = true.
+ * normalized bass / mid / high levels. Needs RECORD_AUDIO. Supports multiple lifecycle owners
+ * (e.g. MainActivity and EqualizerActivity) so switching between screens never kills the active capture.
  */
 class BeatAnalyzer {
 
@@ -26,6 +26,7 @@ class BeatAnalyzer {
     private var attachedSession = 0
     private var wanted = false
     private var wantedSession = 0
+    private val activeOwners = HashSet<String>()
 
     private var peakBass = MIN_PEAK
     private var peakMid = MIN_PEAK
@@ -38,22 +39,38 @@ class BeatAnalyzer {
     val levels: StateFlow<BeatLevels> = _levels.asStateFlow()
 
     @Synchronized
-    fun update(active: Boolean, audioSessionId: Int) {
-        wanted = active
-        wantedSession = audioSessionId
-        if (!active || audioSessionId <= 0) {
+    fun setConsumerActive(owner: String, active: Boolean, audioSessionId: Int) {
+        if (active && audioSessionId > 0) {
+            activeOwners.add(owner)
+            wantedSession = audioSessionId
+        } else {
+            activeOwners.remove(owner)
+        }
+        val shouldRun = activeOwners.isNotEmpty() && wantedSession > 0
+        wanted = shouldRun
+        if (!shouldRun) {
             stopInternal()
             return
         }
-        if (visualizer != null && attachedSession == audioSessionId) return
+        if (visualizer != null && attachedSession == wantedSession) return
         stopInternal()
-        startInternal(audioSessionId)
+        startInternal(wantedSession)
+    }
+
+    @Synchronized
+    fun update(active: Boolean, audioSessionId: Int) {
+        setConsumerActive("default", active, audioSessionId)
     }
 
     /** Call when ExoPlayer reports a new audio session id. */
     @Synchronized
     fun onSessionChanged(audioSessionId: Int) {
-        if (wanted) update(true, audioSessionId)
+        if (activeOwners.isNotEmpty() && audioSessionId > 0) {
+            wantedSession = audioSessionId
+            if (visualizer != null && attachedSession == audioSessionId) return
+            stopInternal()
+            startInternal(audioSessionId)
+        }
     }
 
     private fun startInternal(sessionId: Int) {
@@ -78,7 +95,6 @@ class BeatAnalyzer {
             visualizer = v
             attachedSession = sessionId
         }.onFailure {
-            // RECORD_AUDIO missing / effect unavailable: stay silent, UI simply shows no pulse.
             visualizer = null
             attachedSession = 0
         }
@@ -135,10 +151,8 @@ class BeatAnalyzer {
         _levels.value = BeatLevels(sBass, sMid, sHigh)
     }
 
-    // Emphasize peaks over the sustained level so beats read as hits, not a constant glow.
     private fun contrast(x: Float): Float = ((x - 0.3f) / 0.7f).coerceIn(0f, 1f)
 
-    // Fast attack, slow decay.
     private fun smooth(prev: Float, target: Float): Float =
         if (target > prev) prev + (target - prev) * 0.75f else prev + (target - prev) * 0.22f
 

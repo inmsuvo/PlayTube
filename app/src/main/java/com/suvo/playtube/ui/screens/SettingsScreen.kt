@@ -3,8 +3,6 @@ package com.suvo.playtube.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,19 +42,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import coil.compose.AsyncImage
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.suvo.playtube.data.model.AppSettings
 import com.suvo.playtube.data.model.UiThemeStyle
 import com.suvo.playtube.ui.theme.G2SquircleShape
+import com.suvo.playtube.ui.theme.LiquidChip
+import com.suvo.playtube.ui.theme.LiquidListItemContainer
+import com.suvo.playtube.ui.theme.LiquidPillButton
 import com.suvo.playtube.ui.theme.LiquidStyle
+import com.suvo.playtube.ui.theme.LiquidToggle
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
 import com.suvo.playtube.ui.theme.PlayTubeTokens
 import com.suvo.playtube.ui.theme.SuvoGlassSurface
-import com.suvo.playtube.ui.theme.SuvoLiquidToggle
 import com.suvo.playtube.ui.theme.verticalFadingEdge
 
 @Composable
@@ -88,7 +89,6 @@ fun SettingsScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // Editorial Header
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -104,7 +104,6 @@ fun SettingsScreen(
             }
         }
 
-        // 1. Account Hero Card
         item {
             SuvoGlassSurface(
                 cornerRadius = 26.dp,
@@ -157,15 +156,19 @@ fun SettingsScreen(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SegmentedChoiceButton(
+                        LiquidPillButton(
                             label = if (settings.isSignedIn) "Reconnect" else "Sign In",
-                            selected = settings.isSignedIn,
+                            active = settings.isSignedIn,
+                            cornerRadius = 16.dp,
+                            contentPadding = PaddingValues(vertical = 10.dp, horizontal = 12.dp),
                             onClick = onOpenSignIn,
                             modifier = Modifier.weight(1f)
                         )
-                        SegmentedChoiceButton(
+                        LiquidPillButton(
                             label = "Guest Mode",
-                            selected = !settings.isSignedIn,
+                            active = !settings.isSignedIn,
+                            cornerRadius = 16.dp,
+                            contentPadding = PaddingValues(vertical = 10.dp, horizontal = 12.dp),
                             onClick = onSwitchToGuest,
                             modifier = Modifier.weight(1f)
                         )
@@ -174,7 +177,6 @@ fun SettingsScreen(
             }
         }
 
-        // 2. Appearance & Liquid Glass Section
         item {
             SettingsSectionLabel("Appearance")
             Spacer(modifier = Modifier.height(8.dp))
@@ -184,7 +186,6 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    // UI Style Segmented Switcher
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -249,7 +250,6 @@ fun SettingsScreen(
             }
         }
 
-        // 3. Playback Section
         item {
             SettingsSectionLabel("Playback")
             Spacer(modifier = Modifier.height(8.dp))
@@ -304,43 +304,23 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color.White.copy(alpha = 0.06f))
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf(360, 480, 720, 1080).forEach { q ->
-                            val selected = settings.preferredQualityHeight == q
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (selected) palette.primary.copy(alpha = 0.24f) else Color.Transparent)
-                                    .then(
-                                        if (selected) Modifier.border(0.8.dp, palette.primary.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                                        else Modifier
-                                    )
-                                    .clickable { onSelectQuality(q) }
-                                    .padding(vertical = 9.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "${q}p",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                    ),
-                                    color = if (selected) palette.primary else Color.White.copy(alpha = 0.78f)
-                                )
-                            }
+                            LiquidChip(
+                                label = "${q}p",
+                                selected = settings.preferredQualityHeight == q,
+                                onClick = { onSelectQuality(q) },
+                                contentPadding = PaddingValues(vertical = 9.dp, horizontal = 8.dp),
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }
             }
         }
 
-        // 4. About & Credits Hero Card
         item {
             SettingsSectionLabel("About")
             Spacer(modifier = Modifier.height(8.dp))
@@ -386,49 +366,33 @@ fun SettingsScreen(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SuvoGlassSurface(
+                        LiquidPillButton(
+                            label = "GitHub",
+                            icon = Icons.Rounded.Code,
+                            active = true,
                             cornerRadius = 16.dp,
-                            elevated = true,
-                            liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
+                            contentPadding = PaddingValues(vertical = 12.dp, horizontal = 12.dp),
                             onClick = {
                                 runCatching {
                                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/inmsuvo")))
                                 }
                             },
                             modifier = Modifier.weight(1f)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Rounded.Code, contentDescription = null, tint = palette.primary, modifier = Modifier.size(17.dp))
-                                Spacer(modifier = Modifier.width(7.dp))
-                                Text("GitHub", style = MaterialTheme.typography.labelLarge, color = Color.White)
-                            }
-                        }
+                        )
 
-                        SuvoGlassSurface(
+                        LiquidPillButton(
+                            label = "Telegram",
+                            icon = Icons.AutoMirrored.Rounded.Send,
+                            active = true,
                             cornerRadius = 16.dp,
-                            elevated = true,
-                            liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
+                            contentPadding = PaddingValues(vertical = 12.dp, horizontal = 12.dp),
                             onClick = {
                                 runCatching {
                                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/inmsuvo")))
                                 }
                             },
                             modifier = Modifier.weight(1f)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, tint = palette.primary, modifier = Modifier.size(17.dp))
-                                Spacer(modifier = Modifier.width(7.dp))
-                                Text("Telegram", style = MaterialTheme.typography.labelLarge, color = Color.White)
-                            }
-                        }
+                        )
                     }
                 }
             }
@@ -488,35 +452,7 @@ private fun ModernToggleRow(
             )
         }
         Spacer(modifier = Modifier.width(10.dp))
-        SuvoLiquidToggle(checked = checked, onCheckedChange = onCheckedChange)
-    }
-}
-
-@Composable
-private fun SegmentedChoiceButton(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val palette = LocalDynamicPalette.current
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) palette.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
-            .then(
-                if (selected) Modifier.border(0.9.dp, palette.primary.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-                else Modifier
-            )
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) palette.primary else Color.White.copy(alpha = 0.85f)
-        )
+        LiquidToggle(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -530,34 +466,33 @@ private fun ThemeStyleCard(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalDynamicPalette.current
-    Column(
+    LiquidListItemContainer(
+        cornerRadius = 18.dp,
+        elevated = selected,
+        liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp, damping = 0.05f, glow = true),
+        onClick = onClick,
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (selected) palette.primary.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.05f))
-            .border(
-                width = if (selected) 1.2.dp else 0.7.dp,
-                color = if (selected) palette.primary.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.10f),
-                shape = RoundedCornerShape(18.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (selected) palette.primary else Color.White.copy(alpha = 0.75f),
-            modifier = Modifier.size(20.dp)
-        )
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = if (selected) palette.primary else Color.White
-        )
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) palette.primary else Color.White.copy(alpha = 0.75f),
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = if (selected) palette.primary else Color.White
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }

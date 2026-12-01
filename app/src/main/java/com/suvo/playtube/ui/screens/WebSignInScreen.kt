@@ -29,7 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.suvo.playtube.ui.theme.SuvoGlassIconButton
+import com.suvo.playtube.ui.theme.LiquidIconButton
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -46,7 +46,7 @@ fun WebSignInScreen(onSignedIn: (String) -> Unit, onClose: () -> Unit) {
             modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SuvoGlassIconButton(onClick = onClose) {
+            LiquidIconButton(onClick = onClose) {
                 Icon(Icons.Rounded.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onBackground)
             }
             Spacer(modifier = Modifier.width(12.dp))
