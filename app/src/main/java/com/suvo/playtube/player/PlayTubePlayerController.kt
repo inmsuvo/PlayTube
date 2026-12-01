@@ -11,10 +11,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import android.net.Uri
+import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -429,7 +428,7 @@ class PlayTubePlayerController(
 private class YoutubeChunkedDataSource(
     private val upstream: DataSource,
     private val chunkSizeBytes: Long = 2L * 1024L * 1024L
-) : DataSource {
+) : BaseDataSource(/* isNetwork = */ true) {
 
     private var baseSpec: DataSpec? = null
     private var currentPos: Long = 0L
@@ -437,10 +436,6 @@ private class YoutubeChunkedDataSource(
     private var chunkRemaining: Long = 0L
     private var isChunkedMode: Boolean = false
     private var upstreamOpened: Boolean = false
-
-    override fun addTransferListener(transferListener: TransferListener) {
-        upstream.addTransferListener(transferListener)
-    }
 
     override fun open(dataSpec: DataSpec): Long {
         val uriStr = dataSpec.uri.toString()
@@ -521,7 +516,7 @@ private class YoutubeChunkedDataSource(
 
     override fun getUri(): Uri? = upstream.uri
 
-    override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
+    override fun getResponseHeaders(): MutableMap<String, MutableList<String>> = upstream.responseHeaders
 
     override fun close() {
         if (upstreamOpened) {

@@ -51,13 +51,36 @@ class StreamResolver(
                 return it
             }
         }
-        val resolved = runCatching { resolveViaNewPipe(videoId) }
+        val resolved = runCatching { retryOnDns { resolveViaNewPipe(videoId) } }
             .recoverCatching { resolveViaInnerTubeIos(videoId) }
             .recoverCatching { resolveViaInnerTubeAndroid(videoId) }
             .getOrThrow()
 
         cache[videoId] = resolved
         return resolved
+    }
+
+    private suspend fun <T> retryOnDns(block: suspend () -> T): T {
+        val backoffs = longArrayOf(600L, 1400L, 2400L)
+        var lastError: Throwable? = null
+        for (attempt in 0..backoffs.size) {
+            try {
+                return block()
+            } catch (t: Throwable) {
+                lastError = t
+                val msg = t.message.orEmpty()
+                val transient = t is java.net.UnknownHostException ||
+                    t.cause is java.net.UnknownHostException ||
+                    t is java.io.IOException ||
+                    msg.contains("Unable to resolve host", ignoreCase = true)
+                if (transient && attempt < backoffs.size) {
+                    delay(backoffs[attempt])
+                } else {
+                    throw t
+                }
+            }
+        }
+        throw (lastError ?: IllegalStateException("Stream resolution failed"))
     }
 
     private suspend fun resolveViaNewPipe(videoId: String): ResolvedStream = withContext(Dispatchers.IO) {
