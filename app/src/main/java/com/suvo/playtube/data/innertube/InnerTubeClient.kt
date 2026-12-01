@@ -18,7 +18,9 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
 import java.net.URLEncoder
+import kotlinx.coroutines.delay
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -50,7 +52,7 @@ class InnerTubeClient(
             .toMap()
     }
 
-    private fun buildAuthorizationHeader(rawCookie: String, origin: String = "https://www.youtube.com"): String? {
+    private fun buildAuthorizationHeader(rawCookie: String, origin: String = "https://m.youtube.com"): String? {
         val map = parseCookieMap(rawCookie)
         val sapisid = map["SAPISID"]
         val p1 = map["__Secure-1PAPISID"]
@@ -74,7 +76,7 @@ class InnerTubeClient(
         cachedVisitorData?.let { return@withContext it }
         runCatching {
             val req = Request.Builder()
-                .url("https://www.youtube.com/sw.js_data")
+                .url("https://m.youtube.com/sw.js_data")
                 .header("User-Agent", WEB_USER_AGENT)
                 .get()
                 .build()
@@ -483,13 +485,13 @@ class InnerTubeClient(
         extraHeaders: Map<String, String> = emptyMap(),
         includeAuth: Boolean = true
     ): JsonObject = withContext(Dispatchers.IO) {
-        val url = "https://www.youtube.com/youtubei/v1/$endpoint?prettyPrint=false"
+        val url = "https://m.youtube.com/youtubei/v1/$endpoint?prettyPrint=false"
         val builder = Request.Builder()
             .url(url)
             .header("User-Agent", userAgent)
             .header("Content-Type", "application/json")
-            .header("Origin", "https://www.youtube.com")
-            .header("Referer", "https://www.youtube.com/")
+            .header("Origin", "https://m.youtube.com")
+            .header("Referer", "https://m.youtube.com/")
             .post(payload.toString().toRequestBody(jsonMediaType))
 
         extraHeaders.forEach { (k, v) -> builder.header(k, v) }
@@ -497,20 +499,33 @@ class InnerTubeClient(
         val currentCookie = cookie
         if (includeAuth && currentCookie.isNotBlank()) {
             builder.header("Cookie", currentCookie)
-            builder.header("X-Origin", "https://www.youtube.com")
+            builder.header("X-Origin", "https://m.youtube.com")
             builder.header("X-Goog-AuthUser", "0")
             buildAuthorizationHeader(currentCookie)?.let { auth ->
                 builder.header("Authorization", auth)
             }
         }
 
-        httpClient.newCall(builder.build()).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful || body.isBlank()) {
-                throw IllegalStateException("InnerTube $endpoint failed: HTTP ${response.code}")
+        val request = builder.build()
+        var lastErr: IOException? = null
+        val delays = longArrayOf(600L, 1500L, 2500L)
+        for (attempt in 0..delays.size) {
+            try {
+                return@withContext httpClient.newCall(request).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    if (!response.isSuccessful || body.isBlank()) {
+                        throw IllegalStateException("InnerTube $endpoint failed: HTTP ${response.code}")
+                    }
+                    json.parseToJsonElement(body) as JsonObject
+                }
+            } catch (e: IOException) {
+                lastErr = e
+                if (attempt < delays.size) {
+                    delay(delays[attempt])
+                }
             }
-            json.parseToJsonElement(body) as JsonObject
         }
+        throw (lastErr ?: IOException("InnerTube $endpoint network error"))
     }
 
     companion object {

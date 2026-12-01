@@ -11,7 +11,10 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import android.net.Uri
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -69,7 +72,7 @@ class PlayTubePlayerController(
 
 
     private val loadControl = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(15_000, 45_000, 500, 1_200)
+        .setBufferDurationsMs(30_000, 90_000, 1_500, 3_000)
         .setPrioritizeTimeOverSizeThresholds(true)
         .build()
 
@@ -324,11 +327,12 @@ class PlayTubePlayerController(
     }
 
     private fun buildCachedFactory(userAgent: String): DataSource.Factory {
-        return DefaultHttpDataSource.Factory()
+        val upstream = DefaultHttpDataSource.Factory()
             .setUserAgent(userAgent)
-            .setConnectTimeoutMs(8_000)
-            .setReadTimeoutMs(8_000)
+            .setConnectTimeoutMs(12_000)
+            .setReadTimeoutMs(15_000)
             .setAllowCrossProtocolRedirects(true)
+        return DataSource.Factory { YoutubeChunkedDataSource(upstream.createDataSource()) }
     }
 
     private fun prepareHlsOnly(video: VideoItem, stream: ResolvedStream, startPositionMs: Long) {
@@ -417,5 +421,113 @@ class PlayTubePlayerController(
         sleepTimerManager.cancel()
         equalizerController.release()
         exoPlayer.release()
+    }
+}
+
+
+@OptIn(UnstableApi::class)
+private class YoutubeChunkedDataSource(
+    private val upstream: DataSource,
+    private val chunkSizeBytes: Long = 2L * 1024L * 1024L
+) : DataSource {
+
+    private var baseSpec: DataSpec? = null
+    private var currentPos: Long = 0L
+    private var totalRemaining: Long = C.LENGTH_UNSET.toLong()
+    private var chunkRemaining: Long = 0L
+    private var isChunkedMode: Boolean = false
+    private var upstreamOpened: Boolean = false
+
+    override fun addTransferListener(transferListener: TransferListener) {
+        upstream.addTransferListener(transferListener)
+    }
+
+    override fun open(dataSpec: DataSpec): Long {
+        val uriStr = dataSpec.uri.toString()
+        val isGoogleVideo = uriStr.contains("googlevideo.com", ignoreCase = true) && !uriStr.contains(".m3u8", ignoreCase = true)
+        if (!isGoogleVideo) {
+            isChunkedMode = false
+            upstreamOpened = true
+            return upstream.open(dataSpec)
+        }
+
+        isChunkedMode = true
+        baseSpec = dataSpec
+        currentPos = dataSpec.position
+        totalRemaining = dataSpec.length
+        openNextChunk()
+        return totalRemaining
+    }
+
+    private fun openNextChunk(): Boolean {
+        if (upstreamOpened) {
+            runCatching { upstream.close() }
+            upstreamOpened = false
+        }
+        val spec = baseSpec ?: return false
+        if (totalRemaining == 0L) return false
+
+        val requestLen = if (totalRemaining == C.LENGTH_UNSET.toLong()) {
+            chunkSizeBytes
+        } else {
+            minOf(chunkSizeBytes, totalRemaining)
+        }
+        val chunkSpec = spec.buildUpon()
+            .setPosition(currentPos)
+            .setLength(requestLen)
+            .build()
+
+        val openedLen = upstream.open(chunkSpec)
+        upstreamOpened = true
+        chunkRemaining = if (openedLen == C.LENGTH_UNSET.toLong()) requestLen else openedLen
+        return chunkRemaining > 0L
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (!isChunkedMode) return upstream.read(buffer, offset, length)
+        if (length == 0) return 0
+        if (totalRemaining == 0L) return C.RESULT_END_OF_INPUT
+
+        if (chunkRemaining <= 0L) {
+            if (!openNextChunk()) return C.RESULT_END_OF_INPUT
+        }
+
+        val toRead = minOf(length.toLong(), chunkRemaining).toInt()
+        val bytesRead = upstream.read(buffer, offset, toRead)
+        if (bytesRead == C.RESULT_END_OF_INPUT) {
+            if (chunkRemaining > 0L && totalRemaining == C.LENGTH_UNSET.toLong()) {
+                totalRemaining = 0L
+                return C.RESULT_END_OF_INPUT
+            }
+            if (!openNextChunk()) return C.RESULT_END_OF_INPUT
+            val retryRead = upstream.read(buffer, offset, minOf(length.toLong(), chunkRemaining).toInt())
+            if (retryRead <= 0) return C.RESULT_END_OF_INPUT
+            advance(retryRead)
+            return retryRead
+        }
+        if (bytesRead > 0) {
+            advance(bytesRead)
+        }
+        return bytesRead
+    }
+
+    private fun advance(bytesRead: Int) {
+        currentPos += bytesRead
+        chunkRemaining -= bytesRead
+        if (totalRemaining != C.LENGTH_UNSET.toLong()) {
+            totalRemaining = (totalRemaining - bytesRead).coerceAtLeast(0L)
+        }
+    }
+
+    override fun getUri(): Uri? = upstream.uri
+
+    override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
+
+    override fun close() {
+        if (upstreamOpened) {
+            runCatching { upstream.close() }
+            upstreamOpened = false
+        }
+        baseSpec = null
     }
 }

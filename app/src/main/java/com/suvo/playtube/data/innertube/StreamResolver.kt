@@ -4,6 +4,7 @@ import com.suvo.playtube.data.model.ResolvedStream
 import com.suvo.playtube.data.model.StreamOption
 import com.suvo.playtube.data.model.VideoItem
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -60,7 +61,7 @@ class StreamResolver(
     }
 
     private suspend fun resolveViaNewPipe(videoId: String): ResolvedStream = withContext(Dispatchers.IO) {
-        val url = "https://www.youtube.com/watch?v=$videoId"
+        val url = "https://m.youtube.com/watch?v=$videoId"
         val extractor = ServiceList.YouTube.getStreamExtractor(url)
         extractor.fetchPage()
 
