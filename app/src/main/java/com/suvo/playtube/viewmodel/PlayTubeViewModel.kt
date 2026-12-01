@@ -162,6 +162,8 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     fun createPlaylist(name: String, initialVideo: VideoItem? = null) = viewModelScope.launch { preferences.createPlaylist(name, initialVideo) }
     fun addVideoToPlaylist(playlistId: String, video: VideoItem) = viewModelScope.launch { preferences.addVideoToPlaylist(playlistId, video) }
     fun deletePlaylist(playlistId: String) = viewModelScope.launch { preferences.deletePlaylist(playlistId) }
+    fun renamePlaylist(playlistId: String, newName: String) = viewModelScope.launch { preferences.renamePlaylist(playlistId, newName) }
+    fun removeVideoFromPlaylist(playlistId: String, videoId: String) = viewModelScope.launch { preferences.removeVideoFromPlaylist(playlistId, videoId) }
 
     fun refreshUserProfile() {
         viewModelScope.launch {

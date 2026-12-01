@@ -351,6 +351,9 @@ class MainActivity : ComponentActivity() {
                                         onPlayYoutubePlaylist = { viewModel.playYoutubePlaylist(it) },
                                         onCreatePlaylist = { viewModel.createPlaylist(it) },
                                         onDeletePlaylist = viewModel::deletePlaylist,
+                                        onRenamePlaylist = viewModel::renamePlaylist,
+                                        onRemoveFromPlaylist = viewModel::removeVideoFromPlaylist,
+                                        onToggleFavorite = viewModel::toggleFavorite,
                                         onDeleteDownload = viewModel::removeDownload
                                     )
                                     else -> SettingsScreen(

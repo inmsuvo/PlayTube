@@ -98,9 +98,11 @@ class StreamResolver(
         extractor.videoStreams
             .filter { !it.content.isNullOrBlank() }
             .forEach { stream ->
-                val h = stream.resolution.filter { it.isDigit() }.toIntOrNull() ?: 360
+                @Suppress("DEPRECATION")
+                val resLabel = stream.resolution.orEmpty()
+                val h = resLabel.filter { it.isDigit() }.toIntOrNull() ?: 360
                 options += StreamOption(
-                    label = stream.resolution.ifBlank { "${h}p" },
+                    label = resLabel.ifBlank { "${h}p" },
                     height = h,
                     videoUrl = stream.content,
                     audioUrl = null,
@@ -114,9 +116,11 @@ class StreamResolver(
             extractor.videoOnlyStreams
                 .filter { !it.content.isNullOrBlank() }
                 .forEach { stream ->
-                    val h = stream.resolution.filter { it.isDigit() }.toIntOrNull() ?: 720
+                    @Suppress("DEPRECATION")
+                    val resLabel = stream.resolution.orEmpty()
+                    val h = resLabel.filter { it.isDigit() }.toIntOrNull() ?: 720
                     options += StreamOption(
-                        label = "${stream.resolution.ifBlank { "${h}p" }} HD",
+                        label = "${resLabel.ifBlank { "${h}p" }} HD",
                         height = h,
                         videoUrl = stream.content,
                         audioUrl = bestAudio,
@@ -140,7 +144,7 @@ class StreamResolver(
                 .filter { it.videoId != videoId }
         }.getOrDefault(emptyList())
 
-        val hls = extractor.hlsUrl?.takeIf { it.isNotBlank() }
+        val hls = extractor.hlsUrl.takeIf { !it.isNullOrBlank() }
         if (sorted.isEmpty() && hls == null && bestAudio == null) {
             throw IllegalStateException("No playable streams extracted by NewPipe for $videoId")
         }

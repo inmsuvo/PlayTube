@@ -48,9 +48,13 @@ import com.suvo.playtube.player.EqAudioProcessor
 import com.suvo.playtube.player.EqPresets
 import com.suvo.playtube.player.EqualizerController
 import com.suvo.playtube.player.EqualizerUiState
+import com.suvo.playtube.ui.theme.BeatGlowDriver
+import com.suvo.playtube.ui.theme.BeatGlowLayer
+import com.suvo.playtube.ui.theme.BeatGlowState
 import com.suvo.playtube.ui.theme.BlurredArtworkBackdrop
 import com.suvo.playtube.ui.theme.IosSlider
 import com.suvo.playtube.ui.theme.LocalAmbientBackdrop
+import com.suvo.playtube.ui.theme.LocalBeatGlow
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
 import com.suvo.playtube.ui.theme.LocalLiquidGlassBlur
 import com.suvo.playtube.ui.theme.LocalScreenBackdrop
@@ -60,6 +64,15 @@ import com.suvo.playtube.ui.theme.SuvoGlassIconButton
 import com.suvo.playtube.ui.theme.SuvoGlassSurface
 import com.suvo.playtube.ui.theme.SuvoLiquidToggle
 import com.suvo.playtube.ui.theme.rememberThumbnailDynamicPalette
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.Lifecycle
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import androidx.compose.ui.platform.LocalContext
 
 
 @Composable
@@ -69,9 +82,32 @@ fun EqualizerRoot(onBack: () -> Unit) {
     val settings by app.preferences.settingsFlow.collectAsState(initial = AppSettings())
     val playback by app.playerController.uiState.collectAsState()
     val eq by controller.state.collectAsState()
+    val context = LocalContext.current
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
 
     val thumbnail = playback.currentVideo?.thumbnailUrl
     val palette = rememberThumbnailDynamicPalette(thumbnail, settings.dynamicThumbnailUi)
+
+    val beatGlow = remember { BeatGlowState() }
+    val micGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+        PackageManager.PERMISSION_GRANTED
+    val beatActive = settings.beatSyncEnabled && micGranted && playback.isPlaying &&
+        lifecycleState.isAtLeast(Lifecycle.State.STARTED)
+
+    androidx.compose.runtime.LaunchedEffect(beatActive, playback.currentVideo?.videoId) {
+        app.playerController.beatAnalyzer.update(
+            beatActive,
+            app.playerController.exoPlayer.audioSessionId
+        )
+    }
+    DisposableEffect(Unit) {
+        onDispose { app.playerController.beatAnalyzer.update(false, 0) }
+    }
+    BeatGlowDriver(
+        state = beatGlow,
+        levels = app.playerController.beatAnalyzer.levels,
+        active = beatActive
+    )
 
     PlayTubeTheme(
         style = settings.uiThemeStyle,
@@ -89,11 +125,13 @@ fun EqualizerRoot(onBack: () -> Unit) {
         CompositionLocalProvider(
             LocalScreenBackdrop provides screenBackdrop,
             LocalAmbientBackdrop provides ambientBackdrop,
-            LocalLiquidGlassBlur provides settings.liquidGlassBlur
+            LocalLiquidGlassBlur provides settings.liquidGlassBlur,
+            LocalBeatGlow provides beatGlow
         ) {
             Box(modifier = Modifier.fillMaxSize().layerBackdrop(screenBackdrop)) {
                 Box(modifier = Modifier.fillMaxSize().layerBackdrop(ambientBackdrop)) {
                     BlurredArtworkBackdrop(thumbnailUrl = thumbnail, enabled = settings.dynamicThumbnailUi)
+                    BeatGlowLayer()
                 }
                 EqualizerContent(
                     eq = eq,

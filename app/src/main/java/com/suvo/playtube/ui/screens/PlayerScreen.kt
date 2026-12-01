@@ -46,7 +46,7 @@ import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.SkipNext
@@ -520,12 +520,12 @@ fun PlayerScreen(
                             item { ActionPill(Icons.Rounded.PictureInPictureAlt, "PiP", onClick = onEnterPip) }
                             item { ActionPill(Icons.Rounded.Share, "Share") { onShare(video) } }
                             item {
-                                AnchoredActionPill(Icons.Rounded.PlaylistAdd, "Save") { anchor ->
+                                AnchoredActionPill(Icons.AutoMirrored.Rounded.PlaylistAdd, "Save") { anchor ->
                                     val actions = buildList {
                                         add(
                                             GlassPopupAction(
                                                 label = "+ New Playlist",
-                                                icon = Icons.Rounded.PlaylistAdd,
+                                                icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
                                                 tint = palette.primary,
                                                 onClick = { onCreateQuickPlaylist("My Mix #${localPlaylists.size + 1}", video) }
                                             )
@@ -534,7 +534,7 @@ fun PlayerScreen(
                                             add(
                                                 GlassPopupAction(
                                                     label = "${pl.name} (${pl.videos.size})",
-                                                    icon = Icons.Rounded.PlaylistAdd,
+                                                    icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
                                                     tint = Color.White,
                                                     onClick = { onAddToPlaylist(pl.id, video) }
                                                 )

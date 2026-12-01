@@ -92,6 +92,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
@@ -224,14 +225,6 @@ fun HomeScreen(
                     if (state.isSearching && state.searchResults.isEmpty()) {
                         item(key = "search_skeleton") { HomeSkeletonFeed() }
                     } else if (state.searchResults.isNotEmpty()) {
-                        item(key = "search_title") {
-                            Text(
-                                text = "Results for \"${state.searchQuery}\"",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = palette.primary,
-                                modifier = Modifier.padding(horizontal = PlayTubeTokens.HorizontalPadding)
-                            )
-                        }
                         items(state.searchResults, key = { "sr_${it.videoId}" }) { video ->
                             EditorialListRow(
                                 video = video,
@@ -558,10 +551,18 @@ fun HomeScreen(
             } else {
                 val searchFocusRequester = remember { FocusRequester() }
                 val keyboardController = LocalSoftwareKeyboardController.current
+                val focusManager = LocalFocusManager.current
                 LaunchedEffect(state.isSearchActive) {
                     if (state.isSearchActive) {
                         runCatching { searchFocusRequester.requestFocus() }
                         keyboardController?.show()
+                    }
+                }
+                // After results arrive, drop keyboard + focus so next tap re-opens both
+                LaunchedEffect(state.isSearching, state.searchResults.size) {
+                    if (!state.isSearching && state.searchResults.isNotEmpty() && state.isSearchActive) {
+                        keyboardController?.hide()
+                        focusManager.clearFocus(force = true)
                     }
                 }
                 SuvoGlassSurface(
@@ -587,6 +588,7 @@ fun HomeScreen(
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(onSearch = {
                                     keyboardController?.hide()
+                                    focusManager.clearFocus(force = true)
                                     onSubmitSearch(null)
                                 }),
                                 modifier = Modifier
