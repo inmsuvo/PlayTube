@@ -341,11 +341,6 @@ class MainActivity : ComponentActivity() {
                                         onOpenSignIn = { viewModel.openWebSignIn() },
                                         onVideoClick = { viewModel.playVideo(it, expandPlayer = true) },
                                         onToggleFavorite = viewModel::toggleFavorite,
-                                        onToggleLike = viewModel::toggleLike,
-                                        onToggleDislike = viewModel::toggleDislike,
-                                        onToggleSubscribe = viewModel::toggleSubscribe,
-                                        onToggleNotification = viewModel::toggleChannelNotification,
-                                        onRequestSignIn = { viewModel.openWebSignIn() },
                                         onPlayAudioClick = {
                                             viewModel.playVideo(it, expandPlayer = false)
                                             viewModel.toggleAudioOnly(true)
@@ -439,6 +434,11 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onRetry = { viewModel.playerController.retryCurrent() },
                                         onToggleFavorite = viewModel::toggleFavorite,
+                                        onToggleLike = viewModel::toggleLike,
+                                        onToggleDislike = viewModel::toggleDislike,
+                                        onToggleSubscribe = viewModel::toggleSubscribe,
+                                        onToggleNotification = viewModel::toggleChannelNotification,
+                                        onRequestSignIn = { viewModel.openWebSignIn() },
                                         onAddToPlaylist = viewModel::addVideoToPlaylist,
                                         onCreateQuickPlaylist = { name, vid -> viewModel.createPlaylist(name, vid) },
                                         onOpenEqualizer = { startActivity(Intent(this@MainActivity, EqualizerActivity::class.java)) },

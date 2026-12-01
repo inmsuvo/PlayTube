@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -449,7 +450,7 @@ class InnerTubeClient(
         endpoint = "subscription/subscribe",
         payload = buildJsonObject {
             put("context", webContext())
-            putJsonArray("channelIds") { add(channelId) }
+            putJsonArray("channelIds") { add(JsonPrimitive(channelId)) }
         },
         includeAuth = true
     )
@@ -458,7 +459,7 @@ class InnerTubeClient(
         endpoint = "subscription/unsubscribe",
         payload = buildJsonObject {
             put("context", webContext())
-            putJsonArray("channelIds") { add(channelId) }
+            putJsonArray("channelIds") { add(JsonPrimitive(channelId)) }
         },
         includeAuth = true
     )
