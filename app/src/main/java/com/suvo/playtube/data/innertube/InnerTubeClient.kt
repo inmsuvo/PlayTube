@@ -1,5 +1,6 @@
 package com.suvo.playtube.data.innertube
 
+import com.suvo.playtube.data.model.VideoItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -89,7 +90,7 @@ class InnerTubeClient(
         if (query.isBlank()) return@withContext emptyList()
         runCatching {
             val encoded = URLEncoder.encode(query.trim(), "UTF-8")
-            val url = "https://suggestqueries-clients6.youtube.com/complete/search?client=firefox&ds=yt&q=$encoded"
+            val url = "https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&hl=bn&q=$encoded"
             val req = Request.Builder().url(url).header("User-Agent", WEB_USER_AGENT).get().build()
             httpClient.newCall(req).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
@@ -98,6 +99,117 @@ class InnerTubeClient(
                 suggestions.mapNotNull { it.jsonPrimitive.contentOrNull }.take(8)
             }
         }.getOrDefault(emptyList())
+    }
+
+
+    suspend fun fetchJinaSearchVideos(query: String): List<VideoItem> = withContext(Dispatchers.IO) {
+        val cleanQuery = query.trim()
+        if (cleanQuery.isBlank()) return@withContext emptyList()
+        runCatching {
+            val encoded = URLEncoder.encode(cleanQuery, "UTF-8")
+            val url = "https://r.jina.ai/https://m.youtube.com/results?search_query=$encoded"
+            val req = Request.Builder()
+                .url(url)
+                .header("Accept", "text/plain")
+                .header("User-Agent", WEB_USER_AGENT)
+                .get()
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val markdown = resp.body?.string().orEmpty()
+                parseJinaYoutubeMarkdown(markdown)
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    internal fun parseJinaYoutubeMarkdown(markdown: String): List<VideoItem> {
+        if (markdown.isBlank()) return emptyList()
+        val lines = markdown.lines()
+        val headingRegex = Regex("""^###\s+\[([^\]]+)\]\((https?://(?:www\.|m\.)?youtube\.com/watch\?[^)\s]+)""")
+        val videoIdRegex = Regex("""[?&]v=([A-Za-z0-9_-]{11})""")
+        val chapterTimeRegex = Regex("""[?&]t=\d+""")
+        val durationRegex = Regex("""\b(\d{1,2}:\d{2}(?::\d{2})?)\b""")
+        val channelRegex = Regex("""^\[([^\]]+)\]\(https?://(?:www\.|m\.)?youtube\.com/(?:@|channel/|c/|user/)[^)]+\)""")
+        val viewsRegex = Regex("""^(\d+(?:\.\d+)?[KMB]?\s+(?:watching|\d+[smhdwy]\w*\s+ago|views.*)|LIVE)$""", RegexOption.IGNORE_CASE)
+
+        val seenIds = LinkedHashSet<String>()
+        val results = mutableListOf<VideoItem>()
+
+        for (i in lines.indices) {
+            val line = lines[i].trim()
+            if (!line.startsWith("### [")) continue
+            val m = headingRegex.find(line) ?: continue
+            val rawTitle = m.groupValues[1].trim()
+            val url = m.groupValues[2]
+
+            // Skip ads, chapter links (&t=17s), Shorts, and empty titles
+            if (url.contains("googleadservices.com", ignoreCase = true)) continue
+            if (url.contains("/shorts/", ignoreCase = true)) continue
+            if (chapterTimeRegex.containsMatchIn(url)) continue
+            if (rawTitle.isBlank() || rawTitle.contains("#shorts", ignoreCase = true) || rawTitle.contains("#short", ignoreCase = true)) continue
+
+            val videoId = videoIdRegex.find(url)?.groupValues?.getOrNull(1) ?: continue
+            if (!seenIds.add(videoId)) continue
+
+            // Look 1-4 lines above for duration (e.g. "41:57 41:57 Now playing")
+            var durationText = ""
+            for (back in 1..4) {
+                val prevIdx = i - back
+                if (prevIdx < 0) break
+                val prev = lines[prevIdx].trim()
+                if (prev.startsWith("### [")) break
+                val dm = durationRegex.find(prev)
+                if (dm != null) {
+                    durationText = dm.groupValues[1]
+                    break
+                }
+            }
+
+            // Skip short-form clips <= 65 seconds
+            val durSec = parseDurationToSeconds(durationText)
+            if (durSec in 1..65) continue
+
+            // Look 1-10 lines below for channel name & view/time metadata
+            var channelName = "YouTube"
+            var viewsText = ""
+            for (fwd in 1..10) {
+                val nextIdx = i + fwd
+                if (nextIdx >= lines.size) break
+                val next = lines[nextIdx].trim()
+                if (next.startsWith("### [") || next.startsWith("## ")) break
+                if (channelName == "YouTube") {
+                    val cm = channelRegex.find(next)
+                    if (cm != null) {
+                        channelName = cm.groupValues[1].trim()
+                        continue
+                    }
+                }
+                if (viewsText.isBlank() && viewsRegex.matches(next)) {
+                    viewsText = next
+                }
+            }
+
+            results += VideoItem(
+                videoId = videoId,
+                title = rawTitle,
+                channelName = channelName,
+                thumbnailUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+                durationText = durationText,
+                viewCountText = viewsText
+            )
+            if (results.size >= 16) break
+        }
+        return results
+    }
+
+    private fun parseDurationToSeconds(text: String): Int {
+        if (text.isBlank()) return 0
+        val parts = text.split(":").mapNotNull { it.toIntOrNull() }
+        return when (parts.size) {
+            2 -> parts[0] * 60 + parts[1]
+            3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]
+            else -> 0
+        }
     }
 
     private suspend fun webContext(): JsonObject {

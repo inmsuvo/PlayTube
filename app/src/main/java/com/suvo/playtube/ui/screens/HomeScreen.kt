@@ -382,6 +382,40 @@ fun HomeScreen(
                         }
 
                         // 3. Discover Section with Animated Grid / List Switcher
+
+                        // 2.5. Extra Usage-Based "For You" Recommendation Rail (powered by Jina + Watch/Favorite/Search activity)
+                        if (state.recommendedVideos.isNotEmpty()) {
+                            item(key = "for_you_header") {
+                                Column(modifier = Modifier.padding(horizontal = PlayTubeTokens.HorizontalPadding)) {
+                                    Text(
+                                        text = "For You",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onBackground
+                                    )
+                                    if (state.recommendedTopic.isNotBlank()) {
+                                        Text(
+                                            text = "Based on your activity • ${state.recommendedTopic}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = palette.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                            item(key = "for_you_rail") {
+                                LazyRow(
+                                    modifier = Modifier.fillMaxWidth().horizontalFadingEdge(startFade = 14.dp, endFade = 24.dp),
+                                    contentPadding = PaddingValues(horizontal = PlayTubeTokens.HorizontalPadding),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    items(state.recommendedVideos, key = { "fy_${it.videoId}" }) { video ->
+                                        CompactRailCard(video = video, onClick = { onVideoClick(video) })
+                                    }
+                                }
+                            }
+                        }
+
                         item(key = "discover_header") {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = PlayTubeTokens.HorizontalPadding),

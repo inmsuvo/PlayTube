@@ -30,6 +30,7 @@ class PlayTubePreferences(private val context: Context) {
         val LIQUID_GLASS_BLUR = booleanPreferencesKey("liquid_glass_blur")
         val USER_DISPLAY_NAME = stringPreferencesKey("user_display_name")
         val USER_AVATAR_URL = stringPreferencesKey("user_avatar_url")
+        val RECENT_SEARCHES = stringPreferencesKey("recent_searches_json")
         val BG_PLAY = booleanPreferencesKey("background_play_enabled")
         val AUTO_PIP = booleanPreferencesKey("auto_pip_on_leave")
         val QUALITY = intPreferencesKey("preferred_quality_height")
@@ -153,6 +154,23 @@ class PlayTubePreferences(private val context: Context) {
     suspend fun setFeedLayoutMode(mode: FeedLayoutMode) { context.dataStore.edit { it[Keys.FEED_LAYOUT] = mode.name } }
     suspend fun setDynamicThumbnailUi(enabled: Boolean) { context.dataStore.edit { it[Keys.DYNAMIC_THUMBNAIL] = enabled } }
     suspend fun setLiquidGlassBlur(enabled: Boolean) { context.dataStore.edit { it[Keys.LIQUID_GLASS_BLUR] = enabled } }
+    val recentSearchesFlow: Flow<List<String>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.RECENT_SEARCHES].orEmpty()
+        if (raw.isBlank()) emptyList() else runCatching { json.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
+    }
+
+    suspend fun recordSearchQuery(query: String) {
+        val clean = query.trim()
+        if (clean.length < 2) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.RECENT_SEARCHES]?.let {
+                runCatching { json.decodeFromString<List<String>>(it) }.getOrDefault(emptyList())
+            }.orEmpty()
+            val updated = (listOf(clean) + current.filterNot { it.equals(clean, ignoreCase = true) }).take(15)
+            prefs[Keys.RECENT_SEARCHES] = json.encodeToString(updated)
+        }
+    }
+
     suspend fun setUserProfile(name: String, avatarUrl: String) {
         context.dataStore.edit {
             it[Keys.USER_DISPLAY_NAME] = name

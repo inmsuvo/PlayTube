@@ -15,7 +15,6 @@ import com.suvo.playtube.data.model.PlaylistSummary
 import com.suvo.playtube.data.model.StreamOption
 import com.suvo.playtube.data.model.UiThemeStyle
 import com.suvo.playtube.data.model.VideoItem
-import com.suvo.playtube.player.FloatingPlayerService
 import com.suvo.playtube.player.PlayTubeDownloadHub
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -31,6 +30,8 @@ data class HomeUiState(
     val chips: List<FilterChipItem> = emptyList(),
     val selectedChipTitle: String? = null,
     val videos: List<VideoItem> = emptyList(),
+    val recommendedVideos: List<VideoItem> = emptyList(),
+    val recommendedTopic: String = "",
     val continuationToken: String? = null,
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
@@ -51,6 +52,7 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     val playerController = app.playerController
 
     private var suggestionJob: Job? = null
+    private var jinaRecJob: Job? = null
 
     val settings: StateFlow<AppSettings> = preferences.settingsFlow.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), AppSettings()
@@ -61,6 +63,10 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     val localPlaylists: StateFlow<List<LocalPlaylist>> = preferences.localPlaylistsFlow.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
     )
+    val recentSearches: StateFlow<List<String>> = preferences.recentSearchesFlow.stateIn(
+        viewModelScope, SharingStarted.Eagerly, emptyList()
+    )
+
     val watchHistory: StateFlow<List<VideoItem>> = preferences.historyFlow.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
     )
@@ -243,6 +249,7 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun refreshHome(chip: FilterChipItem? = null, isPullRefresh: Boolean = false) {
+        if (chip == null) refreshUsageRecommendations()
         viewModelScope.launch {
             _homeState.value = _homeState.value.copy(
                 isLoading = !isPullRefresh && _homeState.value.videos.isEmpty(),
@@ -271,6 +278,63 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+
+    fun refreshUsageRecommendations() {
+        jinaRecJob?.cancel()
+        jinaRecJob = viewModelScope.launch {
+            val seedQuery = buildUsageSeedQuery()
+            val fetched = app.innerTubeClient.fetchJinaSearchVideos(seedQuery)
+            if (fetched.isNotEmpty()) {
+                val existingIds = _homeState.value.videos.map { it.videoId }.toSet()
+                val unique = fetched.filterNot { it.videoId in existingIds }.ifEmpty { fetched }
+                _homeState.value = _homeState.value.copy(
+                    recommendedVideos = unique.take(12),
+                    recommendedTopic = seedQuery
+                )
+            }
+        }
+    }
+
+    private fun buildUsageSeedQuery(): String {
+        val hist = watchHistory.value
+        val favs = favorites.value
+        val searches = recentSearches.value
+
+        // Weight recent watch history + favorites channels & keywords + recent searches
+        val candidates = mutableListOf<String>()
+        if (searches.isNotEmpty()) {
+            candidates += searches.first()
+        }
+        val topChannels = (hist.take(8) + favs.take(6))
+            .map { it.channelName.trim() }
+            .filter { it.length in 3..32 && !it.equals("YouTube", ignoreCase = true) }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+        if (topChannels.isNotEmpty()) {
+            candidates += topChannels.first()
+        }
+
+        val stopWords = setOf("the", "and", "for", "with", "official", "video", "full", "song", "songs", "audio", "music", "new", "2024", "2025", "2026", "hd", "4k", "8k", "status", "shorts")
+        val titleWords = (hist.take(6) + favs.take(4))
+            .flatMap { it.title.split(Regex("[^A-Za-z0-9\u0980-\u09FF]+")) }
+            .map { it.trim() }
+            .filter { it.length >= 4 && it.lowercase() !in stopWords }
+            .groupingBy { it.lowercase() }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .take(2)
+            .map { it.key }
+        if (titleWords.isNotEmpty()) {
+            candidates += titleWords.joinToString(" ")
+        }
+
+        return candidates.firstOrNull()?.take(48) ?: "trending lofi music"
+    }
+
     fun loadMoreHome() {
         val current = _homeState.value
         val token = current.continuationToken ?: return
@@ -292,6 +356,7 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun playVideo(video: VideoItem, expandPlayer: Boolean = true) {
+        if (_homeState.value.recommendedVideos.isEmpty()) refreshUsageRecommendations()
         viewModelScope.launch { preferences.recordHistory(video) }
         playerController.playVideo(video, settings.value.preferredQualityHeight)
         if (expandPlayer) _isPlayerExpanded.value = true
