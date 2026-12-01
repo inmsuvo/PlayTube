@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.Canvas
 import kotlin.math.exp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.Velocity
@@ -367,38 +368,185 @@ fun BlurredArtworkBackdrop(
                 )
             }
         }
-        val beatFrame = LocalBeatSyncFrame.current
-        val beatGlowAlpha by animateFloatAsState(
-            targetValue = if (beatFrame.active) (beatFrame.bassLevel * 0.26f).coerceIn(0f, 0.28f) else 0f,
-            animationSpec = spring(dampingRatio = 0.85f, stiffness = 500f),
-            label = "ambientBeatGlow"
-        )
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            palette.ambientTop.copy(alpha = (0.56f - beatGlowAlpha * 0.45f).coerceIn(0.32f, 0.56f)),
-                            palette.background.copy(alpha = (0.72f - beatGlowAlpha * 0.35f).coerceIn(0.50f, 0.72f)),
+                            palette.ambientTop.copy(alpha = 0.55f),
+                            palette.background.copy(alpha = 0.78f),
                             palette.background.copy(alpha = 0.94f)
                         )
                     )
                 )
         )
-        if (beatGlowAlpha > 0.005f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                palette.primary.copy(alpha = beatGlowAlpha),
-                                palette.primaryContainer.copy(alpha = beatGlowAlpha * 0.45f),
-                                Color.Transparent
-                            )
-                        )
-                    )
+    }
+}
+
+
+
+@Composable
+fun GeminiAuroraBeatGlow(
+    active: Boolean,
+    frameProvider: () -> BeatSyncFrame,
+    modifier: Modifier = Modifier
+) {
+    // Strictly inactive & zero drawing when toggle is OFF or audio is paused
+    if (!active) return
+
+    val palette = LocalDynamicPalette.current
+
+    // Smooth 1000ms palette cross-fade across 4 distinct dynamic thumbnail colors (no hardcoded colors)
+    val blobColor1 by animateColorAsState(
+        targetValue = palette.primary,
+        animationSpec = tween(durationMillis = 1000),
+        label = "auroraColor1"
+    )
+    val blobColor2 by animateColorAsState(
+        targetValue = lerp(palette.primary, Color.White, 0.34f),
+        animationSpec = tween(durationMillis = 1100),
+        label = "auroraColor2"
+    )
+    val blobColor3 by animateColorAsState(
+        targetValue = palette.primaryContainer,
+        animationSpec = tween(durationMillis = 950),
+        label = "auroraColor3"
+    )
+    val blobColor4 by animateColorAsState(
+        targetValue = lerp(palette.ambientTop, palette.primary, 0.52f),
+        animationSpec = tween(durationMillis = 1200),
+        label = "auroraColor4"
+    )
+
+    // Continuous slow organic drift phases (no pointer input, never blocks touches)
+    val infinite = rememberInfiniteTransition(label = "geminiAuroraDrift")
+    val driftA by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * Math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 13000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "driftA"
+    )
+    val driftB by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * Math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 17500, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "driftB"
+    )
+    val driftC by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * Math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 21000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "driftC"
+    )
+
+    // Soft blur on API 31+ for seamless liquid-light blending; gradient-only fallback on lower APIs
+    val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Modifier.graphicsLayer {
+            compositingStrategy = CompositingStrategy.Offscreen
+            renderEffect = RenderEffect.createBlurEffect(72f, 72f, Shader.TileMode.CLAMP).asComposeRenderEffect()
+        }
+    } else {
+        Modifier.graphicsLayer {
+            compositingStrategy = CompositingStrategy.Offscreen
+        }
+    }
+
+    // Bass & midHigh are read strictly inside the Canvas draw lambda (zero per-frame recomposition)
+    Canvas(modifier = modifier.fillMaxSize().then(blurModifier)) {
+        val frame = frameProvider()
+        val bass = if (frame.active) frame.bassLevel.coerceIn(0f, 1f) else 0f
+        val midHigh = if (frame.active) frame.midHighLevel.coerceIn(0f, 1f) else 0f
+
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+
+        // Dim base level (~35% intensity) when bass is low; swells smoothly on bass
+        val intensity = (0.35f + bass * 0.45f).coerceIn(0.30f, 0.85f)
+        // Radius grows +10% to +25% on bass; glow reaches ~35-45% down screen
+        val radiusScale = 1.0f + bass * 0.24f
+        val verticalReach = h * (0.38f + bass * 0.07f)
+        // Subtle mids/highs boost to drift phase offset
+        val liveDrift = midHigh * 0.35f
+
+        val p1 = driftA + liveDrift
+        val p2 = driftB - liveDrift * 0.8f
+        val p3 = driftC + liveDrift * 0.6f
+
+        // 4 overlapping soft radial blobs anchored along the top edge
+        val blobs = listOf(
+            Triple(
+                Offset(w * (0.20f + 0.14f * cos(p1)), verticalReach * (0.14f + 0.10f * sin(p2)) + bass * h * 0.03f),
+                w * 0.62f * radiusScale,
+                blobColor1
+            ),
+            Triple(
+                Offset(w * (0.52f + 0.16f * sin(p2)), verticalReach * (0.20f + 0.12f * cos(p3)) + bass * h * 0.04f),
+                w * 0.68f * radiusScale,
+                blobColor2
+            ),
+            Triple(
+                Offset(w * (0.82f + 0.12f * cos(p3)), verticalReach * (0.12f + 0.11f * sin(p1)) + bass * h * 0.03f),
+                w * 0.60f * radiusScale,
+                blobColor3
+            ),
+            Triple(
+                Offset(w * (0.40f + 0.18f * sin(p3 + 1.4f)), verticalReach * (0.28f + 0.09f * cos(p1)) + bass * h * 0.05f),
+                w * 0.56f * radiusScale,
+                blobColor4
+            )
+        )
+
+        blobs.forEachIndexed { idx, (center, radius, color) ->
+            val blobAlpha = (intensity * if (idx == 1) 0.72f else 0.62f).coerceIn(0f, 0.85f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.0f to color.copy(alpha = blobAlpha),
+                        0.45f to color.copy(alpha = blobAlpha * 0.48f),
+                        0.78f to color.copy(alpha = blobAlpha * 0.14f),
+                        1.0f to Color.Transparent
+                    ),
+                    center = center,
+                    radius = radius
+                ),
+                radius = radius,
+                center = center
+            )
+        }
+
+        // Smooth bottom fade-out mask at 35-45% height so there are ZERO hard edges anywhere
+        drawRect(
+            brush = Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.Black,
+                    0.55f to Color.Black,
+                    0.82f to Color.Black.copy(alpha = 0.35f),
+                    1.0f to Color.Transparent
+                ),
+                startY = 0f,
+                endY = verticalReach * 1.15f
+            ),
+            size = Size(w, verticalReach * 1.15f),
+            blendMode = BlendMode.DstIn
+        )
+        // Clear anything below the fade region cleanly
+        if (h > verticalReach * 1.15f) {
+            drawRect(
+                color = Color.Transparent,
+                topLeft = Offset(0f, verticalReach * 1.15f),
+                size = Size(w, h - verticalReach * 1.15f),
+                blendMode = BlendMode.Clear
             )
         }
     }

@@ -226,17 +226,14 @@ fun PlayerScreen(
                 scaleY = dragScale
             }
             .clip(RoundedCornerShape(topStart = dragCorner, topEnd = dragCorner))
-            .background(palette.background)
+            .background(palette.background.copy(alpha = 0.72f))
     ) {
         val playerAmbientBackdrop = rememberLayerBackdrop {
-            drawRect(palette.background)
+            drawRect(palette.background.copy(alpha = 0.72f))
             drawContent()
         }
         Box(modifier = Modifier.fillMaxSize().layerBackdrop(playerAmbientBackdrop)) {
-            BlurredArtworkBackdrop(
-                thumbnailUrl = video.thumbnailUrl,
-                enabled = dynamicThumbnailUi
-            )
+            Box(modifier = Modifier.fillMaxSize().background(palette.background.copy(alpha = 0.25f)))
         }
         CompositionLocalProvider(LocalAmbientBackdrop provides playerAmbientBackdrop) {
         Column(

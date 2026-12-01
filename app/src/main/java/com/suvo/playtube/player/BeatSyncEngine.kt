@@ -16,6 +16,7 @@ import kotlin.math.sin
 data class BeatSyncFrame(
     val active: Boolean = false,
     val bassLevel: Float = 0f,
+    val midHighLevel: Float = 0f,
     val bands: List<Float> = List(7) { 0f }
 )
 
@@ -29,6 +30,7 @@ class BeatSyncEngine(
     private var attachedSessionId: Int = 0
     private var synthJob: Job? = null
     private var smoothedBass = 0f
+    private var smoothedMidHigh = 0f
     private val smoothedBands = FloatArray(7) { 0f }
 
     fun update(
@@ -96,9 +98,9 @@ class BeatSyncEngine(
         }
         val rawBass = ((bassSum / (bassEnd.coerceAtLeast(1) * 42f))).coerceIn(0f, 1f)
         smoothedBass = if (rawBass > smoothedBass) {
-            smoothedBass * 0.35f + rawBass * 0.65f
+            smoothedBass * 0.45f + rawBass * 0.55f
         } else {
-            smoothedBass * 0.78f + rawBass * 0.22f
+            smoothedBass * 0.88f + rawBass * 0.12f
         }
 
         // 7 log-spaced frequency bands
@@ -120,9 +122,12 @@ class BeatSyncEngine(
             next
         }
 
+        val rawMidHigh = ((outBands[2] + outBands[3] + outBands[4] + outBands[5] + outBands[6]) / 5f).coerceIn(0f, 1f)
+        smoothedMidHigh = smoothedMidHigh * 0.82f + rawMidHigh * 0.18f
         _frame.value = BeatSyncFrame(
             active = true,
             bassLevel = smoothedBass,
+            midHighLevel = smoothedMidHigh,
             bands = outBands
         )
     }
@@ -174,6 +179,7 @@ class BeatSyncEngine(
         synthJob = null
         releaseVisualizer()
         smoothedBass = 0f
+        smoothedMidHigh = 0f
         for (i in smoothedBands.indices) smoothedBands[i] = 0f
         if (_frame.value.active || _frame.value.bassLevel > 0f) {
             _frame.value = BeatSyncFrame()

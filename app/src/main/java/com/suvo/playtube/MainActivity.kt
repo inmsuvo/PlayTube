@@ -88,6 +88,7 @@ import com.suvo.playtube.ui.screens.PlayerScreen
 import com.suvo.playtube.ui.screens.SettingsScreen
 import com.suvo.playtube.ui.screens.WebSignInScreen
 import com.suvo.playtube.ui.theme.BlurredArtworkBackdrop
+import com.suvo.playtube.ui.theme.GeminiAuroraBeatGlow
 import com.suvo.playtube.ui.theme.G2SquircleShape
 import com.suvo.playtube.ui.theme.LiquidStyle
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
@@ -256,6 +257,11 @@ class MainActivity : ComponentActivity() {
                                 BlurredArtworkBackdrop(
                                     thumbnailUrl = activeThumbnail,
                                     enabled = settings.dynamicThumbnailUi
+                                )
+                                // Single shared Gemini-style Aurora Beat Glow at app root (behind all screens, mini-player & bottom nav)
+                                GeminiAuroraBeatGlow(
+                                    active = settings.beatSyncEnabled && playback.isPlaying,
+                                    frameProvider = { viewModel.playerController.beatSyncEngine.frame.value }
                                 )
                             }
 
