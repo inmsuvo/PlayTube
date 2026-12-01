@@ -457,7 +457,7 @@ fun PlayerScreen(
                     }
 
                     item(key = "actions") {
-                        LazyRow(modifier = Modifier.fillMaxWidth().horizontalFadingEdge(startFade = 12.dp, endFade = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyRow(modifier = Modifier.fillMaxWidth().horizontalFadingEdge(startFade = 12.dp, endFade = 24.dp), contentPadding = PaddingValues(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             item { ActionPill(Icons.Rounded.Headphones, if (playback.isAudioOnlyMode) "Video" else "BG Audio", playback.isAudioOnlyMode) { onToggleAudioOnly(!playback.isAudioOnlyMode) } }
                             item { ActionPill(Icons.Rounded.PictureInPictureAlt, "PiP", onClick = onEnterPip) }
                             item { ActionPill(Icons.Rounded.Share, "Share") { onShare(video) } }

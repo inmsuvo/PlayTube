@@ -53,6 +53,8 @@ import com.suvo.playtube.ui.theme.verticalFadingEdge
 import com.suvo.playtube.ui.theme.horizontalFadingEdge
 import com.suvo.playtube.ui.theme.LocalScreenBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.suvo.playtube.ui.theme.LocalAmbientBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import androidx.compose.runtime.CompositionLocalProvider
 import com.suvo.playtube.ui.theme.GlassPopupAction
@@ -184,9 +186,12 @@ fun HomeScreen(
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     val isRefreshingNow = state.isRefreshing || state.isSearching
-    val homeFeedBackdrop = rememberLayerBackdrop {
-        drawRect(Color(0xFF0A0A0D))
-        drawContent()
+    val ambientBackdrop = LocalAmbientBackdrop.current
+    val homeFeedBackdrop = rememberLayerBackdrop()
+    val topBarBackdrop = if (ambientBackdrop != null) {
+        rememberCombinedBackdrop(ambientBackdrop, homeFeedBackdrop)
+    } else {
+        homeFeedBackdrop
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -235,7 +240,7 @@ fun HomeScreen(
                         item(key = "chips_row") {
                             LazyRow(
                                 modifier = Modifier.fillMaxWidth().horizontalFadingEdge(startFade = 14.dp, endFade = 24.dp),
-                                contentPadding = PaddingValues(horizontal = PlayTubeTokens.HorizontalPadding),
+                                contentPadding = PaddingValues(horizontal = PlayTubeTokens.HorizontalPadding, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(state.chips, key = { it.title }) { chip ->
@@ -449,7 +454,7 @@ fun HomeScreen(
         }
 
         // z2 + z3: Progressive Top Bar + Inline Compact Search + Autocomplete (REAL live Kyant Liquid Glass!)
-        CompositionLocalProvider(LocalScreenBackdrop provides homeFeedBackdrop) {
+        CompositionLocalProvider(LocalScreenBackdrop provides topBarBackdrop) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
