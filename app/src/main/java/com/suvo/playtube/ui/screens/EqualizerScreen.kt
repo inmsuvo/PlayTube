@@ -49,7 +49,7 @@ import com.suvo.playtube.player.EqPresets
 import com.suvo.playtube.player.EqualizerController
 import com.suvo.playtube.player.EqualizerUiState
 import com.suvo.playtube.ui.theme.BlurredArtworkBackdrop
-import com.suvo.playtube.ui.theme.IosVerticalSlider
+import com.suvo.playtube.ui.theme.IosSlider
 import com.suvo.playtube.ui.theme.LocalAmbientBackdrop
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
 import com.suvo.playtube.ui.theme.LocalLiquidGlassBlur
@@ -58,11 +58,9 @@ import com.suvo.playtube.ui.theme.PlayTubeTheme
 import com.suvo.playtube.ui.theme.PlayTubeTokens
 import com.suvo.playtube.ui.theme.SuvoGlassIconButton
 import com.suvo.playtube.ui.theme.SuvoGlassSurface
-import com.suvo.playtube.ui.theme.SuvoLiquidSlider
 import com.suvo.playtube.ui.theme.SuvoLiquidToggle
 import com.suvo.playtube.ui.theme.rememberThumbnailDynamicPalette
 
-private val BAND_LABELS = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "6k", "8k", "12k", "16k")
 
 @Composable
 fun EqualizerRoot(onBack: () -> Unit) {
@@ -187,58 +185,18 @@ private fun EqualizerContent(
             }
         }
 
-        // 12-band equalizer
+        // 12-band equalizer (Flow-style curve editor)
         SuvoGlassSurface(
             cornerRadius = 28.dp,
             useAmbientBackdrop = true,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 14.dp).alpha(if (eq.enabled) 1f else 0.55f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ResponseCurve(eq.bandsDb, modifier = Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 6.dp))
-
-                Row(modifier = Modifier.fillMaxWidth().height(14.dp)) {
-                    eq.bandsDb.forEach { db ->
-                        Text(
-                            formatDb(db),
-                            fontSize = 8.sp,
-                            maxLines = 1,
-                            softWrap = false,
-                            textAlign = TextAlign.Center,
-                            color = if (db == 0f) MaterialTheme.colorScheme.onSurfaceVariant else palette.primary,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                Row(modifier = Modifier.fillMaxWidth().height(210.dp)) {
-                    eq.bandsDb.forEachIndexed { i, db ->
-                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                            IosVerticalSlider(
-                                value = db,
-                                onValueChange = { touch(); controller.setBand(i, it) },
-                                valueRange = -EqualizerController.MAX_BAND_DB..EqualizerController.MAX_BAND_DB,
-                                enabled = eq.enabled,
-                                pillWidth = 22.dp
-                            )
-                        }
-                    }
-                }
-
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    BAND_LABELS.forEach { label ->
-                        Text(
-                            label,
-                            fontSize = 9.sp,
-                            textAlign = TextAlign.Center,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
+            EqCurveEditor(
+                bands = eq.bandsDb,
+                onBandChange = { i, db -> touch(); controller.setBand(i, db) },
+                enabled = eq.enabled,
+                modifier = Modifier.fillMaxWidth().height(300.dp).padding(horizontal = 6.dp, vertical = 8.dp)
+            )
         }
 
         // Effects
@@ -309,49 +267,7 @@ private fun EffectSlider(
             )
             Text(valueText, style = MaterialTheme.typography.labelLarge, color = palette.primary)
         }
-        SuvoLiquidSlider(value = value, onValueChange = onChange, valueRange = range, thick = true)
-    }
-}
-
-@Composable
-private fun ResponseCurve(bands: List<Float>, modifier: Modifier = Modifier) {
-    val palette = LocalDynamicPalette.current
-    val line = lerp(palette.primary, Color.White, 0.55f)
-    Canvas(modifier = modifier) {
-        val n = bands.size
-        if (n < 2) return@Canvas
-        val w = size.width
-        val h = size.height
-        val mid = h / 2f
-        val amp = h * 0.42f
-        val pts = bands.mapIndexed { i, db ->
-            Offset(w * (i + 0.5f) / n, mid - (db / EqualizerController.MAX_BAND_DB) * amp)
-        }
-        // zero line
-        drawLine(Color.White.copy(alpha = 0.14f), Offset(0f, mid), Offset(w, mid), strokeWidth = 1.dp.toPx())
-
-        val path = Path().apply {
-            moveTo(0f, pts.first().y)
-            lineTo(pts.first().x, pts.first().y)
-            for (i in 0 until n - 1) {
-                val mx = (pts[i].x + pts[i + 1].x) / 2f
-                val my = (pts[i].y + pts[i + 1].y) / 2f
-                quadraticTo(pts[i].x, pts[i].y, mx, my)
-            }
-            lineTo(pts.last().x, pts.last().y)
-            lineTo(w, pts.last().y)
-        }
-        val fill = Path().apply {
-            addPath(path)
-            lineTo(w, h)
-            lineTo(0f, h)
-            close()
-        }
-        drawPath(
-            fill,
-            Brush.verticalGradient(listOf(line.copy(alpha = 0.28f), Color.Transparent))
-        )
-        drawPath(path, line, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
+        IosSlider(value = value, onValueChange = onChange, valueRange = range)
     }
 }
 
