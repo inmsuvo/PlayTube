@@ -98,6 +98,7 @@ data class DownloadRecord(
 data class AppSettings(
     val uiThemeStyle: UiThemeStyle = UiThemeStyle.LIQUID_GLASS,
     val feedLayoutMode: FeedLayoutMode = FeedLayoutMode.GRID,
+    val upNextLayoutMode: FeedLayoutMode = FeedLayoutMode.LIST,
     val dynamicThumbnailUi: Boolean = true,
     val liquidGlassBlur: Boolean = false,
     val userDisplayName: String = "",

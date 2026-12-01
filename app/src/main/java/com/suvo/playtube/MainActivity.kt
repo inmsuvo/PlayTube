@@ -330,6 +330,11 @@ class MainActivity : ComponentActivity() {
                                         localPlaylists = localPlaylists,
                                         isFullscreen = isFullscreen,
                                         dynamicThumbnailUi = settings.dynamicThumbnailUi,
+                                        upNextLayoutMode = settings.upNextLayoutMode,
+                                        onToggleUpNextLayout = {
+                                            val next = if (settings.upNextLayoutMode == FeedLayoutMode.GRID) FeedLayoutMode.LIST else FeedLayoutMode.GRID
+                                            viewModel.setUpNextLayoutMode(next)
+                                        },
                                         onToggleFullscreen = {
                                             isFullscreen = !isFullscreen
                                             applyFullscreen(isFullscreen)

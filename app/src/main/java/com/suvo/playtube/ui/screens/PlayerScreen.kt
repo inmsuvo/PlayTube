@@ -107,6 +107,7 @@ import com.suvo.playtube.R
 import androidx.compose.foundation.shape.RoundedCornerShape
 import android.view.LayoutInflater
 import coil.compose.AsyncImage
+import com.suvo.playtube.data.model.FeedLayoutMode
 import com.suvo.playtube.data.model.LocalPlaylist
 import com.suvo.playtube.data.model.StreamOption
 import com.suvo.playtube.data.model.VideoItem
@@ -141,6 +142,8 @@ fun PlayerScreen(
     localPlaylists: List<LocalPlaylist>,
     isFullscreen: Boolean,
     dynamicThumbnailUi: Boolean = true,
+    upNextLayoutMode: FeedLayoutMode = FeedLayoutMode.LIST,
+    onToggleUpNextLayout: () -> Unit = {},
     onToggleFullscreen: () -> Unit,
     onCollapse: () -> Unit,
     onRetry: () -> Unit,
@@ -170,7 +173,9 @@ fun PlayerScreen(
     var controlsLocked by remember { mutableStateOf(false) }
     var seekFeedback by remember { mutableStateOf<String?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    var upNextGridMode by rememberSaveable { mutableStateOf(false) }
+    val upNextGridMode = upNextLayoutMode == FeedLayoutMode.GRID
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubPositionMs by remember { mutableFloatStateOf(0f) }
 
     // Keep screen awake while watching video (allow sleep in Background Audio mode)
     val hostView = LocalView.current
@@ -186,12 +191,15 @@ fun PlayerScreen(
         animationSpec = spring(0.75f, 380f),
         label = "playerDragY"
     )
-    val dragScale = (1f - (animatedOffsetY.coerceAtLeast(0f) / 1800f)).coerceIn(0.88f, 1f)
+    val dragScale = if (isFullscreen) 1f else (1f - (animatedOffsetY.coerceAtLeast(0f) / 1800f)).coerceIn(0.88f, 1f)
     val dragUpProgress = ((-animatedOffsetY).coerceAtLeast(0f) / 180f).coerceIn(0f, 1f)
     val videoUpScale = 1f + dragUpProgress * 0.10f
+    val fsDownProgress = if (isFullscreen) (animatedOffsetY.coerceAtLeast(0f) / 240f).coerceIn(0f, 1f) else 0f
+    val fsDownScale = 1f - fsDownProgress * 0.14f
+    val fsDownCorner = (fsDownProgress * 24f).dp
 
-    LaunchedEffect(controlsVisible, playback.isPlaying) {
-        if (controlsVisible && playback.isPlaying) {
+    LaunchedEffect(controlsVisible, playback.isPlaying, isScrubbing) {
+        if (controlsVisible && playback.isPlaying && !isScrubbing) {
             delay(3500L)
             controlsVisible = false
         }
@@ -211,7 +219,7 @@ fun PlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
-                translationY = animatedOffsetY.coerceAtLeast(0f)
+                translationY = if (isFullscreen) 0f else animatedOffsetY.coerceAtLeast(0f)
                 scaleX = dragScale
                 scaleY = dragScale
             }
@@ -244,8 +252,13 @@ fun PlayerScreen(
                             scaleX = videoUpScale
                             scaleY = videoUpScale
                             translationY = animatedOffsetY * 0.18f
+                        } else if (isFullscreen && fsDownProgress > 0f) {
+                            scaleX = fsDownScale
+                            scaleY = fsDownScale
+                            translationY = animatedOffsetY * 0.45f
                         }
                     }
+                    .then(if (isFullscreen && fsDownProgress > 0f) Modifier.clip(RoundedCornerShape(fsDownCorner)) else Modifier)
                     .background(Color.Black)
                     .pointerInput(controlsLocked) {
                         detectTapGestures(
@@ -271,6 +284,8 @@ fun PlayerScreen(
                                 totalDrag += dragAmount
                                 if (!isFullscreen) {
                                     dragOffsetY = totalDrag.coerceIn(-220f, 420f)
+                                } else if (totalDrag > 0f) {
+                                    dragOffsetY = totalDrag.coerceIn(0f, 340f)
                                 }
                             },
                             onDragEnd = {
@@ -402,19 +417,38 @@ fun PlayerScreen(
                             Column(modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
                                 val dur = playback.durationMs.coerceAtLeast(1L)
                                 val bufFrac = (playback.bufferedMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+                                val displayedPosMs = if (isScrubbing) scrubPositionMs.toLong() else playback.positionMs
+                                val deltaSec = ((displayedPosMs - playback.positionMs) / 1000L)
+                                val deltaText = if (isScrubbing && deltaSec != 0L) {
+                                    val sign = if (deltaSec > 0) "+" else "-"
+                                    val absSec = kotlin.math.abs(deltaSec)
+                                    " ($sign${absSec / 60}:${"%02d".format(absSec % 60)})"
+                                } else ""
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("${formatTimeMs(playback.positionMs)} / ${formatTimeMs(playback.durationMs)}", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                                    Text(
+                                        text = "${formatTimeMs(displayedPosMs)}$deltaText / ${formatTimeMs(playback.durationMs)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isScrubbing) palette.primary else Color.White
+                                    )
                                     IconButton(onClick = onToggleFullscreen, modifier = Modifier.size(32.dp)) {
                                         Icon(if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, contentDescription = "Fullscreen", tint = Color.White)
                                     }
                                 }
                                 SuvoLiquidSlider(
-                                    value = playback.positionMs.toFloat(),
-                                    onValueChange = { onSeekTo(it.toLong()) },
+                                    value = if (isScrubbing) scrubPositionMs else playback.positionMs.toFloat(),
+                                    onValueChange = { newVal ->
+                                        isScrubbing = true
+                                        scrubPositionMs = newVal
+                                    },
+                                    onValueChangeFinished = {
+                                        val targetMs = scrubPositionMs.toLong().coerceIn(0L, dur)
+                                        isScrubbing = false
+                                        onSeekTo(targetMs)
+                                    },
                                     valueRange = 0f..dur.toFloat(),
                                     bufferedFraction = bufFrac
                                 )
@@ -604,7 +638,7 @@ fun PlayerScreen(
                                 cornerRadius = PlayTubeTokens.PillRadius,
                                 useAmbientBackdrop = true,
                                 liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                                onClick = { upNextGridMode = !upNextGridMode }
+                                onClick = onToggleUpNextLayout
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
