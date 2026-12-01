@@ -351,9 +351,6 @@ class MainActivity : ComponentActivity() {
                                         onPlayYoutubePlaylist = { viewModel.playYoutubePlaylist(it) },
                                         onCreatePlaylist = { viewModel.createPlaylist(it) },
                                         onDeletePlaylist = viewModel::deletePlaylist,
-                                        onRenamePlaylist = viewModel::renamePlaylist,
-                                        onRemoveFromPlaylist = viewModel::removeVideoFromPlaylist,
-                                        onToggleFavorite = viewModel::toggleFavorite,
                                         onDeleteDownload = viewModel::removeDownload
                                     )
                                     else -> SettingsScreen(
@@ -396,8 +393,6 @@ class MainActivity : ComponentActivity() {
                                         sleepState = sleepState,
                                         sleepManager = viewModel.playerController.sleepTimerManager,
                                         isFavorite = playback.currentVideo?.videoId in favoriteIds,
-                                        isSignedIn = settings.isSignedIn,
-                                        onOpenSignIn = { viewModel.openWebSignIn() },
                                         localPlaylists = localPlaylists,
                                         isFullscreen = isFullscreen,
                                         dynamicThumbnailUi = settings.dynamicThumbnailUi,

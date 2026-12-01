@@ -165,11 +165,6 @@ data class OverlaySheetRequest(
     val content: @Composable () -> Unit
 )
 
-data class OverlayDialogRequest(
-    val title: String,
-    val content: @Composable () -> Unit
-)
-
 data class GlassPopupAction(
     val label: String,
     val icon: ImageVector,
@@ -188,33 +183,22 @@ class OverlayHostState {
         private set
     var activePopup by mutableStateOf<AnchoredPopupRequest?>(null)
         private set
-    var activeDialog by mutableStateOf<OverlayDialogRequest?>(null)
-        private set
 
-    val isShowing: Boolean get() = activeSheet != null || activePopup != null || activeDialog != null
+    val isShowing: Boolean get() = activeSheet != null || activePopup != null
 
     fun showSheet(title: String, content: @Composable () -> Unit) {
         activePopup = null
-        activeDialog = null
         activeSheet = OverlaySheetRequest(title, content)
     }
 
     fun showPopup(anchorInWindow: Offset, actions: List<GlassPopupAction>) {
         activeSheet = null
-        activeDialog = null
         activePopup = AnchoredPopupRequest(anchorInWindow, actions)
-    }
-
-    fun showDialog(title: String, content: @Composable () -> Unit) {
-        activeSheet = null
-        activePopup = null
-        activeDialog = OverlayDialogRequest(title, content)
     }
 
     fun dismiss() {
         activeSheet = null
         activePopup = null
-        activeDialog = null
     }
 }
 
@@ -788,16 +772,12 @@ fun RootGlassSheetHost(
 ) {
     val sheet = host.activeSheet
     val popup = host.activePopup
-    val dialog = host.activeDialog
 
     if (popup != null) {
         AnchoredLiquidPopupOverlay(request = popup, onDismiss = { host.dismiss() })
     }
     if (sheet != null) {
         DraggableLiquidBottomSheet(request = sheet, onDismiss = { host.dismiss() })
-    }
-    if (dialog != null) {
-        DraggableLiquidDialog(request = dialog, onDismiss = { host.dismiss() })
     }
 }
 
@@ -1055,132 +1035,6 @@ private fun DraggableLiquidBottomSheet(
                 request.content()
             }
             Spacer(modifier = Modifier.height(8.dp))
-        }
-    }
-}
-
-
-@Composable
-private fun DraggableLiquidDialog(
-    request: OverlayDialogRequest,
-    onDismiss: () -> Unit
-) {
-    val palette = LocalDynamicPalette.current
-    val backdrop = LocalScreenBackdrop.current
-    val glassBlurEnabled = LocalLiquidGlassBlur.current
-    val style = LocalUiThemeStyle.current
-    val density = LocalDensity.current
-    val shape = remember { RoundedCornerShape(28.dp) }
-
-    var entered by remember(request) { mutableStateOf(false) }
-    var dragOffsetY by remember(request) { mutableFloatStateOf(0f) }
-    var isDragging by remember(request) { mutableStateOf(false) }
-    LaunchedEffect(request) { entered = true }
-
-    val animatedOffsetY by animateFloatAsState(
-        targetValue = if (!entered) with(density) { 80.dp.toPx() } else dragOffsetY,
-        animationSpec = if (isDragging) spring(stiffness = 2000f) else spring(dampingRatio = 0.82f, stiffness = 420f),
-        label = "dialogSlideY"
-    )
-    val enterScale by animateFloatAsState(
-        targetValue = if (entered) 1f else 0.92f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 380f),
-        label = "dialogScale"
-    )
-    val scrimAlpha by animateFloatAsState(
-        targetValue = if (entered) {
-            (1f - (kotlin.math.abs(dragOffsetY) / 480f).coerceIn(0f, 0.85f)) * 0.50f
-        } else 0f,
-        label = "dialogScrim"
-    )
-    val dismissThresholdPx = with(density) { 90.dp.toPx() }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = scrimAlpha))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        val panelMod = if (style == UiThemeStyle.LIQUID_GLASS && backdrop != null) {
-            Modifier
-                .fillMaxWidth(0.88f)
-                .graphicsLayer {
-                    translationY = animatedOffsetY
-                    scaleX = enterScale
-                    scaleY = enterScale
-                    alpha = (1f - (kotlin.math.abs(dragOffsetY) / 500f).coerceIn(0f, 0.6f)).coerceAtLeast(0.35f)
-                }
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shape = { shape },
-                    effects = {
-                        vibrancy()
-                        if (glassBlurEnabled) {
-                            blur(16.dp.toPx())
-                        }
-                        lens(
-                            refractionHeight = 18.dp.toPx(),
-                            refractionAmount = 36.dp.toPx(),
-                            depthEffect = true,
-                            chromaticAberration = true
-                        )
-                    },
-                    onDrawSurface = {
-                        drawRect(Color(0xFF0E0E13).copy(alpha = if (glassBlurEnabled) 0.50f else 0.32f))
-                    }
-                )
-                .clip(shape)
-        } else {
-            Modifier
-                .fillMaxWidth(0.88f)
-                .graphicsLayer {
-                    translationY = animatedOffsetY
-                    scaleX = enterScale
-                    scaleY = enterScale
-                }
-                .clip(shape)
-                .background(palette.surfaceHigh.copy(alpha = 0.96f))
-                .border(0.8.dp, Color.White.copy(alpha = 0.12f), shape)
-        }
-
-        Column(
-            modifier = panelMod
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {}
-                )
-                .pointerInput(request) {
-                    detectVerticalDragGestures(
-                        onDragStart = { isDragging = true },
-                        onVerticalDrag = { _, dragAmount ->
-                            dragOffsetY += dragAmount
-                        },
-                        onDragEnd = {
-                            isDragging = false
-                            if (kotlin.math.abs(dragOffsetY) > dismissThresholdPx) onDismiss()
-                            else dragOffsetY = 0f
-                        },
-                        onDragCancel = {
-                            isDragging = false
-                            dragOffsetY = 0f
-                        }
-                    )
-                }
-                .padding(horizontal = 20.dp, vertical = 22.dp)
-        ) {
-            Text(
-                text = request.title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            request.content()
         }
     }
 }

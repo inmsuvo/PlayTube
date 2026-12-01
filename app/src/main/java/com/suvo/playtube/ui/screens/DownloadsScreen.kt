@@ -21,12 +21,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -72,25 +70,14 @@ fun DownloadsScreen(
     onPlayYoutubePlaylist: (String) -> Unit,
     onCreatePlaylist: (String) -> Unit,
     onDeletePlaylist: (String) -> Unit,
-    onRenamePlaylist: (String, String) -> Unit = { _, _ -> },
-    onRemoveFromPlaylist: (String, String) -> Unit = { _, _ -> },
-    onToggleFavorite: (VideoItem) -> Unit = {},
     onDeleteDownload: (String) -> Unit
 ) {
     val palette = LocalDynamicPalette.current
     val overlayHost = LocalOverlayHost.current
-    var expandedFavorites by remember { mutableStateOf(false) }
-    var expandedPlaylistId by remember { mutableStateOf<String?>(null) }
-
-    val openCreateDialog: () -> Unit = {
-        overlayHost.showDialog("New Playlist") {
+    val openCreateSheet: () -> Unit = {
+        overlayHost.showSheet("Create Playlist") {
             var name by remember { mutableStateOf("") }
-            SuvoGlassSurface(
-                cornerRadius = PlayTubeTokens.FieldRadius,
-                elevated = true,
-                useAmbientBackdrop = true,
-                modifier = Modifier.fillMaxWidth().height(52.dp)
-            ) {
+            SuvoGlassSurface(cornerRadius = PlayTubeTokens.FieldRadius, elevated = true, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                 Box(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
                     if (name.isEmpty()) {
                         Text("Playlist name...", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -105,33 +92,20 @@ fun DownloadsScreen(
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(16.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SuvoGlassSurface(
-                    cornerRadius = PlayTubeTokens.PillRadius,
-                    elevated = true,
-                    useAmbientBackdrop = true,
-                    liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                    onClick = { overlayHost.dismiss() },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleSmall, modifier = Modifier.align(Alignment.Center).padding(vertical = 14.dp))
-                }
-                SuvoGlassSurface(
-                    cornerRadius = PlayTubeTokens.PillRadius,
-                    elevated = true,
-                    useAmbientBackdrop = true,
-                    liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                    onClick = {
-                        if (name.isNotBlank()) {
-                            onCreatePlaylist(name)
-                            overlayHost.dismiss()
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("OK", color = palette.primary, style = MaterialTheme.typography.titleSmall, modifier = Modifier.align(Alignment.Center).padding(vertical = 14.dp))
-                }
+            Spacer(modifier = Modifier.height(12.dp))
+            SuvoGlassSurface(
+                cornerRadius = PlayTubeTokens.PillRadius,
+                elevated = true,
+                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
+                onClick = {
+                    if (name.isNotBlank()) {
+                        onCreatePlaylist(name)
+                        overlayHost.dismiss()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Create Playlist", color = palette.primary, style = MaterialTheme.typography.titleSmall, modifier = Modifier.align(Alignment.Center).padding(14.dp))
             }
         }
     }
@@ -157,19 +131,19 @@ fun DownloadsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Library", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
-                    SuvoGlassIconButton(onClick = { openCreateDialog() }) {
+                    SuvoGlassIconButton(onClick = { openCreateSheet() }) {
                         Icon(Icons.Rounded.Add, contentDescription = "New Playlist", tint = palette.primary)
                     }
                 }
             }
 
-            // Favorites — expand to browse full list without playing
+            // Favorites Hero Card (like SimpMusic Library!)
             item {
                 SuvoGlassSurface(
                     cornerRadius = PlayTubeTokens.CardRadius,
                     elevated = true,
                     liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                    onClick = { if (favorites.isNotEmpty()) expandedFavorites = !expandedFavorites },
+                    onClick = { if (favorites.isNotEmpty()) onPlayPlaylist(favorites) },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(modifier = Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -183,27 +157,15 @@ fun DownloadsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Favorites", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                             Text(
-                                text = if (favorites.isEmpty()) "Tap the heart on any video to save it here"
-                                else "${favorites.size} favorite videos • Tap to ${if (expandedFavorites) "collapse" else "browse"}",
+                                text = if (favorites.isEmpty()) "Tap the heart on any video to save it here" else "${favorites.size} favorite videos • Tap to play all",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         if (favorites.isNotEmpty()) {
-                            IconButton(onClick = { onPlayPlaylist(favorites) }) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play all", tint = palette.primary)
-                            }
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = palette.primary)
                         }
                     }
-                }
-            }
-            if (expandedFavorites) {
-                items(favorites, key = { "fav_${it.videoId}" }) { video ->
-                    LibraryVideoRow(
-                        video = video,
-                        onPlay = { onPlayVideo(video) },
-                        onRemove = { onToggleFavorite(video) }
-                    )
                 }
             }
 
@@ -228,99 +190,26 @@ fun DownloadsScreen(
             if (localPlaylists.isNotEmpty()) {
                 item { Text("Your Playlists", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground) }
                 items(localPlaylists, key = { it.id }) { pl ->
-                    val expanded = expandedPlaylistId == pl.id
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        SuvoGlassSurface(
-                            cornerRadius = PlayTubeTokens.RowRadius,
-                            liquidStyle = LiquidStyle(pressScale = 3.dp, maxDragScale = 3.dp),
-                            onClick = { expandedPlaylistId = if (expanded) null else pl.id },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier.size(48.dp).clip(G2SquircleShape(14.dp)).background(palette.surfaceHigh),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null, tint = palette.primary)
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(pl.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                                    Text(
-                                        "${pl.videos.size} videos • Tap to ${if (expanded) "collapse" else "browse"}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                if (pl.videos.isNotEmpty()) {
-                                    IconButton(onClick = { onPlayPlaylist(pl.videos) }) {
-                                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Play all", tint = palette.primary)
-                                    }
-                                }
-                                IconButton(onClick = {
-                                    overlayHost.showDialog("Rename Playlist") {
-                                        var name by remember { mutableStateOf(pl.name) }
-                                        SuvoGlassSurface(
-                                            cornerRadius = PlayTubeTokens.FieldRadius,
-                                            elevated = true,
-                                            useAmbientBackdrop = true,
-                                            modifier = Modifier.fillMaxWidth().height(52.dp)
-                                        ) {
-                                            Box(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
-                                                BasicTextField(
-                                                    value = name,
-                                                    onValueChange = { name = it },
-                                                    singleLine = true,
-                                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                                                    cursorBrush = SolidColor(palette.primary),
-                                                    modifier = Modifier.fillMaxWidth()
-                                                )
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.height(16.dp))
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                            SuvoGlassSurface(
-                                                cornerRadius = PlayTubeTokens.PillRadius,
-                                                elevated = true,
-                                                useAmbientBackdrop = true,
-                                                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                                                onClick = { overlayHost.dismiss() },
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleSmall, modifier = Modifier.align(Alignment.Center).padding(vertical = 14.dp))
-                                            }
-                                            SuvoGlassSurface(
-                                                cornerRadius = PlayTubeTokens.PillRadius,
-                                                elevated = true,
-                                                useAmbientBackdrop = true,
-                                                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                                                onClick = {
-                                                    if (name.isNotBlank()) {
-                                                        onRenamePlaylist(pl.id, name)
-                                                        overlayHost.dismiss()
-                                                    }
-                                                },
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                Text("Save", color = palette.primary, style = MaterialTheme.typography.titleSmall, modifier = Modifier.align(Alignment.Center).padding(vertical = 14.dp))
-                                            }
-                                        }
-                                    }
-                                }) {
-                                    Icon(Icons.Rounded.Edit, contentDescription = "Rename", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                IconButton(onClick = { onDeletePlaylist(pl.id) }) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
+                    SuvoGlassSurface(
+                        cornerRadius = PlayTubeTokens.RowRadius,
+                        liquidStyle = LiquidStyle(pressScale = 3.dp, maxDragScale = 3.dp),
+                        onClick = { if (pl.videos.isNotEmpty()) onPlayPlaylist(pl.videos) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier.size(48.dp).clip(G2SquircleShape(14.dp)).background(palette.surfaceHigh),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.PlaylistPlay, contentDescription = null, tint = palette.primary)
                             }
-                        }
-                        if (expanded) {
-                            pl.videos.forEach { video ->
-                                LibraryVideoRow(
-                                    video = video,
-                                    onPlay = { onPlayVideo(video) },
-                                    onRemove = { onRemoveFromPlaylist(pl.id, video.videoId) }
-                                )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(pl.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                                Text("${pl.videos.size} videos", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            IconButton(onClick = { onDeletePlaylist(pl.id) }) {
+                                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -420,39 +309,3 @@ fun DownloadsScreen(
 
     }
 }
-
-
-@Composable
-private fun LibraryVideoRow(
-    video: VideoItem,
-    onPlay: () -> Unit,
-    onRemove: () -> Unit
-) {
-    val palette = LocalDynamicPalette.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
-            .clip(G2SquircleShape(12.dp))
-            .background(palette.surfaceLow.copy(alpha = 0.55f))
-            .clickable(onClick = onPlay)
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AsyncImage(
-            model = video.thumbnailUrl,
-            contentDescription = video.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(width = 72.dp, height = 42.dp).clip(G2SquircleShape(8.dp))
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(video.title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(video.channelName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-        }
-        IconButton(onClick = onRemove) {
-            Icon(Icons.Rounded.Close, contentDescription = "Remove", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-

@@ -46,12 +46,7 @@ import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.rounded.NotificationsOff
-import androidx.compose.material.icons.rounded.NotificationsNone
-import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.ThumbDown
-import androidx.compose.material.icons.rounded.ThumbUp
+import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.SkipNext
@@ -143,8 +138,6 @@ fun PlayerScreen(
     sleepState: SleepTimerState,
     sleepManager: SleepTimerManager,
     isFavorite: Boolean,
-    isSignedIn: Boolean = false,
-    onOpenSignIn: () -> Unit = {},
     localPlaylists: List<LocalPlaylist>,
     isFullscreen: Boolean,
     dynamicThumbnailUi: Boolean = true,
@@ -519,57 +512,6 @@ fun PlayerScreen(
                                 )
                             }
                         }
-                        // Like / Dislike / Subscribe / Bell
-                        var liked by remember(video.videoId) { mutableStateOf(false) }
-                        var disliked by remember(video.videoId) { mutableStateOf(false) }
-                        var subscribed by remember(video.channelName) { mutableStateOf(false) }
-                        var bellOn by remember(video.channelName) { mutableStateOf(false) }
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ActionPill(
-                                Icons.Rounded.ThumbUp,
-                                if (liked) "Liked" else "Like",
-                                active = liked
-                            ) {
-                                if (!isSignedIn) onOpenSignIn()
-                                else {
-                                    liked = !liked
-                                    if (liked) disliked = false
-                                    if (liked && !isFavorite) onToggleFavorite(video)
-                                }
-                            }
-                            ActionPill(
-                                Icons.Rounded.ThumbDown,
-                                if (disliked) "Disliked" else "Dislike",
-                                active = disliked
-                            ) {
-                                if (!isSignedIn) onOpenSignIn()
-                                else {
-                                    disliked = !disliked
-                                    if (disliked) liked = false
-                                }
-                            }
-                            ActionPill(
-                                Icons.Rounded.Favorite,
-                                if (subscribed) "Subscribed" else "Subscribe",
-                                active = subscribed
-                            ) {
-                                if (!isSignedIn) onOpenSignIn()
-                                else subscribed = !subscribed
-                            }
-                            ActionPill(
-                                if (bellOn) Icons.Rounded.Notifications else Icons.Rounded.NotificationsNone,
-                                if (bellOn) "Alerts on" else "Alerts",
-                                active = bellOn
-                            ) {
-                                if (!isSignedIn) onOpenSignIn()
-                                else bellOn = !bellOn
-                            }
-                        }
                     }
 
                     item(key = "actions") {
@@ -578,12 +520,12 @@ fun PlayerScreen(
                             item { ActionPill(Icons.Rounded.PictureInPictureAlt, "PiP", onClick = onEnterPip) }
                             item { ActionPill(Icons.Rounded.Share, "Share") { onShare(video) } }
                             item {
-                                AnchoredActionPill(Icons.AutoMirrored.Rounded.PlaylistAdd, "Save") { anchor ->
+                                AnchoredActionPill(Icons.Rounded.PlaylistAdd, "Save") { anchor ->
                                     val actions = buildList {
                                         add(
                                             GlassPopupAction(
                                                 label = "+ New Playlist",
-                                                icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                                icon = Icons.Rounded.PlaylistAdd,
                                                 tint = palette.primary,
                                                 onClick = { onCreateQuickPlaylist("My Mix #${localPlaylists.size + 1}", video) }
                                             )
@@ -592,7 +534,7 @@ fun PlayerScreen(
                                             add(
                                                 GlassPopupAction(
                                                     label = "${pl.name} (${pl.videos.size})",
-                                                    icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                                    icon = Icons.Rounded.PlaylistAdd,
                                                     tint = Color.White,
                                                     onClick = { onAddToPlaylist(pl.id, video) }
                                                 )
