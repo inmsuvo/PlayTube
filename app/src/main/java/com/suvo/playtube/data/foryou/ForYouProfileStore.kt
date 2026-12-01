@@ -91,8 +91,8 @@ object ForYouProfileStore {
         val strongPlayed = played5.filter { it.durationSec <= 0L || computeWatchRatio(it.durationSec, it.watchedSec) >= 0.15 }
         for (p in strongPlayed) {
             val words = p.title
-                .replace(Regex("[^A-Za-z0-9\u0980-\u09FF\u0900-\u097F\s]"), " ")
-                .split(Regex("\s+"))
+                .replace(Regex("[^A-Za-z0-9\\u0980-\\u09FF\\u0900-\\u097F\\s]"), " ")
+                .split(Regex("""\s+"""))
                 .filter { it.length >= 3 && it.lowercase() !in stopWords }
                 .take(3)
             val kw = words.joinToString(" ").trim()
@@ -104,8 +104,8 @@ object ForYouProfileStore {
 
         for (f in fav5) {
             val words = f.title
-                .replace(Regex("[^A-Za-z0-9\u0980-\u09FF\u0900-\u097F\s]"), " ")
-                .split(Regex("\s+"))
+                .replace(Regex("[^A-Za-z0-9\\u0980-\\u09FF\\u0900-\\u097F\\s]"), " ")
+                .split(Regex("""\s+"""))
                 .filter { it.length >= 3 && it.lowercase() !in stopWords }
                 .take(3)
             val kw = words.joinToString(" ").trim()

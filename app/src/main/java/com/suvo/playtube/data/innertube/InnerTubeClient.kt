@@ -172,7 +172,7 @@ class InnerTubeClient(
 
         // Fallback: split lines/commas
         return cleaned.lines()
-            .map { it.replace(Regex("^[-*•\d.)\s]+"), "").trim().trim('"', '\'', ',') }
+            .map { it.replace(Regex("""^[-*•\d.)\s]+"""), "").trim().trim('"', '\'', ',') }
             .filter { it.length in 2..60 }
             .distinct()
             .take(3)

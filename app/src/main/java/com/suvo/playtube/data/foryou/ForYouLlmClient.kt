@@ -145,7 +145,7 @@ Rules:
         val normalized = candidates.map { raw ->
             raw.trim()
                 .replace(Regex("""[#"\'`.,!?;:()\[\]]"""), " ")
-                .replace(Regex("\s+"), " ")
+                .replace(Regex("""\s+"""), " ")
                 .trim()
         }
 
