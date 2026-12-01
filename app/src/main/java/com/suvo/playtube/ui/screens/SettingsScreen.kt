@@ -26,8 +26,8 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Palette
@@ -239,9 +239,9 @@ fun SettingsScreen(
 
                     ModernToggleRow(
                         icon = Icons.Rounded.GraphicEq,
-                        iconBg = Color(0xFFFF5F6D),
-                        title = "Beat Sync Animation",
-                        subtitle = "Pulse and glow with the music",
+                        iconBg = Color(0xFFF59E0B),
+                        title = "Beat Sync Glow",
+                        subtitle = "Thumbnail-colored glow that pulses with the bass",
                         checked = settings.beatSyncEnabled,
                         onCheckedChange = onToggleBeatSync
                     )

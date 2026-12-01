@@ -48,7 +48,6 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.foundation.Canvas
 import kotlin.math.exp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.Velocity
@@ -123,7 +122,6 @@ import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.suvo.playtube.data.model.UiThemeStyle
-import com.suvo.playtube.player.BeatSyncFrame
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -155,7 +153,11 @@ data class DynamicPaletteColors(
     val surfaceHigh: Color = Color(0xFF2F2A21),
     val surfaceHighest: Color = Color(0xFF3A342B),
     val ambientTop: Color = Color(0xFF2D2414),
-    val glassSurface: Color = Color(0xB82F2A21)
+    val glassSurface: Color = Color(0xB82F2A21),
+    val glow1: Color = Color(0xFFEAC16C),
+    val glow2: Color = Color(0xFFFFD98A),
+    val glow3: Color = Color(0xFFC98A3A),
+    val glow4: Color = Color(0xFFB8732A)
 )
 
 data class OverlaySheetRequest(
@@ -205,7 +207,6 @@ val LocalDynamicPalette = staticCompositionLocalOf { DynamicPaletteColors() }
 val LocalScreenBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 val LocalAmbientBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 val LocalLiquidGlassBlur = staticCompositionLocalOf { false }
-val LocalBeatSyncFrame = staticCompositionLocalOf { BeatSyncFrame() }
 val LocalOverlayHost = staticCompositionLocalOf<OverlayHostState> { error("No OverlayHostState provided") }
 
 class G2SquircleShape(private val radius: Dp) : Shape {
@@ -299,7 +300,25 @@ fun PlayTubeTheme(
     val ambientTop by animateColorAsState(target.ambientTop, tween(450), label = "ambTop")
     val glassSurface by animateColorAsState(target.glassSurface, tween(450), label = "glass")
 
-    val smooth = DynamicPaletteColors(primary, primaryContainer, background, surfaceLow, surfaceHigh, surfaceHighest, ambientTop, glassSurface)
+    val glow1 by animateColorAsState(target.glow1, tween(1000), label = "glow1")
+    val glow2 by animateColorAsState(target.glow2, tween(1000), label = "glow2")
+    val glow3 by animateColorAsState(target.glow3, tween(1000), label = "glow3")
+    val glow4 by animateColorAsState(target.glow4, tween(1000), label = "glow4")
+
+    val smooth = DynamicPaletteColors(
+        primary = primary,
+        primaryContainer = primaryContainer,
+        background = background,
+        surfaceLow = surfaceLow,
+        surfaceHigh = surfaceHigh,
+        surfaceHighest = surfaceHighest,
+        ambientTop = ambientTop,
+        glassSurface = glassSurface,
+        glow1 = glow1,
+        glow2 = glow2,
+        glow3 = glow3,
+        glow4 = glow4
+    )
 
     val colorScheme = if (style == UiThemeStyle.MATERIAL_COMPOSE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         dynamicDarkColorScheme(context).copy(
@@ -381,174 +400,6 @@ fun BlurredArtworkBackdrop(
                     )
                 )
         )
-    }
-}
-
-
-
-@Composable
-fun GeminiAuroraBeatGlow(
-    active: Boolean,
-    frameProvider: () -> BeatSyncFrame,
-    modifier: Modifier = Modifier
-) {
-    // Strictly inactive & zero drawing when toggle is OFF or audio is paused
-    if (!active) return
-
-    val palette = LocalDynamicPalette.current
-
-    // Smooth 1000ms palette cross-fade across 4 distinct dynamic thumbnail colors (no hardcoded colors)
-    val blobColor1 by animateColorAsState(
-        targetValue = palette.primary,
-        animationSpec = tween(durationMillis = 1000),
-        label = "auroraColor1"
-    )
-    val blobColor2 by animateColorAsState(
-        targetValue = lerp(palette.primary, Color.White, 0.34f),
-        animationSpec = tween(durationMillis = 1100),
-        label = "auroraColor2"
-    )
-    val blobColor3 by animateColorAsState(
-        targetValue = palette.primaryContainer,
-        animationSpec = tween(durationMillis = 950),
-        label = "auroraColor3"
-    )
-    val blobColor4 by animateColorAsState(
-        targetValue = lerp(palette.ambientTop, palette.primary, 0.52f),
-        animationSpec = tween(durationMillis = 1200),
-        label = "auroraColor4"
-    )
-
-    // Continuous slow organic drift phases (no pointer input, never blocks touches)
-    val infinite = rememberInfiniteTransition(label = "geminiAuroraDrift")
-    val driftA by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 13000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "driftA"
-    )
-    val driftB by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 17500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "driftB"
-    )
-    val driftC by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 21000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "driftC"
-    )
-
-    // Soft blur on API 31+ for seamless liquid-light blending; gradient-only fallback on lower APIs
-    val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        Modifier.graphicsLayer {
-            compositingStrategy = CompositingStrategy.Offscreen
-            renderEffect = RenderEffect.createBlurEffect(72f, 72f, Shader.TileMode.CLAMP).asComposeRenderEffect()
-        }
-    } else {
-        Modifier.graphicsLayer {
-            compositingStrategy = CompositingStrategy.Offscreen
-        }
-    }
-
-    // Bass & midHigh are read strictly inside the Canvas draw lambda (zero per-frame recomposition)
-    Canvas(modifier = modifier.fillMaxSize().then(blurModifier)) {
-        val frame = frameProvider()
-        val bass = if (frame.active) frame.bassLevel.coerceIn(0f, 1f) else 0f
-        val midHigh = if (frame.active) frame.midHighLevel.coerceIn(0f, 1f) else 0f
-
-        val w = size.width
-        val h = size.height
-        if (w <= 0f || h <= 0f) return@Canvas
-
-        // Dim base level (~35% intensity) when bass is low; swells smoothly on bass
-        val intensity = (0.35f + bass * 0.45f).coerceIn(0.30f, 0.85f)
-        // Radius grows +10% to +25% on bass; glow reaches ~35-45% down screen
-        val radiusScale = 1.0f + bass * 0.24f
-        val verticalReach = h * (0.38f + bass * 0.07f)
-        // Subtle mids/highs boost to drift phase offset
-        val liveDrift = midHigh * 0.35f
-
-        val p1 = driftA + liveDrift
-        val p2 = driftB - liveDrift * 0.8f
-        val p3 = driftC + liveDrift * 0.6f
-
-        // 4 overlapping soft radial blobs anchored along the top edge
-        val blobs = listOf(
-            Triple(
-                Offset(w * (0.20f + 0.14f * cos(p1)), verticalReach * (0.14f + 0.10f * sin(p2)) + bass * h * 0.03f),
-                w * 0.62f * radiusScale,
-                blobColor1
-            ),
-            Triple(
-                Offset(w * (0.52f + 0.16f * sin(p2)), verticalReach * (0.20f + 0.12f * cos(p3)) + bass * h * 0.04f),
-                w * 0.68f * radiusScale,
-                blobColor2
-            ),
-            Triple(
-                Offset(w * (0.82f + 0.12f * cos(p3)), verticalReach * (0.12f + 0.11f * sin(p1)) + bass * h * 0.03f),
-                w * 0.60f * radiusScale,
-                blobColor3
-            ),
-            Triple(
-                Offset(w * (0.40f + 0.18f * sin(p3 + 1.4f)), verticalReach * (0.28f + 0.09f * cos(p1)) + bass * h * 0.05f),
-                w * 0.56f * radiusScale,
-                blobColor4
-            )
-        )
-
-        blobs.forEachIndexed { idx, (center, radius, color) ->
-            val blobAlpha = (intensity * if (idx == 1) 0.72f else 0.62f).coerceIn(0f, 0.85f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colorStops = arrayOf(
-                        0.0f to color.copy(alpha = blobAlpha),
-                        0.45f to color.copy(alpha = blobAlpha * 0.48f),
-                        0.78f to color.copy(alpha = blobAlpha * 0.14f),
-                        1.0f to Color.Transparent
-                    ),
-                    center = center,
-                    radius = radius
-                ),
-                radius = radius,
-                center = center
-            )
-        }
-
-        // Smooth bottom fade-out mask at 35-45% height so there are ZERO hard edges anywhere
-        drawRect(
-            brush = Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0.0f to Color.Black,
-                    0.55f to Color.Black,
-                    0.82f to Color.Black.copy(alpha = 0.35f),
-                    1.0f to Color.Transparent
-                ),
-                startY = 0f,
-                endY = verticalReach * 1.15f
-            ),
-            size = Size(w, verticalReach * 1.15f),
-            blendMode = BlendMode.DstIn
-        )
-        // Clear anything below the fade region cleanly
-        if (h > verticalReach * 1.15f) {
-            drawRect(
-                color = Color.Transparent,
-                topLeft = Offset(0f, verticalReach * 1.15f),
-                size = Size(w, h - verticalReach * 1.15f),
-                blendMode = BlendMode.Clear
-            )
-        }
     }
 }
 

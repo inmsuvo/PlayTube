@@ -1,0 +1,132 @@
+package com.suvo.playtube.ui.theme
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import com.suvo.playtube.player.BeatLevels
+import kotlinx.coroutines.flow.StateFlow
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.sin
+
+/** Smoothed, frame-rate independent beat values. Only read inside draw lambdas. */
+@Stable
+class BeatGlowState {
+    var bass by mutableFloatStateOf(0f)
+    var mid by mutableFloatStateOf(0f)
+    var high by mutableFloatStateOf(0f)
+    /** Master fade 0..1 (fades in/out when the feature starts/stops). */
+    var intensity by mutableFloatStateOf(0f)
+    /** Drift clock; advances faster with mids/highs. */
+    var phase by mutableFloatStateOf(0f)
+}
+
+val LocalBeatGlow = staticCompositionLocalOf<BeatGlowState?> { null }
+
+/**
+ * Runs the 60fps smoothing loop. The loop only runs while [active] or while fading out,
+ * so it costs nothing when Beat Sync is off.
+ */
+@Composable
+fun BeatGlowDriver(
+    state: BeatGlowState,
+    levels: StateFlow<BeatLevels>,
+    active: Boolean
+) {
+    val latest by levels.collectAsState()
+    LaunchedEffect(active) {
+        var last = 0L
+        while (true) {
+            val now = withFrameNanos { it }
+            val dt = if (last == 0L) 0.016f else ((now - last) / 1_000_000_000f).coerceIn(0.001f, 0.1f)
+            last = now
+
+            val target = if (active) latest else BeatLevels()
+            state.bass = follow(state.bass, target.bass, dt, attackTau = 0.045f, decayTau = 0.24f)
+            state.mid = follow(state.mid, target.mid, dt, attackTau = 0.08f, decayTau = 0.30f)
+            state.high = follow(state.high, target.high, dt, attackTau = 0.08f, decayTau = 0.30f)
+            state.intensity = follow(state.intensity, if (active) 1f else 0f, dt, attackTau = 0.7f, decayTau = 0.5f)
+            state.phase += dt * (0.10f + state.mid * 0.35f + state.high * 0.25f)
+
+            if (!active && state.intensity < 0.003f) {
+                state.intensity = 0f
+                state.bass = 0f; state.mid = 0f; state.high = 0f
+                break
+            }
+        }
+    }
+}
+
+private fun follow(current: Float, target: Float, dt: Float, attackTau: Float, decayTau: Float): Float {
+    val tau = if (target > current) attackTau else decayTau
+    val k = 1f - exp(-dt / tau)
+    return current + (target - current) * k
+}
+
+private class Blob(
+    val x: Float, val y: Float, val radius: Float,
+    val colorIndex: Int, val speedX: Float, val speedY: Float, val offset: Float, val weight: Float
+)
+
+private val blobs = listOf(
+    Blob(x = 0.18f, y = 0.02f, radius = 0.78f, colorIndex = 0, speedX = 0.9f, speedY = 0.7f, offset = 0.0f, weight = 1.00f),
+    Blob(x = 0.80f, y = 0.00f, radius = 0.72f, colorIndex = 1, speedX = 0.7f, speedY = 0.9f, offset = 1.9f, weight = 0.95f),
+    Blob(x = 0.50f, y = 0.08f, radius = 0.66f, colorIndex = 2, speedX = 1.1f, speedY = 0.6f, offset = 3.7f, weight = 0.85f),
+    Blob(x = 0.32f, y = 0.16f, radius = 0.55f, colorIndex = 3, speedX = 0.6f, speedY = 1.0f, offset = 5.2f, weight = 0.70f)
+)
+
+/**
+ * Gemini-style aurora glow: soft overlapping blobs that hang from the top edge, drift slowly and
+ * swell with the bass. Colors come from the current thumbnail palette. Draws nothing (and is not
+ * even composed into draw work) when Beat Sync is off. Never intercepts touches.
+ */
+@Composable
+fun BeatGlowLayer(modifier: Modifier = Modifier) {
+    val state = LocalBeatGlow.current ?: return
+    val visible by remember(state) { derivedStateOf { state.intensity > 0.003f } }
+    if (!visible) return
+
+    val palette = LocalDynamicPalette.current
+    val colors = listOf(palette.glow1, palette.glow2, palette.glow3, palette.glow4)
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        val bass = state.bass
+        val ph = state.phase
+        val master = state.intensity
+
+        blobs.forEach { b ->
+            val cx = w * (b.x + 0.13f * sin(ph * b.speedX * 2.2f + b.offset))
+            val cy = h * (b.y + 0.025f * cos(ph * b.speedY * 2.0f + b.offset * 1.7f) + 0.045f * bass)
+            val r = w * b.radius * (1f + 0.07f * sin(ph * 1.4f + b.offset) + 0.24f * bass)
+            val a = (master * b.weight * (0.30f + 0.58f * bass)).coerceIn(0f, 0.95f)
+            val c = colors[b.colorIndex]
+            drawRect(
+                brush = Brush.radialGradient(
+                    0f to c.copy(alpha = a),
+                    0.40f to c.copy(alpha = a * 0.55f),
+                    0.75f to c.copy(alpha = a * 0.16f),
+                    1f to c.copy(alpha = 0f),
+                    center = Offset(cx, cy),
+                    radius = r
+                ),
+                size = Size(w, h * 0.75f)
+            )
+        }
+    }
+}

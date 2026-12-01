@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.palette.graphics.Palette
 import coil.ImageLoader
@@ -61,7 +62,27 @@ private suspend fun extractPaletteFromThumbnail(
             surfaceHigh = lerp(dark, Color(0xFF2B261E), 0.76f),
             surfaceHighest = lerp(dark, Color(0xFF383228), 0.72f),
             ambientTop = lerp(dark, Color(0xFF17130B), 0.48f),
-            glassSurface = lerp(dark, Color(0xFF28231B), 0.72f).copy(alpha = 0.72f)
+            glassSurface = lerp(dark, Color(0xFF28231B), 0.72f).copy(alpha = 0.72f),
+            glow1 = vividGlow(seed),
+            glow2 = vividGlow(p.lightVibrantSwatch?.rgb?.let { Color(it) } ?: hueShift(seed, 40f)),
+            glow3 = vividGlow(p.mutedSwatch?.rgb?.let { Color(it) } ?: hueShift(seed, -40f)),
+            glow4 = vividGlow(p.dominantSwatch?.rgb?.let { Color(it) } ?: hueShift(seed, 20f))
         )
     }.getOrNull()
+}
+
+/** Makes a thumbnail color bright and saturated enough to read as light, keeping its hue. */
+private fun vividGlow(color: Color): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(color.toArgb(), hsv)
+    hsv[1] = hsv[1].coerceAtLeast(0.45f)
+    hsv[2] = hsv[2].coerceIn(0.78f, 1f)
+    return Color(android.graphics.Color.HSVToColor(hsv))
+}
+
+private fun hueShift(color: Color, degrees: Float): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(color.toArgb(), hsv)
+    hsv[0] = (hsv[0] + degrees + 360f) % 360f
+    return Color(android.graphics.Color.HSVToColor(hsv))
 }

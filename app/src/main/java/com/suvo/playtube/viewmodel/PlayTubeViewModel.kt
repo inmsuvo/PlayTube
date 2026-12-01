@@ -519,7 +519,7 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     fun setUpNextLayoutMode(mode: FeedLayoutMode) = viewModelScope.launch { preferences.setUpNextLayoutMode(mode) }
     fun setDynamicThumbnailUi(enabled: Boolean) = viewModelScope.launch { preferences.setDynamicThumbnailUi(enabled) }
     fun setLiquidGlassBlur(enabled: Boolean) = viewModelScope.launch { preferences.setLiquidGlassBlur(enabled) }
-    fun setBeatSyncEnabled(enabled: Boolean) = viewModelScope.launch { preferences.setBeatSyncEnabled(enabled) }
+    fun setBeatSync(enabled: Boolean) = viewModelScope.launch { preferences.setBeatSync(enabled) }
     fun setBackgroundPlay(enabled: Boolean) = viewModelScope.launch { preferences.setBackgroundPlay(enabled) }
     fun setAutoPip(enabled: Boolean) = viewModelScope.launch { preferences.setAutoPip(enabled) }
     fun setPreferredQuality(height: Int) = viewModelScope.launch { preferences.setPreferredQuality(height) }

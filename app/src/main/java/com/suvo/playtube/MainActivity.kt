@@ -3,6 +3,16 @@ package com.suvo.playtube
 import android.Manifest
 import android.app.PictureInPictureParams
 import androidx.core.content.ContextCompat
+import android.content.pm.PackageManager
+import android.widget.Toast
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import com.suvo.playtube.ui.theme.BeatGlowDriver
+import com.suvo.playtube.ui.theme.BeatGlowLayer
+import com.suvo.playtube.ui.theme.BeatGlowState
+import com.suvo.playtube.ui.theme.LocalBeatGlow
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import android.graphics.drawable.Icon
 import android.content.IntentFilter
@@ -88,12 +98,10 @@ import com.suvo.playtube.ui.screens.PlayerScreen
 import com.suvo.playtube.ui.screens.SettingsScreen
 import com.suvo.playtube.ui.screens.WebSignInScreen
 import com.suvo.playtube.ui.theme.BlurredArtworkBackdrop
-import com.suvo.playtube.ui.theme.GeminiAuroraBeatGlow
 import com.suvo.playtube.ui.theme.G2SquircleShape
 import com.suvo.playtube.ui.theme.LiquidStyle
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
 import com.suvo.playtube.ui.theme.LocalOverlayHost
-import com.suvo.playtube.ui.theme.LocalBeatSyncFrame
 import com.suvo.playtube.ui.theme.LocalLiquidGlassBlur
 import com.suvo.playtube.ui.theme.LocalAmbientBackdrop
 import com.suvo.playtube.ui.theme.LocalScreenBackdrop
@@ -136,6 +144,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val recordAudioPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.setBeatSync(true)
+        } else {
+            viewModel.setBeatSync(false)
+            Toast.makeText(
+                this,
+                "Beat Sync needs the audio permission to analyze the music (nothing is recorded).",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
@@ -170,16 +193,6 @@ class MainActivity : ComponentActivity() {
             val settings by viewModel.settings.collectAsState()
             val homeState by viewModel.homeState.collectAsState()
             val playback by viewModel.playbackState.collectAsState()
-            val beatSyncFrame by viewModel.playerController.beatSyncFrame.collectAsState()
-            LaunchedEffect(settings.beatSyncEnabled, playback.isPlaying, playback.currentVideo?.videoId) {
-                viewModel.playerController.beatSyncEngine.update(
-                    enabled = settings.beatSyncEnabled,
-                    isPlaying = playback.isPlaying,
-                    audioSessionId = viewModel.playerController.exoPlayer.audioSessionId,
-                    positionMsProvider = { viewModel.playerController.exoPlayer.currentPosition },
-                    speedProvider = { viewModel.playerController.exoPlayer.playbackParameters.speed }
-                )
-            }
             val eqState by viewModel.equalizerState.collectAsState()
             val sleepState by viewModel.sleepTimerState.collectAsState()
             val downloads by viewModel.downloads.collectAsState()
@@ -197,6 +210,32 @@ class MainActivity : ComponentActivity() {
                 updatePipParamsIfInPip()
             }
             val overlayHost = remember { OverlayHostState() }
+
+            // Beat Sync Glow: default OFF. Analyzer + animation loop only run while enabled, playing and in foreground.
+            val beatGlow = remember { BeatGlowState() }
+            val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+            val micGranted = ContextCompat.checkSelfPermission(
+                this@MainActivity, Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            val beatActive = settings.beatSyncEnabled && micGranted && playback.isPlaying &&
+                lifecycleState.isAtLeast(Lifecycle.State.STARTED)
+            LaunchedEffect(settings.beatSyncEnabled, micGranted) {
+                if (settings.beatSyncEnabled && !micGranted) viewModel.setBeatSync(false)
+            }
+            LaunchedEffect(beatActive, playback.currentVideo?.videoId) {
+                viewModel.playerController.beatAnalyzer.update(
+                    beatActive,
+                    viewModel.playerController.exoPlayer.audioSessionId
+                )
+            }
+            DisposableEffect(Unit) {
+                onDispose { viewModel.playerController.beatAnalyzer.update(false, 0) }
+            }
+            BeatGlowDriver(
+                state = beatGlow,
+                levels = viewModel.playerController.beatAnalyzer.levels,
+                active = beatActive
+            )
             val screenBackdrop = rememberLayerBackdrop {
                 drawRect(Color(0xFF0A0A0D))
                 drawContent()
@@ -239,8 +278,8 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalScreenBackdrop provides screenBackdrop,
                     LocalLiquidGlassBlur provides settings.liquidGlassBlur,
-                    LocalBeatSyncFrame provides beatSyncFrame,
-                    LocalOverlayHost provides overlayHost
+                    LocalOverlayHost provides overlayHost,
+                    LocalBeatGlow provides beatGlow
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         // z0: Captured Backdrop Content Layer (all floating Liquid Glass surfaces are SIBLINGS of this Box!)
@@ -258,11 +297,8 @@ class MainActivity : ComponentActivity() {
                                     thumbnailUrl = activeThumbnail,
                                     enabled = settings.dynamicThumbnailUi
                                 )
-                                // Single shared Gemini-style Aurora Beat Glow at app root (behind all screens, mini-player & bottom nav)
-                                GeminiAuroraBeatGlow(
-                                    active = settings.beatSyncEnabled && playback.isPlaying,
-                                    frameProvider = { viewModel.playerController.beatSyncEngine.frame.value }
-                                )
+                                // One shared glow layer behind every screen (Home, Library, Settings), mini player and nav bar.
+                                BeatGlowLayer()
                             }
 
                             CompositionLocalProvider(LocalAmbientBackdrop provides mainAmbientBackdrop) {
@@ -323,7 +359,18 @@ class MainActivity : ComponentActivity() {
                                         onSelectUiStyle = viewModel::setUiStyle,
                                         onToggleDynamicTheme = viewModel::setDynamicThumbnailUi,
                                         onToggleLiquidGlassBlur = viewModel::setLiquidGlassBlur,
-                                        onToggleBeatSync = viewModel::setBeatSyncEnabled,
+                                        onToggleBeatSync = { enable ->
+                                            if (!enable) {
+                                                viewModel.setBeatSync(false)
+                                            } else if (ContextCompat.checkSelfPermission(
+                                                    this@MainActivity, Manifest.permission.RECORD_AUDIO
+                                                ) == PackageManager.PERMISSION_GRANTED
+                                            ) {
+                                                viewModel.setBeatSync(true)
+                                            } else {
+                                                recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                            }
+                                        },
                                         onToggleBackgroundPlay = viewModel::setBackgroundPlay,
                                         onToggleAutoPip = viewModel::setAutoPip,
                                         onSelectQuality = viewModel::setPreferredQuality

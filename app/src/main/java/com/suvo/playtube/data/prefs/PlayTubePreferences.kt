@@ -37,7 +37,7 @@ class PlayTubePreferences(private val context: Context) {
         val UP_NEXT_LAYOUT = stringPreferencesKey("up_next_layout")
         val DYNAMIC_THUMBNAIL = booleanPreferencesKey("dynamic_thumbnail_ui")
         val LIQUID_GLASS_BLUR = booleanPreferencesKey("liquid_glass_blur")
-        val BEAT_SYNC_ENABLED = booleanPreferencesKey("beat_sync_enabled")
+        val BEAT_SYNC = booleanPreferencesKey("beat_sync_glow")
         val USER_DISPLAY_NAME = stringPreferencesKey("user_display_name")
         val USER_AVATAR_URL = stringPreferencesKey("user_avatar_url")
         val RECENT_SEARCHES = stringPreferencesKey("recent_searches_json")
@@ -70,7 +70,7 @@ class PlayTubePreferences(private val context: Context) {
             }.getOrDefault(FeedLayoutMode.LIST),
             dynamicThumbnailUi = prefs[Keys.DYNAMIC_THUMBNAIL] ?: true,
             liquidGlassBlur = prefs[Keys.LIQUID_GLASS_BLUR] ?: false,
-            beatSyncEnabled = prefs[Keys.BEAT_SYNC_ENABLED] ?: false,
+            beatSyncEnabled = prefs[Keys.BEAT_SYNC] ?: false,
             userDisplayName = prefs[Keys.USER_DISPLAY_NAME].orEmpty(),
             userAvatarUrl = prefs[Keys.USER_AVATAR_URL].orEmpty(),
             backgroundPlayEnabled = prefs[Keys.BG_PLAY] ?: true,
@@ -175,7 +175,7 @@ class PlayTubePreferences(private val context: Context) {
     suspend fun setUpNextLayoutMode(mode: FeedLayoutMode) { context.dataStore.edit { it[Keys.UP_NEXT_LAYOUT] = mode.name } }
     suspend fun setDynamicThumbnailUi(enabled: Boolean) { context.dataStore.edit { it[Keys.DYNAMIC_THUMBNAIL] = enabled } }
     suspend fun setLiquidGlassBlur(enabled: Boolean) { context.dataStore.edit { it[Keys.LIQUID_GLASS_BLUR] = enabled } }
-    suspend fun setBeatSyncEnabled(enabled: Boolean) { context.dataStore.edit { it[Keys.BEAT_SYNC_ENABLED] = enabled } }
+    suspend fun setBeatSync(enabled: Boolean) { context.dataStore.edit { it[Keys.BEAT_SYNC] = enabled } }
 
 
     suspend fun loadForYouCache(): ForYouDiskCache {

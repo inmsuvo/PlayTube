@@ -66,8 +66,7 @@ class PlayTubePlayerController(
     private val manualQueue = ArrayDeque<VideoItem>()
 
     val equalizerController = EqualizerController()
-    val beatSyncEngine = BeatSyncEngine(scope)
-    val beatSyncFrame: StateFlow<BeatSyncFrame> = beatSyncEngine.frame
+    val beatAnalyzer = BeatAnalyzer()
     var onWatchProgress: ((VideoItem, Long, Long) -> Unit)? = null
     private var telemetryTickCount = 0
 
@@ -153,6 +152,7 @@ class PlayTubePlayerController(
 
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 equalizerController.attachToSession(audioSessionId, force = true)
+                beatAnalyzer.onSessionChanged(audioSessionId)
             }
         })
 
@@ -420,7 +420,6 @@ class PlayTubePlayerController(
 
     fun release() {
         sleepTimerManager.cancel()
-        beatSyncEngine.stopAll()
         equalizerController.release()
         exoPlayer.release()
     }
