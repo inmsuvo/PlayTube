@@ -34,6 +34,7 @@ class PlayTubePreferences(private val context: Context) {
     private object Keys {
         val UI_STYLE = stringPreferencesKey("ui_theme_style")
         val FEED_LAYOUT = stringPreferencesKey("feed_layout_mode")
+        val UP_NEXT_LAYOUT = stringPreferencesKey("up_next_layout")
         val DYNAMIC_THUMBNAIL = booleanPreferencesKey("dynamic_thumbnail_ui")
         val LIQUID_GLASS_BLUR = booleanPreferencesKey("liquid_glass_blur")
         val USER_DISPLAY_NAME = stringPreferencesKey("user_display_name")

@@ -92,6 +92,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -553,6 +556,14 @@ fun HomeScreen(
                     }
                 }
             } else {
+                val searchFocusRequester = remember { FocusRequester() }
+                val keyboardController = LocalSoftwareKeyboardController.current
+                LaunchedEffect(state.isSearchActive) {
+                    if (state.isSearchActive) {
+                        runCatching { searchFocusRequester.requestFocus() }
+                        keyboardController?.show()
+                    }
+                }
                 SuvoGlassSurface(
                     cornerRadius = PlayTubeTokens.FieldRadius,
                     elevated = true,
@@ -574,11 +585,28 @@ fun HomeScreen(
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                                 cursorBrush = SolidColor(palette.primary),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(onSearch = { onSubmitSearch(null) }),
-                                modifier = Modifier.fillMaxWidth()
+                                keyboardActions = KeyboardActions(onSearch = {
+                                    keyboardController?.hide()
+                                    onSubmitSearch(null)
+                                }),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(searchFocusRequester)
                             )
                         }
-                        IconButton(onClick = { onToggleSearch(false) }, modifier = Modifier.size(34.dp)) {
+                        IconButton(
+                            onClick = {
+                                if (state.searchQuery.isNotEmpty()) {
+                                    onSearchQueryChange("")
+                                    runCatching { searchFocusRequester.requestFocus() }
+                                    keyboardController?.show()
+                                } else {
+                                    keyboardController?.hide()
+                                    onToggleSearch(false)
+                                }
+                            },
+                            modifier = Modifier.size(34.dp)
+                        ) {
                             Icon(Icons.Rounded.Close, contentDescription = "Close Search", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
