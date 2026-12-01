@@ -148,6 +148,7 @@ class StreamResolver(
         }
 
         val uploaderChannelId = extractChannelId(extractor.uploaderUrl)
+        val extractedLikeCount = runCatching { extractor.likeCount }.getOrDefault(-1L)
 
         ResolvedStream(
             videoId = videoId,
@@ -160,6 +161,7 @@ class StreamResolver(
             hlsUrl = hls,
             videoOptions = sorted,
             relatedVideos = related,
+            likeCount = extractedLikeCount,
             userAgent = NEWPIPE_USER_AGENT,
             isLive = hls != null && sorted.isEmpty()
         )

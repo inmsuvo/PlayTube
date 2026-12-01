@@ -2,7 +2,11 @@ package com.suvo.playtube.data.repository
 
 import com.suvo.playtube.data.innertube.InnerTubeClient
 import com.suvo.playtube.data.innertube.StreamResolver
+import com.suvo.playtube.data.innertube.CommentsParser
 import com.suvo.playtube.data.innertube.YouTubeParser
+import com.suvo.playtube.data.model.CommentItem
+import com.suvo.playtube.data.model.CommentSortMode
+import com.suvo.playtube.data.model.CommentsPageResult
 import com.suvo.playtube.data.model.FilterChipItem
 import com.suvo.playtube.data.model.HomeFeedResult
 import com.suvo.playtube.data.model.PlaylistSummary
@@ -136,6 +140,59 @@ class PlayTubeRepository(
     suspend fun unsubscribeChannel(channelId: String): Boolean = runCatching {
         if (innerTubeClient.cookie.isBlank() || channelId.isBlank()) return false
         innerTubeClient.unsubscribeChannel(channelId)
+        true
+    }.getOrDefault(false)
+
+    suspend fun loadComments(
+        videoId: String,
+        sortMode: CommentSortMode = CommentSortMode.TOP,
+        continuation: String? = null
+    ): CommentsPageResult {
+        if (videoId.isBlank()) return CommentsPageResult()
+        if (!continuation.isNullOrBlank()) {
+            val resp = innerTubeClient.getNextContinuation(continuation)
+            return CommentsParser.parseCommentsPage(resp)
+        }
+        val nextResp = innerTubeClient.getRelatedNext(videoId)
+        val entry = CommentsParser.extractEntryPoint(nextResp)
+        if (entry.commentsDisabled) {
+            return CommentsPageResult(totalCountText = entry.totalCountText, commentsDisabled = true)
+        }
+        val initialToken = entry.initialContinuationToken ?: return CommentsPageResult(totalCountText = entry.totalCountText)
+        val firstResp = innerTubeClient.getNextContinuation(initialToken)
+        val firstPage = CommentsParser.parseCommentsPage(firstResp)
+        val mergedCount = firstPage.totalCountText.ifBlank { entry.totalCountText }
+
+        if (sortMode == CommentSortMode.NEWEST && !firstPage.newestSortToken.isNullOrBlank()) {
+            val newestResp = innerTubeClient.getNextContinuation(firstPage.newestSortToken)
+            val newestPage = CommentsParser.parseCommentsPage(newestResp)
+            return newestPage.copy(
+                totalCountText = newestPage.totalCountText.ifBlank { mergedCount },
+                topSortToken = newestPage.topSortToken ?: firstPage.topSortToken,
+                newestSortToken = newestPage.newestSortToken ?: firstPage.newestSortToken,
+                createCommentParams = newestPage.createCommentParams ?: firstPage.createCommentParams
+            )
+        }
+        return firstPage.copy(totalCountText = mergedCount)
+    }
+
+    suspend fun loadCommentReplies(continuationToken: String): List<CommentItem> {
+        if (continuationToken.isBlank()) return emptyList()
+        return runCatching {
+            val resp = innerTubeClient.getNextContinuation(continuationToken)
+            CommentsParser.parseCommentsPage(resp).comments
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun postComment(createCommentParams: String, text: String): Boolean = runCatching {
+        if (innerTubeClient.cookie.isBlank() || createCommentParams.isBlank() || text.isBlank()) return false
+        innerTubeClient.createComment(createCommentParams, text)
+        true
+    }.getOrDefault(false)
+
+    suspend fun likeComment(actionParams: String): Boolean = runCatching {
+        if (innerTubeClient.cookie.isBlank() || actionParams.isBlank()) return false
+        innerTubeClient.performCommentAction(actionParams)
         true
     }.getOrDefault(false)
 

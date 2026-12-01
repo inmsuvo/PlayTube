@@ -6,6 +6,7 @@ import android.webkit.CookieManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.suvo.playtube.PlayTubeApp
+import com.suvo.playtube.data.foryou.ForYouActivitySignals
 import com.suvo.playtube.data.foryou.ForYouConfig
 import com.suvo.playtube.data.foryou.ForYouFeedMixer
 import com.suvo.playtube.data.foryou.ForYouLlmClient
@@ -15,6 +16,9 @@ import com.suvo.playtube.data.foryou.ForYouRefreshPolicy
 import com.suvo.playtube.data.foryou.ForYouSearchClient
 import com.suvo.playtube.data.foryou.RefreshPolicyInput
 import com.suvo.playtube.data.model.AppSettings
+import com.suvo.playtube.data.model.CommentItem
+import com.suvo.playtube.data.model.CommentSortMode
+import com.suvo.playtube.data.model.CommentsUiState
 import com.suvo.playtube.data.model.DownloadRecord
 import com.suvo.playtube.data.model.FavoriteMeta
 import com.suvo.playtube.data.model.FeedLayoutMode
@@ -29,6 +33,8 @@ import com.suvo.playtube.data.model.VideoItem
 import com.suvo.playtube.player.PlayTubeDownloadHub
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -45,7 +51,10 @@ data class HomeUiState(
     val recommendedVideos: List<VideoItem> = emptyList(),
     val recommendedTopic: String = "",
     val isForYouLoading: Boolean = false,
+    val isForYouPaginating: Boolean = false,
     val subscribedChannels: List<SubscribedChannel> = emptyList(),
+    val followingVideos: List<VideoItem> = emptyList(),
+    val isFollowingVideosLoading: Boolean = false,
     val continuationToken: String? = null,
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
@@ -70,6 +79,10 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     private var suggestionJob: Job? = null
     private var activeHomeChip: FilterChipItem? = null
     private var jinaRecJob: Job? = null
+    private var forYouPaginateJob: Job? = null
+    private var followingVideosJob: Job? = null
+    private var forYouExpansionStep: Int = 0
+    private val likedVideosHistory = LinkedHashMap<String, VideoItem>()
     private var lastLlmRefreshMs: Long = 0L
     private var lastTelemetryFingerprint: String = ""
     private val forYouLlmClient = ForYouLlmClient()
@@ -146,6 +159,14 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     private val _notifiedChannelKeys = MutableStateFlow<Set<String>>(emptySet())
     val notifiedChannelKeys: StateFlow<Set<String>> = _notifiedChannelKeys.asStateFlow()
 
+    // Player comments state
+    private val _commentsState = MutableStateFlow(CommentsUiState())
+    val commentsState: StateFlow<CommentsUiState> = _commentsState.asStateFlow()
+    private var commentsLoadJob: Job? = null
+    private var commentsTopToken: String? = null
+    private var commentsNewestToken: String? = null
+    private var commentsCreateParams: String? = null
+
     init {
         viewModelScope.launch {
             val disk = preferences.loadForYouCache()
@@ -196,7 +217,10 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
         val id = video.videoId
         val wasLiked = id in _likedVideoIds.value
         _likedVideoIds.value = if (wasLiked) _likedVideoIds.value - id else _likedVideoIds.value + id
-        if (!wasLiked) {
+        if (wasLiked) {
+            likedVideosHistory.remove(id)
+        } else {
+            likedVideosHistory[id] = video
             _dislikedVideoIds.value = _dislikedVideoIds.value - id
         }
         viewModelScope.launch {
@@ -266,7 +290,11 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
 
     fun refreshSubscribedChannels() {
         if (!settings.value.isSignedIn && app.innerTubeClient.cookie.isBlank()) {
-            _homeState.value = _homeState.value.copy(subscribedChannels = emptyList())
+            _homeState.value = _homeState.value.copy(
+                subscribedChannels = emptyList(),
+                followingVideos = emptyList(),
+                isFollowingVideosLoading = false
+            )
             return
         }
         viewModelScope.launch {
@@ -280,6 +308,56 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
                     )
                 }.toSet()
                 _subscribedChannelKeys.value = _subscribedChannelKeys.value + syncedKeys
+                refreshFollowingVideos(channels)
+            } else {
+                _homeState.value = _homeState.value.copy(
+                    followingVideos = emptyList(),
+                    isFollowingVideosLoading = false
+                )
+            }
+        }
+    }
+
+    private fun refreshFollowingVideos(channels: List<SubscribedChannel>) {
+        if (!settings.value.isSignedIn || channels.isEmpty()) {
+            _homeState.value = _homeState.value.copy(
+                followingVideos = emptyList(),
+                isFollowingVideosLoading = false
+            )
+            return
+        }
+        followingVideosJob?.cancel()
+        followingVideosJob = viewModelScope.launch {
+            _homeState.value = _homeState.value.copy(isFollowingVideosLoading = true)
+            runCatching {
+                val sampleChannels = channels.filter { it.channelId.isNotBlank() }.take(8)
+                val perChannelVideos = coroutineScope {
+                    sampleChannels.map { ch ->
+                        async {
+                            runCatching {
+                                repository.loadChannelVideos(ch.channelId).take(5)
+                            }.getOrDefault(emptyList())
+                        }
+                    }.awaitAll()
+                }
+                // Interleave round-robin so the Following carousel shows a fresh mix across followed channels
+                val mixed = mutableListOf<VideoItem>()
+                val seen = LinkedHashSet<String>()
+                val maxLen = perChannelVideos.maxOfOrNull { it.size } ?: 0
+                for (idx in 0 until maxLen) {
+                    for (list in perChannelVideos) {
+                        val item = list.getOrNull(idx) ?: continue
+                        if (seen.add(item.videoId)) {
+                            mixed += item
+                        }
+                    }
+                }
+                _homeState.value = _homeState.value.copy(
+                    followingVideos = mixed.take(18),
+                    isFollowingVideosLoading = false
+                )
+            }.onFailure {
+                _homeState.value = _homeState.value.copy(isFollowingVideosLoading = false)
             }
         }
     }
@@ -575,7 +653,13 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
             _dislikedVideoIds.value = emptySet()
             _subscribedChannelKeys.value = emptySet()
             _notifiedChannelKeys.value = emptySet()
-            _homeState.value = _homeState.value.copy(subscribedChannels = emptyList())
+            likedVideosHistory.clear()
+            followingVideosJob?.cancel()
+            _homeState.value = _homeState.value.copy(
+                subscribedChannels = emptyList(),
+                followingVideos = emptyList(),
+                isFollowingVideosLoading = false
+            )
             refreshHome()
         }
     }
@@ -587,8 +671,11 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
         }
         usedHomeExpansionQueries.clear()
         homeExpansionStep = 0
-        if ((targetChip == null || isPullRefresh) && settings.value.isSignedIn) {
+        if (targetChip == null || isPullRefresh) {
             refreshUsageRecommendations(isFirstLoad = !isPullRefresh && _homeState.value.recommendedVideos.isEmpty())
+            if (isPullRefresh && settings.value.isSignedIn && _homeState.value.subscribedChannels.isNotEmpty()) {
+                refreshFollowingVideos(_homeState.value.subscribedChannels)
+            }
         }
         viewModelScope.launch {
             _homeState.value = _homeState.value.copy(
@@ -664,24 +751,36 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
         return out.distinctBy { it.videoId }
     }
 
+    private fun buildCurrentForYouSignals(): ForYouActivitySignals {
+        val likedList = likedVideosHistory.values.toList().asReversed()
+        return ForYouActivitySignals(
+            playedVideos = playedTelemetry.value.take(10),
+            favoriteMeta = favoriteMeta.value.take(8),
+            likedVideos = likedList.take(8),
+            followedChannels = _homeState.value.subscribedChannels.take(12),
+            recentSearches = recentSearches.value.take(8),
+            timeOfDay = ForYouProfileStore.currentTimeOfDay(),
+            recentKeywordsUsed = recentForYouKeywords
+        )
+    }
+
     fun refreshUsageRecommendations(isFirstLoad: Boolean = false) {
-        val played5 = playedTelemetry.value.take(5)
-        val fav5 = favoriteMeta.value.take(5)
+        val signals = buildCurrentForYouSignals()
         val now = System.currentTimeMillis()
-        val currentHash = ForYouProfileStore.buildProfileHash(played5, fav5)
-        val playedIds = played5.map { it.videoId }.toSet()
+        val currentHash = ForYouProfileStore.buildProfileHash(signals)
+        val playedIds = signals.playedVideos.map { it.videoId }.toSet()
         val unseenPoolCount = cachedForYouPool.count { it.videoId !in shownForYouIds && it.videoId !in playedIds }
 
         val decision = ForYouRefreshPolicy.decide(
             RefreshPolicyInput(
                 inFlight = jinaRecJob?.isActive == true,
                 isFirstLoad = isFirstLoad,
-                isColdStart = played5.isEmpty() && fav5.isEmpty(),
+                isColdStart = signals.isColdStart,
                 nowMs = now,
                 lastRefreshAtMs = lastLlmRefreshMs,
                 currentProfileHash = currentHash,
                 lastProfileHash = lastTelemetryFingerprint,
-                cachedKeywords = cachedForYouKeywords,
+                cachedKeywords = cachedForYouKeywords.take(3),
                 cachedKeywordsAtMs = cachedForYouKeywordsAtMs,
                 unseenPoolCount = unseenPoolCount
             )
@@ -711,49 +810,74 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
             ForYouRefreshPath.COLD_START,
             ForYouRefreshPath.CACHED_KEYWORDS,
             ForYouRefreshPath.LLM -> {
+                forYouExpansionStep = 0
                 jinaRecJob = viewModelScope.launch {
                     if (_homeState.value.recommendedVideos.isEmpty()) {
                         _homeState.value = _homeState.value.copy(isForYouLoading = true)
                     }
                     try {
+                        val profileJson = ForYouProfileStore.buildProfileJson(signals)
                         val keywords: List<String> = when (decision) {
                             ForYouRefreshPath.COLD_START -> ForYouConfig.DEFAULT_COLD_START_KEYWORDS
-                            ForYouRefreshPath.CACHED_KEYWORDS -> cachedForYouKeywords.ifEmpty {
-                                ForYouProfileStore.extractFallbackKeywords(played5, fav5, cachedForYouKeywords)
+                            ForYouRefreshPath.CACHED_KEYWORDS -> {
+                                val base = cachedForYouKeywords.ifEmpty {
+                                    ForYouProfileStore.extractFallbackKeywords(signals, cachedForYouKeywords)
+                                }
+                                if (base.size >= 4) base
+                                else base + ForYouProfileStore.pickExplorationKeyword(signals.timeOfDay, recentForYouKeywords + base)
                             }
                             else -> {
-                                val profileJson = ForYouProfileStore.buildProfileJson(played5, fav5, recentForYouKeywords)
                                 val fromLlm = forYouLlmClient.generateKeywords(profileJson)
                                 if (fromLlm != null) {
                                     cachedForYouKeywords = fromLlm
                                     cachedForYouKeywordsAtMs = now
-                                    recentForYouKeywords = (fromLlm + recentForYouKeywords).distinct().take(ForYouConfig.MAX_RECENT_KEYWORDS)
+                                    recentForYouKeywords = (fromLlm + recentForYouKeywords)
+                                        .distinctBy { it.lowercase() }
+                                        .take(ForYouConfig.MAX_RECENT_KEYWORDS)
                                     fromLlm
                                 } else {
-                                    ForYouProfileStore.extractFallbackKeywords(played5, fav5, cachedForYouKeywords)
+                                    ForYouProfileStore.extractFallbackKeywords(signals, cachedForYouKeywords)
                                 }
                             }
                         }
 
                         val perKeywordLists = forYouSearchClient.searchAllParallel(keywords)
-                        val excludedIds = playedIds + shownForYouIds + _homeState.value.videos.map { it.videoId }.toSet()
-                        val mixed = ForYouFeedMixer.mixRoundRobin(
-                            perKeywordLists = perKeywordLists,
+                        val personalizedLists = if (perKeywordLists.size > 1) perKeywordLists.dropLast(1) else perKeywordLists
+                        val explorationList = if (perKeywordLists.size > 1) perKeywordLists.last() else emptyList()
+
+                        val personalizedCandidates = personalizedLists.flatten().distinctBy { it.videoId }
+                        val excludedIds = playedIds + shownForYouIds
+
+                        // AI re-ranking (falls back cleanly to local scoring inside ForYouFeedMixer)
+                        val aiRankedIds = if (decision != ForYouRefreshPath.COLD_START && personalizedCandidates.size >= 2) {
+                            forYouLlmClient.rerankCandidates(
+                                profileJson = profileJson,
+                                candidates = (personalizedCandidates + explorationList)
+                                    .filter { it.videoId !in excludedIds }
+                                    .distinctBy { it.videoId }
+                            )
+                        } else null
+
+                        val mixed = ForYouFeedMixer.rankAndMix(
+                            personalizedCandidates = personalizedCandidates,
+                            explorationCandidates = explorationList,
+                            signals = signals,
                             excludedIds = excludedIds,
+                            aiRankedIds = aiRankedIds,
                             visibleCount = ForYouConfig.INITIAL_VISIBLE_COUNT
                         )
 
                         if (mixed.visible.isNotEmpty()) {
                             cachedForYouPool = mixed.fullPool
                             shownForYouIds.addAll(mixed.visible.map { it.videoId })
-                            if (shownForYouIds.size > 120) {
-                                val keep = shownForYouIds.toList().takeLast(60)
+                            if (shownForYouIds.size > 200) {
+                                val keep = shownForYouIds.toList().takeLast(120)
                                 shownForYouIds.clear()
                                 shownForYouIds.addAll(keep)
                             }
                             _homeState.value = _homeState.value.copy(
                                 recommendedVideos = mixed.visible,
-                                recommendedTopic = keywords.joinToString(" · "),
+                                recommendedTopic = keywords.take(3).joinToString(" · "),
                                 isForYouLoading = false
                             )
                             preferences.saveForYouCache(
@@ -772,6 +896,88 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
                         _homeState.value = _homeState.value.copy(isForYouLoading = false)
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * Endless "For You" prefetch: triggered before the user reaches the end of the in-memory
+     * For You list. Drains unseen ranked pool first, then fetches & AI-ranks the next batch
+     * with ~20% exploration and zero repeats.
+     */
+    fun loadMoreForYou() {
+        val current = _homeState.value
+        if (current.isForYouLoading || current.isForYouPaginating || forYouPaginateJob?.isActive == true) return
+
+        forYouPaginateJob = viewModelScope.launch {
+            _homeState.value = _homeState.value.copy(isForYouPaginating = true)
+            try {
+                val existingIds = _homeState.value.recommendedVideos.map { it.videoId }.toSet()
+                val playedIds = playedTelemetry.value.map { it.videoId }.toSet()
+                val excludedIds = existingIds + shownForYouIds + playedIds
+
+                // 1. Drain unseen items already ranked in cachedForYouPool
+                val unseenFromPool = cachedForYouPool.filter { it.videoId !in excludedIds }
+                if (unseenFromPool.size >= ForYouConfig.PAGE_BATCH_SIZE) {
+                    val nextSlice = unseenFromPool.take(ForYouConfig.PAGE_BATCH_SIZE)
+                    shownForYouIds.addAll(nextSlice.map { it.videoId })
+                    _homeState.value = _homeState.value.copy(
+                        recommendedVideos = (_homeState.value.recommendedVideos + nextSlice).distinctBy { it.videoId },
+                        isForYouPaginating = false
+                    )
+                    return@launch
+                }
+
+                // 2. Fetch and rank a fresh batch using updated signals + new non-repeating keywords
+                forYouExpansionStep++
+                val signals = buildCurrentForYouSignals()
+                val profileJson = ForYouProfileStore.buildProfileJson(signals)
+                val nextKeywords = forYouLlmClient.generateKeywords(profileJson)
+                    ?: ForYouProfileStore.extractFallbackKeywords(
+                        signals = signals,
+                        cachedKeywords = emptyList(),
+                        step = forYouExpansionStep
+                    )
+                recentForYouKeywords = (nextKeywords + recentForYouKeywords)
+                    .distinctBy { it.lowercase() }
+                    .take(ForYouConfig.MAX_RECENT_KEYWORDS)
+
+                val perKeywordLists = forYouSearchClient.searchAllParallel(nextKeywords)
+                val personalizedLists = if (perKeywordLists.size > 1) perKeywordLists.dropLast(1) else perKeywordLists
+                val explorationList = if (perKeywordLists.size > 1) perKeywordLists.last() else emptyList()
+                val personalizedCandidates = (unseenFromPool + personalizedLists.flatten()).distinctBy { it.videoId }
+
+                val aiRankedIds = if (personalizedCandidates.size >= 2) {
+                    forYouLlmClient.rerankCandidates(
+                        profileJson = profileJson,
+                        candidates = (personalizedCandidates + explorationList)
+                            .filter { it.videoId !in excludedIds }
+                            .distinctBy { it.videoId }
+                    )
+                } else null
+
+                val mixed = ForYouFeedMixer.rankAndMix(
+                    personalizedCandidates = personalizedCandidates,
+                    explorationCandidates = explorationList,
+                    signals = signals,
+                    excludedIds = excludedIds,
+                    aiRankedIds = aiRankedIds,
+                    visibleCount = ForYouConfig.PAGE_BATCH_SIZE
+                )
+
+                val appended = mixed.visible.filter { it.videoId !in existingIds }
+                if (appended.isNotEmpty()) {
+                    cachedForYouPool = (cachedForYouPool + mixed.fullPool).distinctBy { it.videoId }.takeLast(80)
+                    shownForYouIds.addAll(appended.map { it.videoId })
+                    _homeState.value = _homeState.value.copy(
+                        recommendedVideos = (_homeState.value.recommendedVideos + appended).distinctBy { it.videoId },
+                        isForYouPaginating = false
+                    )
+                } else {
+                    _homeState.value = _homeState.value.copy(isForYouPaginating = false)
+                }
+            } finally {
+                _homeState.value = _homeState.value.copy(isForYouPaginating = false)
             }
         }
     }
@@ -924,6 +1130,183 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     fun setUiStyle(style: UiThemeStyle) = viewModelScope.launch { preferences.setUiThemeStyle(style) }
     fun setFeedLayoutMode(mode: FeedLayoutMode) = viewModelScope.launch { preferences.setFeedLayoutMode(mode) }
     fun setUpNextLayoutMode(mode: FeedLayoutMode) = viewModelScope.launch { preferences.setUpNextLayoutMode(mode) }
+    fun setSearchLayoutMode(mode: FeedLayoutMode) = viewModelScope.launch { preferences.setSearchLayoutMode(mode) }
+
+    fun loadCommentsForVideo(videoId: String, forceReload: Boolean = false) {
+        val cleanId = videoId.trim()
+        if (cleanId.isBlank()) return
+        val current = _commentsState.value
+        if (!forceReload && current.videoId == cleanId && (current.comments.isNotEmpty() || current.isLoading || current.commentsDisabled)) {
+            return
+        }
+        commentsLoadJob?.cancel()
+        commentsTopToken = null
+        commentsNewestToken = null
+        commentsCreateParams = null
+        _commentsState.value = CommentsUiState(
+            videoId = cleanId,
+            sortMode = CommentSortMode.TOP,
+            isLoading = true
+        )
+        commentsLoadJob = viewModelScope.launch {
+            runCatching {
+                repository.loadComments(cleanId, sortMode = CommentSortMode.TOP)
+            }.onSuccess { page ->
+                commentsTopToken = page.topSortToken
+                commentsNewestToken = page.newestSortToken
+                commentsCreateParams = page.createCommentParams
+                _commentsState.value = _commentsState.value.copy(
+                    totalCountText = page.totalCountText,
+                    comments = page.comments,
+                    continuationToken = page.continuationToken,
+                    commentsDisabled = page.commentsDisabled,
+                    isLoading = false,
+                    errorMessage = null
+                )
+            }.onFailure {
+                _commentsState.value = _commentsState.value.copy(
+                    isLoading = false,
+                    errorMessage = "Could not load comments. Please try again."
+                )
+            }
+        }
+    }
+
+    fun switchCommentSort(mode: CommentSortMode) {
+        val current = _commentsState.value
+        if (current.videoId.isBlank() || current.sortMode == mode) return
+        commentsLoadJob?.cancel()
+        _commentsState.value = current.copy(
+            sortMode = mode,
+            comments = emptyList(),
+            continuationToken = null,
+            isLoading = true,
+            isPaginating = false,
+            errorMessage = null,
+            expandedReplyIds = emptySet()
+        )
+        val sortToken = if (mode == CommentSortMode.NEWEST) commentsNewestToken else commentsTopToken
+        commentsLoadJob = viewModelScope.launch {
+            runCatching {
+                repository.loadComments(
+                    videoId = current.videoId,
+                    sortMode = mode,
+                    continuation = sortToken
+                )
+            }.onSuccess { page ->
+                if (page.topSortToken != null) commentsTopToken = page.topSortToken
+                if (page.newestSortToken != null) commentsNewestToken = page.newestSortToken
+                if (page.createCommentParams != null) commentsCreateParams = page.createCommentParams
+                _commentsState.value = _commentsState.value.copy(
+                    totalCountText = page.totalCountText.ifBlank { current.totalCountText },
+                    comments = page.comments,
+                    continuationToken = page.continuationToken,
+                    commentsDisabled = page.commentsDisabled,
+                    isLoading = false,
+                    errorMessage = null
+                )
+            }.onFailure {
+                _commentsState.value = _commentsState.value.copy(
+                    isLoading = false,
+                    errorMessage = "Could not load comments. Please try again."
+                )
+            }
+        }
+    }
+
+    fun loadMoreComments() {
+        val current = _commentsState.value
+        val token = current.continuationToken
+        if (current.videoId.isBlank() || token.isNullOrBlank() || current.isLoading || current.isPaginating) return
+        _commentsState.value = current.copy(isPaginating = true)
+        viewModelScope.launch {
+            runCatching {
+                repository.loadComments(
+                    videoId = current.videoId,
+                    sortMode = current.sortMode,
+                    continuation = token
+                )
+            }.onSuccess { page ->
+                _commentsState.value = _commentsState.value.copy(
+                    comments = (_commentsState.value.comments + page.comments).distinctBy { it.commentId },
+                    continuationToken = page.continuationToken,
+                    isPaginating = false
+                )
+            }.onFailure {
+                _commentsState.value = _commentsState.value.copy(isPaginating = false)
+            }
+        }
+    }
+
+    fun toggleCommentReplies(comment: CommentItem) {
+        val current = _commentsState.value
+        val id = comment.commentId
+        if (id in current.expandedReplyIds) {
+            _commentsState.value = current.copy(expandedReplyIds = current.expandedReplyIds - id)
+            return
+        }
+        val alreadyLoaded = current.repliesByCommentId[id] != null
+        _commentsState.value = current.copy(
+            expandedReplyIds = current.expandedReplyIds + id,
+            loadingReplyIds = if (alreadyLoaded) current.loadingReplyIds else current.loadingReplyIds + id
+        )
+        if (alreadyLoaded) return
+        val token = comment.repliesContinuationToken
+        if (token.isNullOrBlank()) {
+            _commentsState.value = _commentsState.value.copy(
+                loadingReplyIds = _commentsState.value.loadingReplyIds - id,
+                repliesByCommentId = _commentsState.value.repliesByCommentId + (id to emptyList())
+            )
+            return
+        }
+        viewModelScope.launch {
+            val replies = repository.loadCommentReplies(token)
+            _commentsState.value = _commentsState.value.copy(
+                loadingReplyIds = _commentsState.value.loadingReplyIds - id,
+                repliesByCommentId = _commentsState.value.repliesByCommentId + (id to replies)
+            )
+        }
+    }
+
+    fun toggleLikeComment(comment: CommentItem) {
+        if (!settings.value.isSignedIn) return
+        val id = comment.commentId
+        val updated = _commentsState.value.comments.map { item ->
+            if (item.commentId == id) item.copy(isLikedByMe = !item.isLikedByMe) else item
+        }
+        _commentsState.value = _commentsState.value.copy(comments = updated)
+        val params = comment.likeActionParams
+        if (!params.isNullOrBlank()) {
+            viewModelScope.launch { repository.likeComment(params) }
+        }
+    }
+
+    fun postComment(text: String) {
+        if (!settings.value.isSignedIn) return
+        val clean = text.trim()
+        if (clean.isBlank()) return
+        val current = _commentsState.value
+        val params = commentsCreateParams
+        val optimistic = CommentItem(
+            commentId = "local_${System.currentTimeMillis()}",
+            authorName = settings.value.userDisplayName.ifBlank { "You" },
+            authorAvatarUrl = settings.value.userAvatarUrl,
+            publishedTimeText = "Just now",
+            text = clean,
+            likeCount = 0L,
+            replyCount = 0
+        )
+        _commentsState.value = current.copy(
+            isPosting = true,
+            comments = listOf(optimistic) + current.comments
+        )
+        viewModelScope.launch {
+            if (!params.isNullOrBlank()) {
+                repository.postComment(params, clean)
+            }
+            _commentsState.value = _commentsState.value.copy(isPosting = false)
+        }
+    }
     fun setDynamicThumbnailUi(enabled: Boolean) = viewModelScope.launch { preferences.setDynamicThumbnailUi(enabled) }
     fun setLiquidGlassBlur(enabled: Boolean) = viewModelScope.launch { preferences.setLiquidGlassBlur(enabled) }
     fun setBeatSync(enabled: Boolean) = viewModelScope.launch { preferences.setBeatSync(enabled) }

@@ -11,6 +11,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.putJsonArray
@@ -495,6 +496,36 @@ class InnerTubeClient(
         payload = buildJsonObject {
             put("context", webContext())
             put("videoId", videoId)
+        },
+        includeAuth = true
+    )
+
+    suspend fun getNextContinuation(continuation: String): JsonObject = postInnerTube(
+        endpoint = "next",
+        payload = buildJsonObject {
+            put("context", webContext())
+            put("continuation", continuation)
+        },
+        includeAuth = true
+    )
+
+    suspend fun createComment(createCommentParams: String, commentText: String): JsonObject = postInnerTube(
+        endpoint = "comment/create_comment",
+        payload = buildJsonObject {
+            put("context", webContext())
+            put("createCommentParams", createCommentParams)
+            put("commentText", commentText)
+        },
+        includeAuth = true
+    )
+
+    suspend fun performCommentAction(action: String): JsonObject = postInnerTube(
+        endpoint = "comment/perform_comment_action",
+        payload = buildJsonObject {
+            put("context", webContext())
+            putJsonArray("actions") {
+                add(action)
+            }
         },
         includeAuth = true
     )

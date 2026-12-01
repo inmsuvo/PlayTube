@@ -35,6 +35,7 @@ class PlayTubePreferences(private val context: Context) {
         val UI_STYLE = stringPreferencesKey("ui_theme_style")
         val FEED_LAYOUT = stringPreferencesKey("feed_layout_mode")
         val UP_NEXT_LAYOUT = stringPreferencesKey("up_next_layout")
+        val SEARCH_LAYOUT = stringPreferencesKey("search_layout_mode")
         val DYNAMIC_THUMBNAIL = booleanPreferencesKey("dynamic_thumbnail_ui")
         val LIQUID_GLASS_BLUR = booleanPreferencesKey("liquid_glass_blur")
         val BEAT_SYNC = booleanPreferencesKey("beat_sync_glow")
@@ -67,6 +68,9 @@ class PlayTubePreferences(private val context: Context) {
             }.getOrDefault(FeedLayoutMode.GRID),
             upNextLayoutMode = runCatching {
                 FeedLayoutMode.valueOf(prefs[Keys.UP_NEXT_LAYOUT] ?: FeedLayoutMode.LIST.name)
+            }.getOrDefault(FeedLayoutMode.LIST),
+            searchLayoutMode = runCatching {
+                FeedLayoutMode.valueOf(prefs[Keys.SEARCH_LAYOUT] ?: FeedLayoutMode.LIST.name)
             }.getOrDefault(FeedLayoutMode.LIST),
             dynamicThumbnailUi = prefs[Keys.DYNAMIC_THUMBNAIL] ?: true,
             liquidGlassBlur = prefs[Keys.LIQUID_GLASS_BLUR] ?: false,
@@ -203,6 +207,7 @@ class PlayTubePreferences(private val context: Context) {
     suspend fun setUiThemeStyle(style: UiThemeStyle) { context.dataStore.edit { it[Keys.UI_STYLE] = style.name } }
     suspend fun setFeedLayoutMode(mode: FeedLayoutMode) { context.dataStore.edit { it[Keys.FEED_LAYOUT] = mode.name } }
     suspend fun setUpNextLayoutMode(mode: FeedLayoutMode) { context.dataStore.edit { it[Keys.UP_NEXT_LAYOUT] = mode.name } }
+    suspend fun setSearchLayoutMode(mode: FeedLayoutMode) { context.dataStore.edit { it[Keys.SEARCH_LAYOUT] = mode.name } }
     suspend fun setDynamicThumbnailUi(enabled: Boolean) { context.dataStore.edit { it[Keys.DYNAMIC_THUMBNAIL] = enabled } }
     suspend fun setLiquidGlassBlur(enabled: Boolean) { context.dataStore.edit { it[Keys.LIQUID_GLASS_BLUR] = enabled } }
     suspend fun setBeatSync(enabled: Boolean) { context.dataStore.edit { it[Keys.BEAT_SYNC] = enabled } }

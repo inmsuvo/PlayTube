@@ -1,10 +1,5 @@
 package com.suvo.playtube.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,8 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Add
@@ -33,7 +26,6 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -46,15 +38,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.suvo.playtube.data.model.DownloadRecord
+import com.suvo.playtube.data.model.FeedLayoutMode
 import com.suvo.playtube.data.model.LocalPlaylist
 import com.suvo.playtube.data.model.PlaylistSummary
 import com.suvo.playtube.data.model.VideoItem
+import com.suvo.playtube.ui.components.WindowedLazyList
+import com.suvo.playtube.ui.components.rememberWindowedListState
 import com.suvo.playtube.ui.theme.G2SquircleShape
 import com.suvo.playtube.ui.theme.LiquidIconButton
 import com.suvo.playtube.ui.theme.LiquidListItemContainer
@@ -63,6 +57,43 @@ import com.suvo.playtube.ui.theme.LocalDynamicPalette
 import com.suvo.playtube.ui.theme.LocalOverlayHost
 import com.suvo.playtube.ui.theme.PlayTubeTokens
 import com.suvo.playtube.ui.theme.verticalFadingEdge
+
+private sealed interface LibraryRowItem {
+    val stableKey: String
+
+    data class SectionTitle(override val stableKey: String, val title: String) : LibraryRowItem
+    data object FavoritesHeader : LibraryRowItem {
+        override val stableKey: String = "favorites_header"
+    }
+    data class FavoriteVideoRow(val video: VideoItem, val index: Int) : LibraryRowItem {
+        override val stableKey: String = "fav_vid_${video.videoId}_$index"
+    }
+    data object DownloadsSummary : LibraryRowItem {
+        override val stableKey: String = "downloads_summary"
+    }
+    data class LocalPlaylistHeader(val playlist: LocalPlaylist, val expanded: Boolean) : LibraryRowItem {
+        override val stableKey: String = "local_pl_${playlist.id}"
+    }
+    data class LocalPlaylistEmpty(val playlistId: String) : LibraryRowItem {
+        override val stableKey: String = "local_pl_empty_$playlistId"
+    }
+    data class LocalPlaylistVideoRow(
+        val playlist: LocalPlaylist,
+        val video: VideoItem,
+        val index: Int
+    ) : LibraryRowItem {
+        override val stableKey: String = "local_pl_${playlist.id}_vid_${video.videoId}_$index"
+    }
+    data class YoutubePlaylistRow(val playlist: PlaylistSummary) : LibraryRowItem {
+        override val stableKey: String = "yt_pl_${playlist.playlistId}"
+    }
+    data class DownloadItemRow(val record: DownloadRecord) : LibraryRowItem {
+        override val stableKey: String = "dl_${record.videoId}"
+    }
+    data class HistoryVideoRow(val video: VideoItem) : LibraryRowItem {
+        override val stableKey: String = "hist_${video.videoId}"
+    }
+}
 
 @Composable
 fun DownloadsScreen(
@@ -86,6 +117,7 @@ fun DownloadsScreen(
     val overlayHost = LocalOverlayHost.current
     var favoritesExpanded by remember { mutableStateOf(true) }
     var expandedPlaylistIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val windowedState = rememberWindowedListState(key = "library_windowed")
 
     val openCreateDialog: () -> Unit = {
         overlayHost.showInputDialog(
@@ -108,8 +140,75 @@ fun DownloadsScreen(
         )
     }
 
+    // Flatten all Library sections (Favorites, playlists, downloads, recently played)
+    // into one unified dataset driven by the shared WindowedLazyList.
+    val libraryRows = remember(
+        favorites,
+        favoritesExpanded,
+        localPlaylists,
+        expandedPlaylistIds,
+        youtubePlaylists,
+        downloads,
+        history
+    ) {
+        buildList<LibraryRowItem> {
+            add(LibraryRowItem.FavoritesHeader)
+            if (favoritesExpanded && favorites.isNotEmpty()) {
+                favorites.forEachIndexed { idx, video ->
+                    add(LibraryRowItem.FavoriteVideoRow(video = video, index = idx))
+                }
+            }
+
+            add(LibraryRowItem.DownloadsSummary)
+
+            if (localPlaylists.isNotEmpty()) {
+                add(LibraryRowItem.SectionTitle("sec_local_playlists", "Your Playlists"))
+                localPlaylists.forEach { pl ->
+                    val expanded = pl.id in expandedPlaylistIds
+                    add(LibraryRowItem.LocalPlaylistHeader(playlist = pl, expanded = expanded))
+                    if (expanded) {
+                        if (pl.videos.isEmpty()) {
+                            add(LibraryRowItem.LocalPlaylistEmpty(pl.id))
+                        } else {
+                            pl.videos.forEachIndexed { idx, video ->
+                                add(LibraryRowItem.LocalPlaylistVideoRow(playlist = pl, video = video, index = idx))
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (youtubePlaylists.isNotEmpty()) {
+                add(LibraryRowItem.SectionTitle("sec_yt_playlists", "YouTube Playlists"))
+                youtubePlaylists.forEach { pl ->
+                    add(LibraryRowItem.YoutubePlaylistRow(pl))
+                }
+            }
+
+            if (downloads.isNotEmpty()) {
+                add(LibraryRowItem.SectionTitle("sec_downloads", "Offline Downloads"))
+                downloads.forEach { record ->
+                    add(LibraryRowItem.DownloadItemRow(record))
+                }
+            }
+
+            if (history.isNotEmpty()) {
+                add(LibraryRowItem.SectionTitle("sec_history", "Recently Played"))
+                history.forEach { video ->
+                    add(LibraryRowItem.HistoryVideoRow(video))
+                }
+            }
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
+        WindowedLazyList(
+            items = libraryRows,
+            itemKey = { it.stableKey },
+            state = windowedState,
+            layoutMode = FeedLayoutMode.LIST,
+            estimatedListItemHeightDp = 76,
+            headerCount = 1,
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
@@ -120,28 +219,42 @@ fun DownloadsScreen(
                 top = 14.dp,
                 bottom = 164.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Library", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
-                    LiquidIconButton(onClick = { openCreateDialog() }) {
-                        Icon(Icons.Rounded.Add, contentDescription = "New Playlist", tint = palette.primary)
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            headerContent = {
+                item(key = "library_top_header") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Library",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        LiquidIconButton(onClick = { openCreateDialog() }) {
+                            Icon(Icons.Rounded.Add, contentDescription = "New Playlist", tint = palette.primary)
+                        }
                     }
                 }
             }
+        ) { rowItem ->
+            when (rowItem) {
+                is LibraryRowItem.SectionTitle -> {
+                    Text(
+                        text = rowItem.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
 
-            item(key = "favorites_card") {
-                LiquidListItemContainer(
-                    cornerRadius = PlayTubeTokens.CardRadius,
-                    elevated = true,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                LibraryRowItem.FavoritesHeader -> {
+                    LiquidListItemContainer(
+                        cornerRadius = PlayTubeTokens.CardRadius,
+                        elevated = true,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -158,11 +271,20 @@ fun DownloadsScreen(
                                     .background(palette.primary.copy(alpha = 0.18f)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Rounded.Favorite, contentDescription = null, tint = palette.primary, modifier = Modifier.size(24.dp))
+                                Icon(
+                                    Icons.Rounded.Favorite,
+                                    contentDescription = null,
+                                    tint = palette.primary,
+                                    modifier = Modifier.size(24.dp)
+                                )
                             }
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Favorites", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                                Text(
+                                    "Favorites",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
                                 Text(
                                     text = if (favorites.isEmpty()) "Tap the heart on any video to save it here"
                                     else "${favorites.size} ${if (favorites.size == 1) "video" else "videos"}",
@@ -176,7 +298,12 @@ fun DownloadsScreen(
                                     size = 36.dp,
                                     active = true
                                 ) {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Play all favorites", tint = palette.primary, modifier = Modifier.size(20.dp))
+                                    Icon(
+                                        Icons.Rounded.PlayArrow,
+                                        contentDescription = "Play all favorites",
+                                        tint = palette.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Icon(
@@ -186,168 +313,166 @@ fun DownloadsScreen(
                                 )
                             }
                         }
+                    }
+                }
 
-                        AnimatedVisibility(
-                            visible = favorites.isNotEmpty() && favoritesExpanded,
-                            enter = fadeIn() + expandVertically(),
-                            exit = fadeOut() + shrinkVertically()
+                is LibraryRowItem.FavoriteVideoRow -> {
+                    LibraryVideoItemRow(
+                        video = rowItem.video,
+                        onPlay = { onPlayPlaylistAt(favorites, rowItem.index) },
+                        onRemove = { onRemoveFavorite(rowItem.video) },
+                        removeContentDescription = "Remove from Favorites",
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+                }
+
+                LibraryRowItem.DownloadsSummary -> {
+                    LiquidListItemContainer(cornerRadius = 22.dp, modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
-                                Spacer(modifier = Modifier.height(2.dp))
-                                favorites.forEachIndexed { idx, video ->
-                                    LibraryVideoItemRow(
-                                        video = video,
-                                        onPlay = { onPlayPlaylistAt(favorites, idx) },
-                                        onRemove = { onRemoveFavorite(video) },
-                                        removeContentDescription = "Remove from Favorites"
-                                    )
-                                }
+                            Icon(Icons.Rounded.Download, contentDescription = null, tint = palette.primary)
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column {
+                                Text(
+                                    "Offline Downloads",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    "${downloads.size} videos saved",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
                 }
-            }
 
-            item {
-                LiquidListItemContainer(cornerRadius = 22.dp, modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.Download, contentDescription = null, tint = palette.primary)
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column {
-                            Text("Offline Downloads", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                            Text("${downloads.size} videos saved", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-
-            if (localPlaylists.isNotEmpty()) {
-                item { Text("Your Playlists", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground) }
-                items(localPlaylists, key = { it.id }) { pl ->
-                    val isExpanded = pl.id in expandedPlaylistIds
+                is LibraryRowItem.LocalPlaylistHeader -> {
+                    val pl = rowItem.playlist
+                    val isExpanded = rowItem.expanded
                     LiquidListItemContainer(
                         cornerRadius = PlayTubeTokens.RowRadius,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Row(
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    expandedPlaylistIds = if (isExpanded) {
+                                        expandedPlaylistIds - pl.id
+                                    } else {
+                                        expandedPlaylistIds + pl.id
+                                    }
+                                }
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        expandedPlaylistIds = if (isExpanded) {
-                                            expandedPlaylistIds - pl.id
-                                        } else {
-                                            expandedPlaylistIds + pl.id
-                                        }
-                                    }
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .size(46.dp)
+                                    .clip(G2SquircleShape(14.dp))
+                                    .background(palette.surfaceHigh),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(G2SquircleShape(14.dp))
-                                        .background(palette.surfaceHigh),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null, tint = palette.primary)
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        pl.name,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        "${pl.videos.size} ${if (pl.videos.size == 1) "video" else "videos"}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                if (pl.videos.isNotEmpty()) {
-                                    LiquidIconButton(
-                                        onClick = { onPlayPlaylist(pl.videos) },
-                                        size = 34.dp,
-                                        active = true
-                                    ) {
-                                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Play playlist", tint = palette.primary, modifier = Modifier.size(18.dp))
-                                    }
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                }
-                                LiquidIconButton(
-                                    onClick = { openRenameDialog(pl) },
-                                    size = 34.dp
-                                ) {
-                                    Icon(Icons.Rounded.Edit, contentDescription = "Rename playlist", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
-                                }
-                                Spacer(modifier = Modifier.width(6.dp))
-                                LiquidIconButton(
-                                    onClick = { onDeletePlaylist(pl.id) },
-                                    size = 34.dp
-                                ) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = "Delete playlist", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
-                                }
-                                Spacer(modifier = Modifier.width(4.dp))
                                 Icon(
-                                    imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                    contentDescription = if (isExpanded) "Collapse" else "Expand",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
+                                    Icons.AutoMirrored.Rounded.PlaylistPlay,
+                                    contentDescription = null,
+                                    tint = palette.primary
                                 )
                             }
-
-                            AnimatedVisibility(
-                                visible = isExpanded,
-                                enter = fadeIn() + expandVertically(),
-                                exit = fadeOut() + shrinkVertically()
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    if (pl.videos.isEmpty()) {
-                                        Text(
-                                            text = "No videos in this playlist yet",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
-                                        )
-                                    } else {
-                                        pl.videos.forEachIndexed { idx, video ->
-                                            LibraryVideoItemRow(
-                                                video = video,
-                                                onPlay = { onPlayPlaylistAt(pl.videos, idx) },
-                                                onRemove = { onRemoveFromPlaylist(pl.id, video.videoId) },
-                                                removeContentDescription = "Remove from playlist"
-                                            )
-                                        }
-                                    }
-                                }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    pl.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    "${pl.videos.size} ${if (pl.videos.size == 1) "video" else "videos"}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
+                            if (pl.videos.isNotEmpty()) {
+                                LiquidIconButton(
+                                    onClick = { onPlayPlaylist(pl.videos) },
+                                    size = 34.dp,
+                                    active = true
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.PlayArrow,
+                                        contentDescription = "Play playlist",
+                                        tint = palette.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+                            LiquidIconButton(
+                                onClick = { openRenameDialog(pl) },
+                                size = 34.dp
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Edit,
+                                    contentDescription = "Rename playlist",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            LiquidIconButton(
+                                onClick = { onDeletePlaylist(pl.id) },
+                                size = 34.dp
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Delete,
+                                    contentDescription = "Delete playlist",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = if (isExpanded) "Collapse" else "Expand",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
                 }
-            }
 
-            if (youtubePlaylists.isNotEmpty()) {
-                item { Text("YouTube Playlists", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground) }
-                items(youtubePlaylists, key = { it.playlistId }) { pl ->
+                is LibraryRowItem.LocalPlaylistEmpty -> {
+                    LiquidListItemContainer(
+                        cornerRadius = 14.dp,
+                        modifier = Modifier.fillMaxWidth().padding(start = 8.dp)
+                    ) {
+                        Text(
+                            text = "No videos in this playlist yet",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+
+                is LibraryRowItem.LocalPlaylistVideoRow -> {
+                    LibraryVideoItemRow(
+                        video = rowItem.video,
+                        onPlay = { onPlayPlaylistAt(rowItem.playlist.videos, rowItem.index) },
+                        onRemove = { onRemoveFromPlaylist(rowItem.playlist.id, rowItem.video.videoId) },
+                        removeContentDescription = "Remove from playlist",
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+                }
+
+                is LibraryRowItem.YoutubePlaylistRow -> {
+                    val pl = rowItem.playlist
                     LiquidListItemContainer(
                         cornerRadius = PlayTubeTokens.RowRadius,
                         liquidStyle = LiquidStyle(pressScale = 3.dp, maxDragScale = 3.dp),
@@ -363,22 +488,37 @@ fun DownloadsScreen(
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(pl.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(pl.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    pl.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    pl.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = palette.primary)
                         }
                     }
                 }
-            }
 
-            if (downloads.isNotEmpty()) {
-                item { Text("Offline Downloads", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground) }
-                items(downloads, key = { it.videoId }) { item ->
+                is LibraryRowItem.DownloadItemRow -> {
+                    val item = rowItem.record
                     LiquidListItemContainer(
                         cornerRadius = PlayTubeTokens.RowRadius,
                         onClick = {
-                            onPlayVideo(VideoItem(item.videoId, item.title, item.channelName, thumbnailUrl = item.thumbnailUrl))
+                            onPlayVideo(
+                                VideoItem(
+                                    item.videoId,
+                                    item.title,
+                                    item.channelName,
+                                    thumbnailUrl = item.thumbnailUrl
+                                )
+                            )
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -394,23 +534,40 @@ fun DownloadsScreen(
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(item.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${item.channelName} • ${item.percentDownloaded.toInt()}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    item.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    "${item.channelName} • ${item.percentDownloaded.toInt()}%",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                                 Spacer(modifier = Modifier.height(6.dp))
-                                LinearProgressIndicator(progress = { (item.percentDownloaded / 100f).coerceIn(0f, 1f) }, color = palette.primary, modifier = Modifier.fillMaxWidth())
+                                LinearProgressIndicator(
+                                    progress = { (item.percentDownloaded / 100f).coerceIn(0f, 1f) },
+                                    color = palette.primary,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             LiquidIconButton(onClick = { onDeleteDownload(item.videoId) }, size = 34.dp) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                Icon(
+                                    Icons.Rounded.Delete,
+                                    contentDescription = "Delete",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }
                 }
-            }
 
-            if (history.isNotEmpty()) {
-                item { Text("Recently Played", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground) }
-                items(history.take(10), key = { "hist_${it.videoId}" }) { video ->
+                is LibraryRowItem.HistoryVideoRow -> {
+                    val video = rowItem.video
                     LiquidListItemContainer(
                         cornerRadius = PlayTubeTokens.RowRadius,
                         onClick = { onPlayVideo(video) },
@@ -428,8 +585,19 @@ fun DownloadsScreen(
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(video.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(video.channelName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                Text(
+                                    video.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    video.channelName,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
                             }
                         }
                     }
@@ -444,12 +612,13 @@ private fun LibraryVideoItemRow(
     video: VideoItem,
     onPlay: () -> Unit,
     onRemove: () -> Unit,
-    removeContentDescription: String
+    removeContentDescription: String,
+    modifier: Modifier = Modifier
 ) {
     LiquidListItemContainer(
         cornerRadius = 14.dp,
         onClick = onPlay,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier

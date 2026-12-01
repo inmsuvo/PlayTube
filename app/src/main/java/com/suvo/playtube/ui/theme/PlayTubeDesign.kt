@@ -173,6 +173,7 @@ data class DynamicPaletteColors(
 
 data class OverlaySheetRequest(
     val title: String,
+    val scrollable: Boolean = true,
     val content: @Composable () -> Unit
 )
 
@@ -209,10 +210,10 @@ class OverlayHostState {
 
     val isShowing: Boolean get() = activeSheet != null || activePopup != null || activeDialog != null
 
-    fun showSheet(title: String, content: @Composable () -> Unit) {
+    fun showSheet(title: String, scrollable: Boolean = true, content: @Composable () -> Unit) {
         activePopup = null
         activeDialog = null
-        activeSheet = OverlaySheetRequest(title, content)
+        activeSheet = OverlaySheetRequest(title, scrollable, content)
     }
 
     fun showPopup(anchorInWindow: Offset, actions: List<GlassPopupAction>) {
@@ -1520,14 +1521,24 @@ private fun DraggableLiquidBottomSheet(
             Spacer(modifier = Modifier.height(14.dp))
             Text(text = request.title, style = MaterialTheme.typography.titleMedium, color = palette.primary)
             Spacer(modifier = Modifier.height(14.dp))
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 460.dp)
-                    .verticalFadingEdge(topFade = 12.dp, bottomFade = 18.dp)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                request.content()
+            if (request.scrollable) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp)
+                        .verticalFadingEdge(topFade = 12.dp, bottomFade = 18.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    request.content()
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 480.dp)
+                ) {
+                    request.content()
+                }
             }
             Spacer(modifier = Modifier.height(8.dp))
         }

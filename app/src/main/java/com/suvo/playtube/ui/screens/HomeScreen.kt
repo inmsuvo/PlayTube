@@ -28,10 +28,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import com.suvo.playtube.ui.components.VoiceSearchErrorBanner
+import com.suvo.playtube.ui.components.VoiceSearchMicButton
+import com.suvo.playtube.ui.components.WindowedLazyList
+import com.suvo.playtube.ui.components.WindowedLazyRow
+import com.suvo.playtube.ui.components.rememberWindowedListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -117,17 +119,20 @@ import com.suvo.playtube.viewmodel.HomeUiState
 fun HomeScreen(
     state: HomeUiState,
     layoutMode: FeedLayoutMode,
+    searchLayoutMode: FeedLayoutMode = FeedLayoutMode.LIST,
     isSignedIn: Boolean,
     userAvatarUrl: String = "",
     favoriteIds: Set<String>,
     recentSearches: List<String> = emptyList(),
     onSelectChip: (FilterChipItem) -> Unit,
     onToggleLayout: () -> Unit,
+    onToggleSearchLayout: () -> Unit = {},
     onToggleSearch: (Boolean) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onSubmitSearch: (String?) -> Unit,
     onPullRefresh: () -> Unit,
     onLoadMore: () -> Unit,
+    onLoadMoreForYou: () -> Unit = {},
     onLoadMoreSearch: () -> Unit = {},
     onChannelClick: (SubscribedChannel) -> Unit = {},
     onOpenSignIn: () -> Unit,
@@ -172,53 +177,156 @@ fun HomeScreen(
     }
 
     val openAllChannelsSheet: () -> Unit = {
-        overlayHost.showSheet("Subscribed Channels") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                state.subscribedChannels.forEach { ch ->
+        if (isSignedIn) {
+            overlayHost.showSheet(title = "Following", scrollable = false) {
+                var channelFilter by remember { mutableStateOf("") }
+                val sheetWindowedState = rememberWindowedListState(key = "following_sheet")
+                val filteredChannels = remember(state.subscribedChannels, channelFilter) {
+                    val q = channelFilter.trim()
+                    if (q.isEmpty()) state.subscribedChannels
+                    else state.subscribedChannels.filter { ch ->
+                        ch.name.contains(q, ignoreCase = true) ||
+                            ch.subscriberCountText.contains(q, ignoreCase = true) ||
+                            ch.channelId.contains(q, ignoreCase = true)
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     LiquidListItemContainer(
-                        cornerRadius = 16.dp,
-                        onClick = {
-                            overlayHost.dismiss()
-                            onChannelClick(ch)
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                    Row(
+                        cornerRadius = PlayTubeTokens.PillRadius,
+                        elevated = true,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .height(46.dp)
                     ) {
-                        ChannelAvatarCircle(avatarUrl = ch.avatarUrl, name = ch.name, sizeDp = 42)
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = ch.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = palette.primary,
+                                modifier = Modifier.size(18.dp)
                             )
-                            if (ch.subscriberCountText.isNotBlank()) {
-                                Text(
-                                    text = ch.subscriberCountText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (channelFilter.isEmpty()) {
+                                    Text(
+                                        text = "Search channels by name or handle...",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                BasicTextField(
+                                    value = channelFilter,
+                                    onValueChange = { channelFilter = it },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
+                                    cursorBrush = SolidColor(palette.primary),
+                                    modifier = Modifier.fillMaxWidth()
                                 )
+                            }
+                            if (channelFilter.isNotEmpty()) {
+                                LiquidIconButton(
+                                    onClick = { channelFilter = "" },
+                                    size = 28.dp
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Clear filter",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
                             }
                         }
                     }
+
+                    if (filteredChannels.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "No channels found",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        WindowedLazyList(
+                            items = filteredChannels,
+                            itemKey = { "sheet_ch_${it.channelId}" },
+                            state = sheetWindowedState,
+                            layoutMode = FeedLayoutMode.LIST,
+                            estimatedListItemHeightDp = 66,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(bottom = 12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(360.dp)
+                                .verticalFadingEdge(topFade = 10.dp, bottomFade = 16.dp)
+                        ) { ch ->
+                            LiquidListItemContainer(
+                                cornerRadius = 16.dp,
+                                onClick = {
+                                    overlayHost.dismiss()
+                                    onChannelClick(ch)
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    ChannelAvatarCircle(avatarUrl = ch.avatarUrl, name = ch.name, sizeDp = 42)
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = ch.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (ch.subscriberCountText.isNotBlank()) {
+                                            Text(
+                                                text = ch.subscriberCountText,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     }
 
-    val listState = rememberLazyListState()
+    val homeWindowedState = rememberWindowedListState(key = "home_feed_windowed")
+    val searchWindowedState = rememberWindowedListState(key = "search_feed_windowed")
 
-    val scrolled by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 24 }
+    val scrolled by remember(state.isSearchActive) {
+        derivedStateOf {
+            if (state.isSearchActive) searchWindowedState.isScrolled else homeWindowedState.isScrolled
+        }
     }
     val topBarAlpha by animateFloatAsState(
         targetValue = if (scrolled || state.isSearchActive) 0.90f else 0f,
@@ -226,31 +334,7 @@ fun HomeScreen(
         label = "topBarAlpha"
     )
 
-    val shouldPaginateHome by remember(state.isSearchActive, state.videos.size) {
-        derivedStateOf {
-            if (state.isSearchActive) return@derivedStateOf false
-            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            val total = listState.layoutInfo.totalItemsCount
-            total > 4 && lastVisible >= total - 4
-        }
-    }
-
-    val shouldPaginateSearch by remember(state.isSearchActive, state.searchResults.size) {
-        derivedStateOf {
-            if (!state.isSearchActive || state.searchResults.isEmpty()) return@derivedStateOf false
-            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            val total = listState.layoutInfo.totalItemsCount
-            total > 2 && lastVisible >= total - 3
-        }
-    }
-
-    LaunchedEffect(shouldPaginateHome, state.videos.size) {
-        if (shouldPaginateHome) onLoadMore()
-    }
-
-    LaunchedEffect(shouldPaginateSearch, state.searchResults.size) {
-        if (shouldPaginateSearch) onLoadMoreSearch()
-    }
+    var voiceErrorMessage by remember { mutableStateOf<String?>(null) }
 
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
@@ -283,386 +367,41 @@ fun HomeScreen(
             indicatorDownTightness = 0.2f,
             modifier = Modifier.fillMaxSize().layerBackdrop(homeFeedBackdrop)
         ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().verticalFadingEdge(topFade = 24.dp, bottomFade = 36.dp),
-                contentPadding = PaddingValues(top = statusTop + 76.dp, bottom = 168.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                if (state.isSearchActive) {
-                    if (state.isSearching && state.searchResults.isEmpty()) {
-                        item(key = "search_skeleton") { SearchSkeletonFeed() }
-                    } else if (state.searchResults.isNotEmpty()) {
-                        items(state.searchResults, key = { "sr_${it.videoId}" }) { video ->
-                            SearchVideoCard(
-                                video = video,
-                                onClick = {
-                                    focusManager.clearFocus(force = true)
-                                    keyboardController?.hide()
-                                    onVideoClick(video)
-                                },
-                                onMoreClick = { anchor -> openVideoMenu(video, anchor) }
-                            )
-                        }
-                        if (state.isSearchPaginating) {
-                            item(key = "search_paginate_skeleton") {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = PlayTubeTokens.HorizontalPadding),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    ShimmerSkeletonBox(modifier = Modifier.fillMaxWidth().height(116.dp), cornerRadius = 22.dp)
-                                    ShimmerSkeletonBox(modifier = Modifier.fillMaxWidth().height(116.dp), cornerRadius = 22.dp)
-                                }
-                            }
-                        }
-                    } else if (recentSearches.isNotEmpty() && state.searchQuery.isBlank()) {
-                        item(key = "recent_searches_header") {
-                            Text(
-                                text = "Recent Searches",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = PlayTubeTokens.HorizontalPadding)
-                            )
-                        }
-                        items(recentSearches.take(8), key = { "recent_$it" }) { recent ->
-                            LiquidListItemContainer(
-                                cornerRadius = 16.dp,
-                                onClick = { runSearch(recent) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = PlayTubeTokens.HorizontalPadding)
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.History,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = recent,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    LiquidIconButton(
-                                        onClick = { onSearchQueryChange(recent) },
-                                        size = 30.dp
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.NorthWest,
-                                            contentDescription = "Fill query",
-                                            tint = palette.primary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    if (state.chips.isNotEmpty()) {
-                        item(key = "chips_row") {
-                            LazyRow(
-                                modifier = Modifier.fillMaxWidth().horizontalFadingEdge(startFade = 14.dp, endFade = 24.dp),
-                                contentPadding = PaddingValues(horizontal = PlayTubeTokens.HorizontalPadding, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(state.chips, key = { it.title }) { chip ->
-                                    LiquidChip(
-                                        label = chip.title,
-                                        selected = chip.title == state.selectedChipTitle,
-                                        onClick = { onSelectChip(chip) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Task 3c: Horizontal row of subscribed channels with "See more" (ONLY when signed in)
-                    if (isSignedIn && state.subscribedChannels.isNotEmpty()) {
-                        item(key = "subs_header") {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = PlayTubeTokens.HorizontalPadding),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Subscriptions",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onBackground
-                                )
-                                LiquidPillButton(
-                                    label = "See more",
-                                    active = true,
-                                    onClick = openAllChannelsSheet,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
-                        item(key = "subs_row") {
-                            LazyRow(
-                                modifier = Modifier.fillMaxWidth().horizontalFadingEdge(startFade = 14.dp, endFade = 24.dp),
-                                contentPadding = PaddingValues(horizontal = PlayTubeTokens.HorizontalPadding),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                items(state.subscribedChannels.take(15), key = { "sub_${it.channelId}" }) { channel ->
-                                    Column(
-                                        modifier = Modifier
-                                            .width(68.dp)
-                                            .clickable { onChannelClick(channel) },
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        ChannelAvatarCircle(
-                                            avatarUrl = channel.avatarUrl,
-                                            name = channel.name,
-                                            sizeDp = 56
-                                        )
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        Text(
-                                            text = channel.name,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            textAlign = TextAlign.Center
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (state.isLoading && state.videos.isEmpty()) {
-                        item(key = "skeleton_loader") { HomeSkeletonFeed() }
-                    } else if (state.error != null && state.videos.isEmpty()) {
-                        item(key = "error_box") {
-                            SuvoGlassSurface(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = PlayTubeTokens.HorizontalPadding),
-                                onClick = onPullRefresh
-                            ) {
-                                Column(modifier = Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(state.error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Text("Pull down or tap to retry", style = MaterialTheme.typography.labelMedium, color = palette.primary)
-                                }
-                            }
-                        }
-                    } else if (state.videos.isNotEmpty()) {
-                        val heroVideos = state.videos.take(6)
-                        val quickRail = state.videos.drop(6).take(8)
-                        val restVideos = state.videos.drop(14).ifEmpty { state.videos.drop(6) }
-
-                        item(key = "m3_hero_carousel") {
-                            val carouselState = rememberCarouselState { heroVideos.size }
-                            HorizontalMultiBrowseCarousel(
-                                state = carouselState,
-                                preferredItemWidth = 286.dp,
-                                itemSpacing = 10.dp,
-                                contentPadding = PaddingValues(horizontal = PlayTubeTokens.HorizontalPadding),
-                                modifier = Modifier.fillMaxWidth().height(216.dp).horizontalFadingEdge(startFade = 10.dp, endFade = 18.dp)
-                            ) { index ->
-                                val video = heroVideos[index]
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .maskClip(G2SquircleShape(28.dp))
-                                        .clickable { onVideoClick(video) }
-                                ) {
-                                    AsyncImage(
-                                        model = video.thumbnailUrl,
-                                        contentDescription = video.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    listOf(Color.Transparent, Color(0x33000000), Color(0xE014110B))
-                                                )
-                                            )
-                                    )
-                                    if (video.durationText.isNotBlank()) {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(10.dp)
-                                                .clip(G2SquircleShape(10.dp))
-                                                .background(if (video.isLive) palette.primary else Color(0xB3000000))
-                                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                                        ) {
-                                            Text(
-                                                text = video.durationText,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (video.isLive) Color(0xFF17130B) else Color.White
-                                            )
-                                        }
-                                    }
-                                    Column(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomStart)
-                                            .fillMaxWidth()
-                                            .padding(14.dp)
-                                    ) {
-                                        Text(
-                                            text = video.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = Color.White,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = listOf(video.channelName, video.viewCountText).filter { it.isNotBlank() }.joinToString(" • "),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White.copy(alpha = 0.80f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        if (quickRail.isNotEmpty()) {
-                            item(key = "rail_header") {
-                                Text(
-                                    text = "Quick Picks",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.padding(horizontal = PlayTubeTokens.HorizontalPadding)
-                                )
-                            }
-                            item(key = "quick_rail") {
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = PlayTubeTokens.HorizontalPadding),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    items(quickRail, key = { "rail_${it.videoId}" }) { video ->
-                                        CompactRailCard(video = video, onClick = { onVideoClick(video) })
-                                    }
-                                }
-                            }
-                        }
-
-                        // Task 3c: Advanced personalized "For You" rail shown ONLY when logged in
-                        if (isSignedIn) {
-                            if (state.isForYouLoading && state.recommendedVideos.isEmpty()) {
-                                item(key = "for_you_skeleton") {
-                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Text(
-                                            text = "For You",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onBackground,
-                                            modifier = Modifier.padding(horizontal = PlayTubeTokens.HorizontalPadding)
-                                        )
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().padding(horizontal = PlayTubeTokens.HorizontalPadding),
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                        ) {
-                                            ShimmerSkeletonBox(modifier = Modifier.weight(1f).height(110.dp), cornerRadius = 18.dp)
-                                            ShimmerSkeletonBox(modifier = Modifier.weight(1f).height(110.dp), cornerRadius = 18.dp)
-                                        }
-                                    }
-                                }
-                            } else if (state.recommendedVideos.isNotEmpty()) {
-                                item(key = "for_you_header") {
-                                    Column(modifier = Modifier.padding(horizontal = PlayTubeTokens.HorizontalPadding)) {
-                                        Text(
-                                            text = "For You",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onBackground
-                                        )
-                                        if (state.recommendedTopic.isNotBlank()) {
-                                            Text(
-                                                text = "AI Picked • ${state.recommendedTopic}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = palette.primary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                                item(key = "for_you_rail") {
-                                    LazyRow(
-                                        modifier = Modifier.fillMaxWidth().horizontalFadingEdge(startFade = 14.dp, endFade = 24.dp),
-                                        contentPadding = PaddingValues(horizontal = PlayTubeTokens.HorizontalPadding),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        items(state.recommendedVideos, key = { "fy_${it.videoId}" }) { video ->
-                                            CompactRailCard(video = video, onClick = { onVideoClick(video) })
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        item(key = "discover_header") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = PlayTubeTokens.HorizontalPadding),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Discover", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
-                                LiquidPillButton(
-                                    label = if (layoutMode == FeedLayoutMode.GRID) "Grid" else "List",
-                                    icon = if (layoutMode == FeedLayoutMode.GRID) Icons.Rounded.GridView else Icons.Rounded.ViewAgenda,
-                                    active = true,
-                                    onClick = onToggleLayout,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
-
-                        if (layoutMode == FeedLayoutMode.GRID) {
-                            val pairs = restVideos.chunked(2)
-                            items(pairs, key = { row -> row.joinToString("_") { it.videoId } }) { pair ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = PlayTubeTokens.HorizontalPadding),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    pair.forEach { video ->
-                                        GridVideoCard(
-                                            video = video,
-                                            onClick = { onVideoClick(video) },
-                                            onMoreClick = { anchor -> openVideoMenu(video, anchor) },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
-                                }
-                            }
-                        } else {
-                            items(restVideos, key = { "list_${it.videoId}" }) { video ->
-                                EditorialListRow(video = video, onClick = { onVideoClick(video) }, onMoreClick = { anchor -> openVideoMenu(video, anchor) })
-                            }
-                        }
-                    }
-
-                    if (state.isPaginating) {
-                        item(key = "paginate_skeleton") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = PlayTubeTokens.HorizontalPadding),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                ShimmerSkeletonBox(modifier = Modifier.weight(1f).height(140.dp))
-                                ShimmerSkeletonBox(modifier = Modifier.weight(1f).height(140.dp))
-                            }
-                        }
-                    }
-                }
+            if (state.isSearchActive) {
+                SearchResultsWindowedFeed(
+                    state = state,
+                    searchLayoutMode = searchLayoutMode,
+                    windowedState = searchWindowedState,
+                    recentSearches = recentSearches,
+                    statusTop = statusTop,
+                    onToggleSearchLayout = onToggleSearchLayout,
+                    onSearchQueryChange = onSearchQueryChange,
+                    onRunSearch = runSearch,
+                    onLoadMoreSearch = onLoadMoreSearch,
+                    onVideoClick = { video ->
+                        focusManager.clearFocus(force = true)
+                        keyboardController?.hide()
+                        onVideoClick(video)
+                    },
+                    onMoreClick = openVideoMenu
+                )
+            } else {
+                HomeMainWindowedFeed(
+                    state = state,
+                    layoutMode = layoutMode,
+                    isSignedIn = isSignedIn,
+                    windowedState = homeWindowedState,
+                    statusTop = statusTop,
+                    onSelectChip = onSelectChip,
+                    onToggleLayout = onToggleLayout,
+                    onPullRefresh = onPullRefresh,
+                    onLoadMore = onLoadMore,
+                    onLoadMoreForYou = onLoadMoreForYou,
+                    onChannelClick = onChannelClick,
+                    onOpenAllChannels = openAllChannelsSheet,
+                    onVideoClick = onVideoClick,
+                    onMoreClick = openVideoMenu
+                )
             }
         }
 
@@ -757,6 +496,15 @@ fun HomeScreen(
                                         .focusRequester(searchFocusRequester)
                                 )
                             }
+                            VoiceSearchMicButton(
+                                onSpeechResult = { spoken ->
+                                    voiceErrorMessage = null
+                                    onSearchQueryChange(spoken)
+                                    runSearch(spoken)
+                                },
+                                onVoiceError = { err -> voiceErrorMessage = err }
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
                             LiquidIconButton(
                                 onClick = {
                                     if (state.searchQuery.isNotEmpty()) {
@@ -776,6 +524,11 @@ fun HomeScreen(
                             }
                         }
                     }
+
+                    VoiceSearchErrorBanner(
+                        message = voiceErrorMessage,
+                        onClear = { voiceErrorMessage = null }
+                    )
 
                     AnimatedVisibility(
                         visible = state.suggestions.isNotEmpty(),
@@ -815,7 +568,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun ChannelAvatarCircle(
+internal fun ChannelAvatarCircle(
     avatarUrl: String?,
     name: String,
     sizeDp: Int
@@ -848,7 +601,7 @@ private fun ChannelAvatarCircle(
 }
 
 @Composable
-private fun SearchVideoCard(
+internal fun SearchVideoCard(
     video: VideoItem,
     onClick: () -> Unit,
     onMoreClick: (Offset) -> Unit
@@ -955,7 +708,7 @@ private fun SearchVideoCard(
 }
 
 @Composable
-private fun SearchSkeletonFeed() {
+internal fun SearchSkeletonFeed() {
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = PlayTubeTokens.HorizontalPadding),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -967,7 +720,7 @@ private fun SearchSkeletonFeed() {
 }
 
 @Composable
-private fun CompactRailCard(video: VideoItem, onClick: () -> Unit) {
+internal fun CompactRailCard(video: VideoItem, onClick: () -> Unit) {
     val palette = LocalDynamicPalette.current
 
     Column(modifier = Modifier.width(172.dp).clickable(onClick = onClick)) {
@@ -986,7 +739,7 @@ private fun CompactRailCard(video: VideoItem, onClick: () -> Unit) {
 }
 
 @Composable
-private fun GridVideoCard(video: VideoItem, onClick: () -> Unit, onMoreClick: (Offset) -> Unit, modifier: Modifier = Modifier) {
+internal fun GridVideoCard(video: VideoItem, onClick: () -> Unit, onMoreClick: (Offset) -> Unit, modifier: Modifier = Modifier) {
     val palette = LocalDynamicPalette.current
 
     LiquidListItemContainer(
@@ -1028,7 +781,7 @@ private fun GridVideoCard(video: VideoItem, onClick: () -> Unit, onMoreClick: (O
 }
 
 @Composable
-private fun EditorialListRow(video: VideoItem, onClick: () -> Unit, onMoreClick: (Offset) -> Unit) {
+internal fun EditorialListRow(video: VideoItem, onClick: () -> Unit, onMoreClick: (Offset) -> Unit) {
     val palette = LocalDynamicPalette.current
 
     LiquidListItemContainer(
@@ -1071,7 +824,7 @@ private fun EditorialListRow(video: VideoItem, onClick: () -> Unit, onMoreClick:
 }
 
 @Composable
-private fun HomeSkeletonFeed() {
+internal fun HomeSkeletonFeed() {
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = PlayTubeTokens.HorizontalPadding),
         verticalArrangement = Arrangement.spacedBy(16.dp)

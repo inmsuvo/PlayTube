@@ -25,7 +25,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.rememberUpdatedState
+import com.suvo.playtube.data.model.CommentItem
+import com.suvo.playtube.data.model.CommentSortMode
+import com.suvo.playtube.data.model.CommentsUiState
+import com.suvo.playtube.ui.components.CollapsedCommentsCard
+import com.suvo.playtube.ui.components.CommentsBottomSheetContent
+import com.suvo.playtube.ui.components.WindowedLazyList
+import com.suvo.playtube.ui.components.rememberWindowedListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -59,7 +66,6 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.derivedStateOf
 import com.suvo.playtube.ui.theme.LocalOverlayHost
 import com.suvo.playtube.ui.theme.verticalFadingEdge
@@ -178,13 +184,24 @@ fun PlayerScreen(
     onEnterPip: () -> Unit,
     onShare: (VideoItem) -> Unit,
     onDownload: () -> Unit,
+    commentsState: CommentsUiState = CommentsUiState(),
+    onLoadComments: (String) -> Unit = {},
+    onSwitchCommentSort: (CommentSortMode) -> Unit = {},
+    onLoadMoreComments: () -> Unit = {},
+    onToggleCommentReplies: (CommentItem) -> Unit = {},
+    onToggleLikeComment: (CommentItem) -> Unit = {},
+    onPostComment: (String) -> Unit = {},
     onPlayRelated: (VideoItem) -> Unit
 ) {
     val overlayHost = LocalOverlayHost.current
-    val upNextListState = rememberLazyListState()
-    val upNextScrolled by remember { derivedStateOf { upNextListState.firstVisibleItemIndex > 0 || upNextListState.firstVisibleItemScrollOffset > 8 } }
+    val upNextWindowedState = rememberWindowedListState(key = playback.currentVideo?.videoId)
+    val upNextScrolled by remember { derivedStateOf { upNextWindowedState.isScrolled } }
     val palette = LocalDynamicPalette.current
     val video = playback.currentVideo ?: return
+    val latestCommentsState by rememberUpdatedState(commentsState)
+    LaunchedEffect(video.videoId) {
+        onLoadComments(video.videoId)
+    }
     var controlsVisible by remember { mutableStateOf(true) }
     var controlsLocked by remember { mutableStateOf(false) }
     var seekFeedback by remember { mutableStateOf<String?>(null) }
@@ -495,14 +512,23 @@ fun PlayerScreen(
             }
 
             if (!isFullscreen) {
-                LazyColumn(
-                    state = upNextListState,
+                val upNextItems = if (playback.isRelatedLoading && playback.relatedVideos.isEmpty()) emptyList() else playback.relatedVideos
+                WindowedLazyList(
+                    items = upNextItems,
+                    itemKey = { "upnext_${it.videoId}" },
+                    state = upNextWindowedState,
+                    layoutMode = upNextLayoutMode,
+                    gridColumns = 2,
+                    gridHorizontalSpacing = 10.dp,
+                    estimatedListItemHeightDp = 92,
+                    estimatedGridRowHeightDp = 178,
+                    headerCount = 5,
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier
                         .navigationBarsPadding()
-                        .topScrollFadingEdge(upNextScrolled)
-                ) {
+                        .topScrollFadingEdge(upNextScrolled),
+                    headerContent = {
                     item(key = "meta") {
                         Row(verticalAlignment = Alignment.Top) {
                             Column(modifier = Modifier.weight(1f)) {
@@ -551,9 +577,12 @@ fun PlayerScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val baseLikeCount = playback.resolvedStream?.likeCount ?: -1L
+                            val displayLikeCount = if (baseLikeCount >= 0L) baseLikeCount + if (isLiked) 1L else 0L else -1L
+                            val formattedLikeCount = formatCompactCount(displayLikeCount)
                             ActionPill(
                                 icon = if (isLiked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
-                                label = "Like",
+                                label = if (formattedLikeCount.isNotEmpty()) "Like $formattedLikeCount" else "Like",
                                 active = isLiked,
                                 onClick = {
                                     if (isSignedIn) onToggleLike(video)
@@ -706,6 +735,45 @@ fun PlayerScreen(
                         }
                     }
 
+                    item(key = "comments_preview") {
+                        val promptCommentSignIn: (String) -> Unit = { reason ->
+                            overlayHost.showDialog(
+                                title = "Sign in required",
+                                confirmLabel = "Sign In",
+                                dismissLabel = "Cancel",
+                                onConfirm = {
+                                    overlayHost.dismiss()
+                                    onRequestSignIn()
+                                }
+                            ) {
+                                Text(
+                                    text = reason,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        CollapsedCommentsCard(
+                            commentsState = commentsState,
+                            onClick = {
+                                val countSuffix = commentsState.totalCountText.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+                                overlayHost.showSheet(title = "Comments$countSuffix", scrollable = false) {
+                                    CommentsBottomSheetContent(
+                                        commentsState = latestCommentsState,
+                                        isSignedIn = isSignedIn,
+                                        onSwitchSort = onSwitchCommentSort,
+                                        onLoadMore = onLoadMoreComments,
+                                        onRetry = { onLoadComments(video.videoId) },
+                                        onToggleReplies = onToggleCommentReplies,
+                                        onToggleLikeComment = onToggleLikeComment,
+                                        onPostComment = onPostComment,
+                                        onRequestSignIn = promptCommentSignIn
+                                    )
+                                }
+                            }
+                        )
+                    }
+
                     item(key = "upnext_header") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -723,69 +791,63 @@ fun PlayerScreen(
                         }
                     }
 
-                    if (playback.isRelatedLoading && playback.relatedVideos.isEmpty()) {
-                        items(3) { ShimmerSkeletonBox(modifier = Modifier.fillMaxWidth().height(76.dp), cornerRadius = 18.dp) }
-                    } else if (upNextGridMode) {
-                        val pairs = playback.relatedVideos.chunked(2)
-                        items(pairs, key = { row -> "ug_${row.joinToString("_") { it.videoId }}" }) { pair ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                pair.forEach { rel ->
-                                    LiquidListItemContainer(
-                                        cornerRadius = 18.dp,
-                                        onClick = { onPlayRelated(rel) },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Column(modifier = Modifier.fillMaxWidth()) {
-                                            AsyncImage(
-                                                model = rel.thumbnailUrl,
-                                                contentDescription = rel.title,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f)
-                                            )
-                                            Column(modifier = Modifier.padding(9.dp)) {
-                                                Text(rel.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                                Spacer(modifier = Modifier.height(3.dp))
-                                                Text(rel.channelName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            }
-                                        }
-                                    }
-                                }
-                                if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                    },
+                    footerContent = {
+                        if (playback.isRelatedLoading && playback.relatedVideos.isEmpty()) {
+                            items(3, key = { "upnext_skel_$it" }) {
+                                ShimmerSkeletonBox(modifier = Modifier.fillMaxWidth().height(76.dp), cornerRadius = 18.dp)
                             }
                         }
-                    } else {
-                        items(playback.relatedVideos, key = { it.videoId }) { rel ->
-                            LiquidListItemContainer(
-                                cornerRadius = 20.dp,
-                                onClick = { onPlayRelated(rel) },
-                                modifier = Modifier.fillMaxWidth()
+                    },
+                    gridItemContent = { rel, itemMod ->
+                        LiquidListItemContainer(
+                            cornerRadius = 18.dp,
+                            onClick = { onPlayRelated(rel) },
+                            modifier = itemMod
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                AsyncImage(
+                                    model = rel.thumbnailUrl,
+                                    contentDescription = rel.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f)
+                                )
+                                Column(modifier = Modifier.padding(9.dp)) {
+                                    Text(rel.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(rel.channelName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    },
+                    listItemContent = { rel ->
+                        LiquidListItemContainer(
+                            cornerRadius = 20.dp,
+                            onClick = { onPlayRelated(rel) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    AsyncImage(
-                                        model = rel.thumbnailUrl,
-                                        contentDescription = rel.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.width(120.dp).aspectRatio(16f / 9f).clip(G2SquircleShape(12.dp))
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(rel.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        Spacer(modifier = Modifier.height(3.dp))
-                                        Text(rel.channelName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                    }
+                                AsyncImage(
+                                    model = rel.thumbnailUrl,
+                                    contentDescription = rel.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.width(120.dp).aspectRatio(16f / 9f).clip(G2SquircleShape(12.dp))
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(rel.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(rel.channelName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                 }
                             }
                         }
                     }
-                }
+                )
             }
         }
 
@@ -915,4 +977,23 @@ private fun formatTimeMs(ms: Long): String {
     val m = (totalSec % 3600) / 60
     val s = totalSec % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
+private fun formatCompactCount(count: Long): String {
+    if (count < 0L) return ""
+    return when {
+        count >= 1_000_000_000L -> formatScaledCount(count / 1_000_000_000.0, "B")
+        count >= 1_000_000L -> formatScaledCount(count / 1_000_000.0, "M")
+        count >= 1_000L -> formatScaledCount(count / 1_000.0, "K")
+        else -> count.toString()
+    }
+}
+
+private fun formatScaledCount(value: Double, suffix: String): String {
+    val rounded = (value * 10.0).roundToInt() / 10.0
+    return if (rounded >= 10.0 || rounded % 1.0 == 0.0) {
+        "${rounded.toLong()}$suffix"
+    } else {
+        "${"%.1f".format(java.util.Locale.US, rounded)}$suffix"
+    }
 }

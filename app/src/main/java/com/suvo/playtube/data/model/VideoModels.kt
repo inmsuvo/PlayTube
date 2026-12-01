@@ -89,6 +89,7 @@ data class ResolvedStream(
     val hlsUrl: String?,
     val videoOptions: List<StreamOption>,
     val relatedVideos: List<VideoItem> = emptyList(),
+    val likeCount: Long = -1L,
     val userAgent: String,
     val isLive: Boolean = false,
     val expiresAtEpochMs: Long = System.currentTimeMillis() + 4L * 60L * 60L * 1000L
@@ -109,6 +110,7 @@ data class AppSettings(
     val uiThemeStyle: UiThemeStyle = UiThemeStyle.LIQUID_GLASS,
     val feedLayoutMode: FeedLayoutMode = FeedLayoutMode.GRID,
     val upNextLayoutMode: FeedLayoutMode = FeedLayoutMode.LIST,
+    val searchLayoutMode: FeedLayoutMode = FeedLayoutMode.LIST,
     val dynamicThumbnailUi: Boolean = true,
     val liquidGlassBlur: Boolean = false,
     val beatSyncEnabled: Boolean = false,

@@ -201,6 +201,7 @@ class MainActivity : ComponentActivity() {
             val dislikedVideoIds by viewModel.dislikedVideoIds.collectAsState()
             val subscribedChannelKeys by viewModel.subscribedChannelKeys.collectAsState()
             val notifiedChannelKeys by viewModel.notifiedChannelKeys.collectAsState()
+            val commentsState by viewModel.commentsState.collectAsState()
             val playerExpanded by viewModel.isPlayerExpanded.collectAsState()
             val showWebSignIn by viewModel.showWebSignIn.collectAsState()
 
@@ -301,6 +302,7 @@ class MainActivity : ComponentActivity() {
                                     0 -> HomeScreen(
                                         state = homeState,
                                         layoutMode = settings.feedLayoutMode,
+                                        searchLayoutMode = settings.searchLayoutMode,
                                         isSignedIn = settings.isSignedIn,
                                         userAvatarUrl = settings.userAvatarUrl,
                                         favoriteIds = favoriteIds,
@@ -310,11 +312,16 @@ class MainActivity : ComponentActivity() {
                                             val next = if (settings.feedLayoutMode == FeedLayoutMode.GRID) FeedLayoutMode.LIST else FeedLayoutMode.GRID
                                             viewModel.setFeedLayoutMode(next)
                                         },
+                                        onToggleSearchLayout = {
+                                            val next = if (settings.searchLayoutMode == FeedLayoutMode.GRID) FeedLayoutMode.LIST else FeedLayoutMode.GRID
+                                            viewModel.setSearchLayoutMode(next)
+                                        },
                                         onToggleSearch = viewModel::toggleInlineSearch,
                                         onSearchQueryChange = viewModel::updateSearchQuery,
                                         onSubmitSearch = viewModel::submitSearch,
                                         onPullRefresh = { viewModel.refreshHome(isPullRefresh = true) },
                                         onLoadMore = { viewModel.loadMoreHome() },
+                                        onLoadMoreForYou = { viewModel.loadMoreForYou() },
                                         onLoadMoreSearch = { viewModel.loadMoreSearch() },
                                         onChannelClick = { viewModel.openSubscribedChannel(it) },
                                         onOpenSignIn = { viewModel.openWebSignIn() },
@@ -432,6 +439,13 @@ class MainActivity : ComponentActivity() {
                                         onEnterPip = { enterPipNow() },
                                         onShare = { shareVideo(it) },
                                         onDownload = { viewModel.downloadCurrentVideo() },
+                                        commentsState = commentsState,
+                                        onLoadComments = { viewModel.loadCommentsForVideo(it) },
+                                        onSwitchCommentSort = viewModel::switchCommentSort,
+                                        onLoadMoreComments = viewModel::loadMoreComments,
+                                        onToggleCommentReplies = viewModel::toggleCommentReplies,
+                                        onToggleLikeComment = viewModel::toggleLikeComment,
+                                        onPostComment = viewModel::postComment,
                                         onPlayRelated = { viewModel.playVideo(it, expandPlayer = true) }
                                     )
                                 }
