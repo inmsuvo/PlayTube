@@ -58,7 +58,13 @@ data class HomeUiState(
     val searchQuery: String = "",
     val suggestions: List<String> = emptyList(),
     val searchResults: List<VideoItem> = emptyList(),
+    val searchContinuation: String? = null,
     val isSearching: Boolean = false,
+    val isSearchPaginating: Boolean = false,
+    val originalSearchQuery: String = "",
+    val searchChannelQueue: List<String> = emptyList(),
+    val searchChannelIndex: Int = 0,
+    val subscribedChannels: List<VideoItem> = emptyList(),
     val error: String? = null
 )
 
@@ -162,6 +168,8 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     fun createPlaylist(name: String, initialVideo: VideoItem? = null) = viewModelScope.launch { preferences.createPlaylist(name, initialVideo) }
     fun addVideoToPlaylist(playlistId: String, video: VideoItem) = viewModelScope.launch { preferences.addVideoToPlaylist(playlistId, video) }
     fun deletePlaylist(playlistId: String) = viewModelScope.launch { preferences.deletePlaylist(playlistId) }
+    fun renamePlaylist(playlistId: String, newName: String) = viewModelScope.launch { preferences.renamePlaylist(playlistId, newName) }
+    fun removeVideoFromPlaylist(playlistId: String, videoId: String) = viewModelScope.launch { preferences.removeVideoFromPlaylist(playlistId, videoId) }
 
     fun refreshUserProfile() {
         viewModelScope.launch {
@@ -270,13 +278,76 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
         val q = (overrideQuery ?: _homeState.value.searchQuery).trim()
         if (q.isBlank()) return
         suggestionJob?.cancel()
-        _homeState.value = _homeState.value.copy(searchQuery = q, suggestions = emptyList(), isSearching = true, error = null)
+        // Seed channel queue from watch history + recent plays for infinite search keywords
+        val channels = (watchHistory.value + playedTelemetry.value.map {
+            VideoItem(it.videoId, it.title, it.channel, thumbnailUrl = "")
+        })
+            .map { it.channelName.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(12)
+        viewModelScope.launch { preferences.recordSearchQuery(q) }
+        _homeState.value = _homeState.value.copy(
+            searchQuery = q,
+            originalSearchQuery = q,
+            suggestions = emptyList(),
+            isSearching = true,
+            error = null,
+            searchContinuation = null,
+            searchChannelQueue = channels,
+            searchChannelIndex = 0,
+            isSearchPaginating = false
+        )
         viewModelScope.launch {
             runCatching {
                 val res = repository.searchVideos(q)
-                _homeState.value = _homeState.value.copy(searchResults = res.videos, isSearching = false)
+                _homeState.value = _homeState.value.copy(
+                    searchResults = res.videos,
+                    searchContinuation = res.continuationToken,
+                    isSearching = false
+                )
             }.onFailure { err ->
                 _homeState.value = _homeState.value.copy(isSearching = false, error = err.message ?: "Search failed")
+            }
+        }
+    }
+
+    /** Infinite search: continuation first, then original query + watched channel names. */
+    fun loadMoreSearch() {
+        val s = _homeState.value
+        if (!s.isSearchActive || s.isSearching || s.isSearchPaginating) return
+        viewModelScope.launch {
+            _homeState.value = s.copy(isSearchPaginating = true)
+            runCatching {
+                val token = s.searchContinuation
+                if (!token.isNullOrBlank()) {
+                    val res = repository.searchVideos(s.originalSearchQuery.ifBlank { s.searchQuery }, continuation = token)
+                    _homeState.value = _homeState.value.copy(
+                        searchResults = (_homeState.value.searchResults + res.videos).distinctBy { it.videoId },
+                        searchContinuation = res.continuationToken,
+                        isSearchPaginating = false
+                    )
+                    return@runCatching
+                }
+                // No continuation — smart keyword: original query + next channel from watch history
+                val queue = s.searchChannelQueue
+                var idx = s.searchChannelIndex
+                if (queue.isEmpty()) {
+                    _homeState.value = _homeState.value.copy(isSearchPaginating = false)
+                    return@runCatching
+                }
+                val channel = queue[idx % queue.size]
+                idx += 1
+                val keyword = "${s.originalSearchQuery.ifBlank { s.searchQuery }} $channel".trim()
+                val res = repository.searchVideos(keyword)
+                _homeState.value = _homeState.value.copy(
+                    searchResults = (_homeState.value.searchResults + res.videos).distinctBy { it.videoId },
+                    searchContinuation = res.continuationToken,
+                    searchChannelIndex = idx,
+                    isSearchPaginating = false
+                )
+            }.onFailure {
+                _homeState.value = _homeState.value.copy(isSearchPaginating = false)
             }
         }
     }
@@ -461,16 +532,47 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
 
     fun loadMoreHome() {
         val current = _homeState.value
-        val token = current.continuationToken ?: return
         if (current.isPaginating || current.isLoading || current.isSearchActive) return
+        // Search mode infinite scroll
+        if (current.isSearchActive) {
+            loadMoreSearch()
+            return
+        }
 
         viewModelScope.launch {
             _homeState.value = current.copy(isPaginating = true)
             runCatching {
-                val next = repository.loadHomeFeed(continuation = token)
+                val token = current.continuationToken
+                val nextVideos = mutableListOf<VideoItem>()
+                var nextToken: String? = token
+                if (!token.isNullOrBlank()) {
+                    val next = repository.loadHomeFeed(continuation = token)
+                    nextVideos += next.videos
+                    nextToken = next.continuationToken
+                } else {
+                    // Truly endless: when home continuation ends, pull related-by-last-search / telemetry channels
+                    val lastSearch = recentSearches.value.firstOrNull().orEmpty()
+                    val channel = watchHistory.value.firstOrNull()?.channelName.orEmpty()
+                    val seed = listOf(lastSearch, channel, "mix").filter { it.isNotBlank() }.joinToString(" ")
+                    if (seed.isNotBlank()) {
+                        val extra = repository.searchVideos(seed).videos
+                        nextVideos += extra
+                    }
+                    // Keep feeding recommended pool if available
+                    val moreRec = cachedForYouPool.filter { it.videoId !in shownForYouIds }.take(8)
+                    moreRec.forEach { shownForYouIds.add(it.videoId) }
+                    nextVideos += moreRec
+                }
+                // Mix a few results from last search query into the feed
+                val lastQ = recentSearches.value.firstOrNull()
+                if (!lastQ.isNullOrBlank() && nextVideos.size < 6) {
+                    runCatching {
+                        nextVideos += repository.searchVideos(lastQ).videos.take(4)
+                    }
+                }
                 _homeState.value = _homeState.value.copy(
-                    videos = (_homeState.value.videos + next.videos).distinctBy { it.videoId },
-                    continuationToken = next.continuationToken,
+                    videos = (_homeState.value.videos + nextVideos).distinctBy { it.videoId },
+                    continuationToken = nextToken,
                     isPaginating = false
                 )
             }.onFailure {
@@ -513,6 +615,94 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun removeDownload(videoId: String) = PlayTubeDownloadHub.removeDownload(app, videoId)
+
+    
+    /** Real YouTube like via InnerTube. Returns false if guest or request failed. */
+    fun likeVideo(videoId: String, onResult: (Boolean) -> Unit = {}) {
+        if (!settings.value.isSignedIn) {
+            openWebSignIn()
+            onResult(false)
+            return
+        }
+        viewModelScope.launch {
+            val ok = repository.likeVideo(videoId)
+            onResult(ok)
+        }
+    }
+
+    fun dislikeVideo(videoId: String, onResult: (Boolean) -> Unit = {}) {
+        if (!settings.value.isSignedIn) {
+            openWebSignIn()
+            onResult(false)
+            return
+        }
+        viewModelScope.launch {
+            val ok = repository.dislikeVideo(videoId)
+            onResult(ok)
+        }
+    }
+
+    fun removeVideoRating(videoId: String, onResult: (Boolean) -> Unit = {}) {
+        if (!settings.value.isSignedIn) {
+            onResult(false)
+            return
+        }
+        viewModelScope.launch {
+            val ok = repository.removeLike(videoId)
+            onResult(ok)
+        }
+    }
+
+    fun subscribeToChannel(channelId: String?, videoId: String, onResult: (Boolean) -> Unit = {}) {
+        if (!settings.value.isSignedIn) {
+            openWebSignIn()
+            onResult(false)
+            return
+        }
+        viewModelScope.launch {
+            val id = channelId?.takeIf { it.startsWith("UC") } ?: repository.resolveChannelId(videoId)
+            if (id.isNullOrBlank()) {
+                onResult(false)
+                return@launch
+            }
+            val ok = repository.subscribeChannel(id)
+            onResult(ok)
+        }
+    }
+
+    fun unsubscribeFromChannel(channelId: String?, videoId: String, onResult: (Boolean) -> Unit = {}) {
+        if (!settings.value.isSignedIn) {
+            onResult(false)
+            return
+        }
+        viewModelScope.launch {
+            val id = channelId?.takeIf { it.startsWith("UC") } ?: repository.resolveChannelId(videoId)
+            if (id.isNullOrBlank()) {
+                onResult(false)
+                return@launch
+            }
+            val ok = repository.unsubscribeChannel(id)
+            onResult(ok)
+        }
+    }
+
+    fun setChannelBell(channelId: String?, videoId: String, enabled: Boolean, onResult: (Boolean) -> Unit = {}) {
+        if (!settings.value.isSignedIn) {
+            openWebSignIn()
+            onResult(false)
+            return
+        }
+        viewModelScope.launch {
+            val id = channelId?.takeIf { it.startsWith("UC") } ?: repository.resolveChannelId(videoId)
+            if (id.isNullOrBlank()) {
+                onResult(false)
+                return@launch
+            }
+            val ok = repository.setChannelNotifications(id, enabled)
+            onResult(ok)
+        }
+    }
+
 
     fun setUiStyle(style: UiThemeStyle) = viewModelScope.launch { preferences.setUiThemeStyle(style) }
     fun setFeedLayoutMode(mode: FeedLayoutMode) = viewModelScope.launch { preferences.setFeedLayoutMode(mode) }

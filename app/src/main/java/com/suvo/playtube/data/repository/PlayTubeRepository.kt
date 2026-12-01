@@ -95,4 +95,14 @@ class PlayTubeRepository(
     suspend fun resolveStream(videoId: String, forceRefresh: Boolean = false): ResolvedStream {
         return streamResolver.resolve(videoId, forceRefresh)
     }
+
+    suspend fun likeVideo(videoId: String): Boolean = innerTubeClient.likeVideo(videoId)
+    suspend fun dislikeVideo(videoId: String): Boolean = innerTubeClient.dislikeVideo(videoId)
+    suspend fun removeLike(videoId: String): Boolean = innerTubeClient.removeLike(videoId)
+    suspend fun subscribeChannel(channelId: String): Boolean = innerTubeClient.subscribeChannel(channelId)
+    suspend fun unsubscribeChannel(channelId: String): Boolean = innerTubeClient.unsubscribeChannel(channelId)
+    suspend fun setChannelNotifications(channelId: String, enabled: Boolean): Boolean =
+        innerTubeClient.modifyChannelNotification(channelId, enabled)
+    suspend fun resolveChannelId(videoId: String): String? = innerTubeClient.resolveChannelId(videoId)
+
 }

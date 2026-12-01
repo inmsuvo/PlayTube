@@ -92,6 +92,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
@@ -224,20 +225,22 @@ fun HomeScreen(
                     if (state.isSearching && state.searchResults.isEmpty()) {
                         item(key = "search_skeleton") { HomeSkeletonFeed() }
                     } else if (state.searchResults.isNotEmpty()) {
-                        item(key = "search_title") {
-                            Text(
-                                text = "Results for \"${state.searchQuery}\"",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = palette.primary,
-                                modifier = Modifier.padding(horizontal = PlayTubeTokens.HorizontalPadding)
-                            )
-                        }
                         items(state.searchResults, key = { "sr_${it.videoId}" }) { video ->
-                            EditorialListRow(
+                            SearchResultRow(
                                 video = video,
                                 onClick = { onVideoClick(video) },
                                 onMoreClick = { anchor -> openVideoMenu(video, anchor) }
                             )
+                        }
+                        if (state.isSearchPaginating) {
+                            item(key = "search_loading_more") {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("Loading more…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                         }
                     }
                 } else {
@@ -405,7 +408,60 @@ fun HomeScreen(
                                     }
                                 }
                             }
-                        } else if (state.recommendedVideos.isNotEmpty()) {
+                        
+                        // Subscribed channels (logged-in only)
+                        if (isSignedIn) {
+                            item(key = "subscribed_channels") {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = PlayTubeTokens.HorizontalPadding),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Subscribed", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+                                        Text("See more", style = MaterialTheme.typography.labelLarge, color = palette.primary)
+                                    }
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    val channelVideos = state.videos
+                                        .filter { it.channelName.isNotBlank() }
+                                        .distinctBy { it.channelName }
+                                        .take(12)
+                                    if (channelVideos.isNotEmpty()) {
+                                        LazyRow(
+                                            contentPadding = PaddingValues(horizontal = PlayTubeTokens.HorizontalPadding),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            items(channelVideos, key = { "ch_${it.channelName}" }) { v ->
+                                                Column(
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    modifier = Modifier.width(76.dp).clickable { onVideoClick(v) }
+                                                ) {
+                                                    AsyncImage(
+                                                        model = v.channelAvatarUrl ?: v.thumbnailUrl,
+                                                        contentDescription = v.channelName,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.size(56.dp).clip(CircleShape)
+                                                    )
+                                                    Spacer(modifier = Modifier.height(6.dp))
+                                                    Text(
+                                                        v.channelName,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        textAlign = TextAlign.Center
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (state.recommendedVideos.isNotEmpty()) {
                             item(key = "for_you_header") {
                                 Column(modifier = Modifier.padding(horizontal = PlayTubeTokens.HorizontalPadding)) {
                                     Text(
@@ -558,10 +614,17 @@ fun HomeScreen(
             } else {
                 val searchFocusRequester = remember { FocusRequester() }
                 val keyboardController = LocalSoftwareKeyboardController.current
+                val focusManager = LocalFocusManager.current
                 LaunchedEffect(state.isSearchActive) {
                     if (state.isSearchActive) {
                         runCatching { searchFocusRequester.requestFocus() }
                         keyboardController?.show()
+                    }
+                }
+                LaunchedEffect(state.isSearching, state.searchResults.size) {
+                    if (!state.isSearching && state.searchResults.isNotEmpty() && state.isSearchActive) {
+                        keyboardController?.hide()
+                        focusManager.clearFocus(force = true)
                     }
                 }
                 SuvoGlassSurface(
@@ -587,6 +650,7 @@ fun HomeScreen(
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(onSearch = {
                                     keyboardController?.hide()
+                                    focusManager.clearFocus(force = true)
                                     onSubmitSearch(null)
                                 }),
                                 modifier = Modifier
@@ -750,6 +814,56 @@ private fun EditorialListRow(video: VideoItem, onClick: () -> Unit, onMoreClick:
 }
 
 @Composable
+
+@Composable
+private fun SearchResultRow(video: VideoItem, onClick: () -> Unit, onMoreClick: (Offset) -> Unit) {
+    val palette = LocalDynamicPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PlayTubeTokens.HorizontalPadding)
+            .clip(G2SquircleShape(PlayTubeTokens.RowRadius))
+            .background(palette.surfaceLow.copy(alpha = 0.72f))
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AsyncImage(
+            model = video.thumbnailUrl,
+            contentDescription = video.title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(width = 128.dp, height = 72.dp)
+                .clip(G2SquircleShape(12.dp))
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                video.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                video.channelName,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+            if (video.viewCountText.isNotBlank() || video.publishedText.isNotBlank()) {
+                Text(
+                    listOf(video.viewCountText, video.publishedText).filter { it.isNotBlank() }.joinToString(" • "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
 private fun HomeSkeletonFeed() {
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = PlayTubeTokens.HorizontalPadding),

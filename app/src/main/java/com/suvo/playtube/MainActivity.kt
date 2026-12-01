@@ -351,6 +351,9 @@ class MainActivity : ComponentActivity() {
                                         onPlayYoutubePlaylist = { viewModel.playYoutubePlaylist(it) },
                                         onCreatePlaylist = { viewModel.createPlaylist(it) },
                                         onDeletePlaylist = viewModel::deletePlaylist,
+                                        onRenamePlaylist = viewModel::renamePlaylist,
+                                        onRemoveFromPlaylist = viewModel::removeVideoFromPlaylist,
+                                        onToggleFavorite = viewModel::toggleFavorite,
                                         onDeleteDownload = viewModel::removeDownload
                                     )
                                     else -> SettingsScreen(
@@ -393,6 +396,14 @@ class MainActivity : ComponentActivity() {
                                         sleepState = sleepState,
                                         sleepManager = viewModel.playerController.sleepTimerManager,
                                         isFavorite = playback.currentVideo?.videoId in favoriteIds,
+                                        isSignedIn = settings.isSignedIn,
+                                        onOpenSignIn = { viewModel.openWebSignIn() },
+                                        onLikeVideo = { id, cb -> viewModel.likeVideo(id, cb) },
+                                        onDislikeVideo = { id, cb -> viewModel.dislikeVideo(id, cb) },
+                                        onRemoveRating = { id, cb -> viewModel.removeVideoRating(id, cb) },
+                                        onSubscribe = { ch, vid, cb -> viewModel.subscribeToChannel(ch, vid, cb) },
+                                        onUnsubscribe = { ch, vid, cb -> viewModel.unsubscribeFromChannel(ch, vid, cb) },
+                                        onSetBell = { ch, vid, en, cb -> viewModel.setChannelBell(ch, vid, en, cb) },
                                         localPlaylists = localPlaylists,
                                         isFullscreen = isFullscreen,
                                         dynamicThumbnailUi = settings.dynamicThumbnailUi,

@@ -160,6 +160,35 @@ class PlayTubePreferences(private val context: Context) {
         }
     }
 
+    suspend fun renamePlaylist(playlistId: String, newName: String) {
+        val clean = newName.trim()
+        if (clean.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val current = runCatching {
+                val raw = prefs[Keys.PLAYLISTS_JSON].orEmpty()
+                if (raw.isBlank()) emptyList() else json.decodeFromString<List<LocalPlaylist>>(raw)
+            }.getOrDefault(emptyList())
+            prefs[Keys.PLAYLISTS_JSON] = json.encodeToString(
+                current.map { if (it.id == playlistId) it.copy(name = clean) else it }
+            )
+        }
+    }
+
+    suspend fun removeVideoFromPlaylist(playlistId: String, videoId: String) {
+        context.dataStore.edit { prefs ->
+            val current = runCatching {
+                val raw = prefs[Keys.PLAYLISTS_JSON].orEmpty()
+                if (raw.isBlank()) emptyList() else json.decodeFromString<List<LocalPlaylist>>(raw)
+            }.getOrDefault(emptyList())
+            prefs[Keys.PLAYLISTS_JSON] = json.encodeToString(
+                current.map {
+                    if (it.id == playlistId) it.copy(videos = it.videos.filterNot { v -> v.videoId == videoId })
+                    else it
+                }
+            )
+        }
+    }
+
     suspend fun recordHistory(video: VideoItem) {
         context.dataStore.edit { prefs ->
             val current = runCatching {
