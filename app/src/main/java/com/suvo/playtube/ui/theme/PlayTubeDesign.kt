@@ -90,6 +90,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -594,9 +596,12 @@ fun SuvoGlassSurface(
         else -> null
     }
     val glassBlurEnabled = LocalLiquidGlassBlur.current
+    val glassPerf = LocalGlassPerf.current
+    val useLightweightGlass = glassPerf?.useLightweightGlass == true
     val view = LocalView.current
+    val needsHighlight = liquidStyle != null && style == UiThemeStyle.LIQUID_GLASS
     val scope = rememberCoroutineScope()
-    val hl = remember(scope) { InteractiveHighlight(scope) }
+    val hl = remember(scope, needsHighlight) { if (needsHighlight) InteractiveHighlight(scope) else null }
     val shape = remember(cornerRadius) { G2SquircleShape(cornerRadius) }
     val backdropShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
 
@@ -610,13 +615,13 @@ fun SuvoGlassSurface(
         }
     } else Modifier
 
-    val pressMod = if (liquidStyle != null && style == UiThemeStyle.LIQUID_GLASS) {
+    val pressMod = if (liquidStyle != null && hl != null) {
         Modifier
             .graphicsLayer { liquidTransform(liquidStyle, hl.pressProgress, hl.offset, size) }
             .then(hl.gestureModifier)
     } else Modifier
 
-    if (style == UiThemeStyle.LIQUID_GLASS && backdrop != null) {
+    if (style == UiThemeStyle.LIQUID_GLASS && backdrop != null && !useLightweightGlass) {
         Box(
             modifier = modifier
                 .then(pressMod)
@@ -648,25 +653,37 @@ fun SuvoGlassSurface(
                     }
                 )
                 .clip(backdropShape)
-                .then(if (liquidStyle != null) hl.glowModifier(liquidStyle.glow) else Modifier)
+                .then(if (liquidStyle != null && hl != null) hl.glowModifier(liquidStyle.glow) else Modifier)
                 .then(clickMod),
             content = content
         )
     } else if (style == UiThemeStyle.LIQUID_GLASS) {
-        val surfaceBg = Brush.verticalGradient(
-            if (elevated) listOf(Color.White.copy(alpha = 0.14f), palette.surfaceHigh.copy(alpha = 0.78f))
-            else listOf(Color.White.copy(alpha = 0.08f), palette.surfaceLow.copy(alpha = 0.74f))
-        )
-        val rimBrush = Brush.linearGradient(
-            listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.08f), palette.primary.copy(alpha = 0.28f))
-        )
+        // Lightweight liquid glass: cached translucent gradient + subtle top specular highlight + luminous rim border.
+        // Zero live blur / RenderEffect / per-frame allocations — looks identical while scrolling at 60-120fps.
+        val topColor = if (elevated) Color.White.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.09f)
+        val bottomColor = if (elevated) palette.surfaceHigh.copy(alpha = 0.80f) else palette.surfaceLow.copy(alpha = 0.76f)
+        val rimBrush = remember(palette.primary) {
+            Brush.linearGradient(
+                listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.08f), palette.primary.copy(alpha = 0.28f))
+            )
+        }
         Box(
             modifier = modifier
                 .then(pressMod)
                 .clip(shape)
-                .background(surfaceBg)
+                .drawWithCache {
+                    val bgBrush = Brush.verticalGradient(listOf(topColor, bottomColor))
+                    val specularBrush = Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = if (elevated) 0.10f else 0.06f),
+                        0.32f to Color.Transparent
+                    )
+                    onDrawBehind {
+                        drawRect(bgBrush)
+                        drawRect(specularBrush)
+                    }
+                }
                 .border(0.9.dp, rimBrush, shape)
-                .then(if (liquidStyle != null) hl.glowModifier(liquidStyle.glow) else Modifier)
+                .then(if (liquidStyle != null && hl != null) hl.glowModifier(liquidStyle.glow) else Modifier)
                 .then(clickMod),
             content = content
         )
@@ -719,7 +736,7 @@ fun LiquidIconButton(
             cornerRadius = PlayTubeTokens.PillRadius,
             elevated = active || size >= 40.dp,
             useLiveBackdrop = useLiveBackdrop,
-            useAmbientBackdrop = !useLiveBackdrop,
+            useAmbientBackdrop = false,
             blurRadius = 6.dp,
             lensHeight = 6.dp,
             lensAmount = 18.dp,
@@ -772,7 +789,7 @@ fun LiquidPillButton(
         cornerRadius = cornerRadius,
         elevated = active,
         useLiveBackdrop = useLiveBackdrop,
-        useAmbientBackdrop = !useLiveBackdrop,
+        useAmbientBackdrop = false,
         liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp, damping = 0.05f, glow = true),
         onClick = {
             if (onAnchoredClick != null) onAnchoredClick(anchor) else onClick()
@@ -817,7 +834,7 @@ fun LiquidChip(
         cornerRadius = PlayTubeTokens.PillRadius,
         elevated = selected,
         useLiveBackdrop = useLiveBackdrop,
-        useAmbientBackdrop = !useLiveBackdrop,
+        useAmbientBackdrop = false,
         liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp, damping = 0.05f, glow = true),
         onClick = onClick
     ) {
@@ -844,7 +861,8 @@ fun LiquidListItemContainer(
         modifier = modifier,
         cornerRadius = cornerRadius,
         elevated = elevated,
-        useAmbientBackdrop = true,
+        useLiveBackdrop = false,
+        useAmbientBackdrop = false,
         liquidStyle = liquidStyle,
         onClick = onClick,
         content = content
@@ -1453,7 +1471,8 @@ private fun DraggableLiquidBottomSheet(
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter
     ) {
-        val sheetMod = if (style == UiThemeStyle.LIQUID_GLASS && backdrop != null) {
+        val reducedGlass = LocalGlassPerf.current?.reducedGlassMode == true
+        val sheetMod = if (style == UiThemeStyle.LIQUID_GLASS && backdrop != null && !reducedGlass) {
             Modifier
                 .fillMaxWidth()
                 .offset { IntOffset(0, animatedOffsetY.roundToInt().coerceAtLeast(0)) }
@@ -1548,19 +1567,35 @@ private fun DraggableLiquidBottomSheet(
 @Composable
 fun ShimmerSkeletonBox(modifier: Modifier = Modifier, cornerRadius: Dp = 18.dp) {
     val palette = LocalDynamicPalette.current
+    val shape = remember(cornerRadius) { G2SquircleShape(cornerRadius) }
+    val colors = remember(palette.surfaceLow, palette.surfaceHighest) {
+        listOf(
+            palette.surfaceLow.copy(alpha = 0.7f),
+            palette.surfaceHighest.copy(alpha = 0.85f),
+            palette.surfaceLow.copy(alpha = 0.7f)
+        )
+    }
     val transition = rememberInfiniteTransition(label = "shimmer")
-    val shift by transition.animateFloat(
+    val shiftState = transition.animateFloat(
         initialValue = -300f,
         targetValue = 900f,
         animationSpec = infiniteRepeatable(tween(1150, easing = LinearEasing), RepeatMode.Restart),
         label = "shift"
     )
-    val brush = Brush.linearGradient(
-        colors = listOf(palette.surfaceLow.copy(alpha = 0.7f), palette.surfaceHighest.copy(alpha = 0.85f), palette.surfaceLow.copy(alpha = 0.7f)),
-        start = Offset(shift, 0f),
-        end = Offset(shift + 320f, 180f)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .drawBehind {
+                val shift = shiftState.value
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = colors,
+                        start = Offset(shift, 0f),
+                        end = Offset(shift + 320f, 180f)
+                    )
+                )
+            }
     )
-    Box(modifier = modifier.clip(G2SquircleShape(cornerRadius)).background(brush))
 }
 
 

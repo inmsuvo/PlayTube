@@ -13,10 +13,12 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -25,21 +27,180 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.suvo.playtube.data.model.FeedLayoutMode
+import com.suvo.playtube.ui.theme.LocalGlassPerf
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.ceil
-import kotlin.math.roundToInt
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Pure, testable window calculation engine for [WindowedLazyList] and [WindowedLazyRow].
+ *
+ * Guarantees:
+ * - Bounded window length: visible rows + buffer above + buffer below (never grows unbounded).
+ * - Non-overlapping scroll-down and scroll-up trigger zones (zero ping-pong).
+ * - Hysteresis chunked shifting (shifts by half the buffer so it won't re-trigger immediately).
+ * - Grid alignment: start and end item indices are always exact multiples of [columns]
+ *   (except the final partial row at [totalItems]).
+ */
+internal data class WindowBounds(
+    val startItemIndex: Int,
+    val endItemIndex: Int
+)
+
+internal object WindowSlideCalculator {
+
+    data class Params(
+        val visibleRows: Int,
+        val bufferRows: Int,
+        val windowRows: Int,
+        val edgeMarginRows: Int,
+        val shiftChunkRows: Int,
+        val prefetchRows: Int
+    )
+
+    fun computeParams(visibleRowsOnScreen: Int, bufferScreens: Float): Params {
+        val visible = visibleRowsOnScreen.coerceIn(3, 16)
+        val buffer = ceil(visible * bufferScreens.coerceIn(1.0f, 2.0f)).toInt().coerceAtLeast(6)
+        val window = visible + buffer * 2
+        // Edge margin strictly smaller than half of buffer so up/down trigger zones never overlap
+        val edgeMargin = (buffer / 3).coerceIn(2, max(2, buffer / 2 - 1))
+        val shiftChunk = (buffer / 2).coerceAtLeast(3)
+        val prefetch = (visible / 2).coerceIn(2, 6)
+        return Params(
+            visibleRows = visible,
+            bufferRows = buffer,
+            windowRows = window,
+            edgeMarginRows = edgeMargin,
+            shiftChunkRows = shiftChunk,
+            prefetchRows = prefetch
+        )
+    }
+
+    fun initialOrClampedBounds(
+        currentStartItem: Int,
+        totalItems: Int,
+        columns: Int,
+        windowRows: Int
+    ): WindowBounds {
+        if (totalItems <= 0) return WindowBounds(0, 0)
+        val cols = columns.coerceAtLeast(1)
+        val totalRows = ceil(totalItems.toDouble() / cols).toInt()
+        val maxStartRow = (totalRows - windowRows).coerceAtLeast(0)
+        val currentStartRow = (currentStartItem / cols).coerceIn(0, maxStartRow)
+        val startItem = currentStartRow * cols
+        val endItem = min(totalItems, (currentStartRow + windowRows) * cols)
+        return WindowBounds(startItem, endItem)
+    }
+
+    /**
+     * Computes the next bounded window given the exact global row indices of the first
+     * and last visible data items (resolved by item KEY, never by index arithmetic).
+     * Returns null if no shift is needed (inside hysteresis safe zone).
+     */
+    fun computeNextWindow(
+        currentStartItem: Int,
+        currentEndItem: Int,
+        firstVisibleGlobalItem: Int,
+        lastVisibleGlobalItem: Int,
+        totalItems: Int,
+        columns: Int,
+        params: Params
+    ): WindowBounds? {
+        if (totalItems <= 0) return null
+        val cols = columns.coerceAtLeast(1)
+        val totalRows = ceil(totalItems.toDouble() / cols).toInt()
+        if (totalRows <= params.windowRows) {
+            val full = WindowBounds(0, totalItems)
+            return if (currentStartItem != full.startItemIndex || currentEndItem != full.endItemIndex) full else null
+        }
+
+        val startRow = (currentStartItem / cols).coerceIn(0, totalRows - 1)
+        val endRow = ceil(currentEndItem.toDouble() / cols).toInt().coerceIn(startRow, totalRows)
+        val firstVisRow = (firstVisibleGlobalItem / cols).coerceIn(0, totalRows - 1)
+        val lastVisRow = (lastVisibleGlobalItem / cols).coerceIn(firstVisRow, totalRows - 1)
+        val maxStartRow = (totalRows - params.windowRows).coerceAtLeast(0)
+
+        val nearBottomEdge = endRow < totalRows && lastVisRow >= (endRow - params.edgeMarginRows)
+        val nearTopEdge = startRow > 0 && firstVisRow <= (startRow + params.edgeMarginRows)
+
+        // Non-overlapping guard: if both somehow trigger (e.g. giant single-frame jump),
+        // center cleanly around firstVisRow.
+        if (nearBottomEdge && nearTopEdge) {
+            val centeredStart = (firstVisRow - params.bufferRows).coerceIn(0, maxStartRow)
+            val newStart = centeredStart * cols
+            val newEnd = min(totalItems, (centeredStart + params.windowRows) * cols)
+            return if (newStart != currentStartItem || newEnd != currentEndItem) {
+                WindowBounds(newStart, newEnd)
+            } else null
+        }
+
+        if (nearBottomEdge) {
+            // Advance by at least shiftChunkRows, or further if a fast fling jumped past the buffer
+            val minAdvance = startRow + params.shiftChunkRows
+            val catchUp = firstVisRow - params.bufferRows
+            val newStartRow = max(minAdvance, catchUp).coerceIn(0, maxStartRow)
+            if (newStartRow > startRow) {
+                val newStart = newStartRow * cols
+                val newEnd = min(totalItems, (newStartRow + params.windowRows) * cols)
+                return WindowBounds(newStart, newEnd)
+            }
+        }
+
+        if (nearTopEdge) {
+            // Retreat by at least shiftChunkRows, or further if a fast fling jumped above the buffer
+            val minRetreat = startRow - params.shiftChunkRows
+            val catchUp = firstVisRow - params.bufferRows
+            val newStartRow = min(minRetreat, catchUp).coerceIn(0, maxStartRow)
+            if (newStartRow < startRow) {
+                val newStart = newStartRow * cols
+                val newEnd = min(totalItems, (newStartRow + params.windowRows) * cols)
+                return WindowBounds(newStart, newEnd)
+            }
+        }
+
+        return null
+    }
+
+    fun shouldTriggerLoadMore(
+        lastVisibleGlobalItem: Int,
+        totalItems: Int,
+        columns: Int,
+        prefetchRows: Int
+    ): Boolean {
+        if (totalItems <= 0) return false
+        val cols = columns.coerceAtLeast(1)
+        val totalRows = ceil(totalItems.toDouble() / cols).toInt()
+        val lastVisRow = (lastVisibleGlobalItem / cols).coerceIn(0, totalRows - 1)
+        return lastVisRow >= (totalRows - 1 - prefetchRows).coerceAtLeast(0)
+    }
+
+    fun boundsForAnchorItem(
+        anchorItemIndex: Int,
+        totalItems: Int,
+        columns: Int,
+        params: Params
+    ): Pair<WindowBounds, Int> {
+        if (totalItems <= 0) return WindowBounds(0, 0) to 0
+        val cols = columns.coerceAtLeast(1)
+        val totalRows = ceil(totalItems.toDouble() / cols).toInt()
+        val maxStartRow = (totalRows - params.windowRows).coerceAtLeast(0)
+        val targetGlobalRow = (anchorItemIndex.coerceIn(0, totalItems - 1)) / cols
+        val newStartRow = (targetGlobalRow - params.bufferRows).coerceIn(0, maxStartRow)
+        val newStartItem = newStartRow * cols
+        val newEndItem = min(totalItems, (newStartRow + params.windowRows) * cols)
+        val localRowOffset = (targetGlobalRow - newStartRow).coerceAtLeast(0)
+        return WindowBounds(newStartItem, newEndItem) to localRowOffset
+    }
+}
 
 /**
  * Shared state holder for [WindowedLazyList] and [WindowedLazyRow].
  *
- * Keeps the full dataset in memory (ViewModel/repository) while slicing only a
- * sliding window [windowStartIndex, windowEndIndex) into the underlying Lazy list.
- * - Adapts window size to screen dimensions and list vs grid mode.
- * - Appends new items at the bottom and drops old items from the top when scrolling down.
- * - Restores items at the top and drops from the bottom when scrolling up.
- * - Rebases scroll indices atomically when the window shifts so scroll position stays stable.
- * - Preserves the user's logical item position when switching between LIST and GRID modes.
- * - Triggers [onLoadMore] when the window nears the end of the in-memory dataset.
+ * Tracks the active sliding window [windowStartIndex, windowEndIndex) and the stable
+ * [anchorItemKey] of the first visible data item. Never calls scrollToItem during normal
+ * scrolling — relies on LazyColumn/LazyRow's built-in key anchoring so flings remain
+ * uninterrupted and scroll position never shakes.
  */
 @Stable
 class WindowedListState(
@@ -51,8 +212,8 @@ class WindowedListState(
     var windowEndIndex by mutableIntStateOf(0)
         internal set
 
-    /** Logical index in the full in-memory dataset of the first visible item. */
-    var anchorItemIndex by mutableIntStateOf(initialStartIndex)
+    /** Stable key of the first visible data item (used for list/grid mode switch). */
+    var anchorItemKey by mutableStateOf<Any?>(null)
         internal set
 
     internal var lastLoadMoreTriggeredSize: Int = -1
@@ -66,7 +227,7 @@ class WindowedListState(
     fun reset() {
         windowStartIndex = 0
         windowEndIndex = 0
-        anchorItemIndex = 0
+        anchorItemKey = null
         lastLoadMoreTriggeredSize = -1
     }
 }
@@ -80,6 +241,10 @@ fun rememberWindowedListState(
         WindowedListState(listState = listState)
     }
 }
+
+private const val GRID_ROW_KEY_PREFIX = "wg:"
+
+private fun gridRowKeyFor(firstItemKey: Any): String = "$GRID_ROW_KEY_PREFIX$firstItemKey"
 
 /**
  * Shared windowed vertical list / grid component used across the entire app:
@@ -110,6 +275,33 @@ fun <T> WindowedLazyList(
     val configuration = LocalConfiguration.current
     val screenHeightDp = configuration.screenHeightDp.coerceAtLeast(480)
     val screenWidthDp = configuration.screenWidthDp.coerceAtLeast(320)
+    val glassPerf = LocalGlassPerf.current
+
+    // Report active scroll state to GlassPerfController so live blur steps down during flings
+    if (glassPerf != null) {
+        var reportedScrolling by remember { mutableStateOf(false) }
+        LaunchedEffect(state.listState, glassPerf) {
+            snapshotFlow { state.listState.isScrollInProgress }
+                .distinctUntilChanged()
+                .collect { scrolling ->
+                    if (scrolling && !reportedScrolling) {
+                        reportedScrolling = true
+                        glassPerf.onScrollStart()
+                    } else if (!scrolling && reportedScrolling) {
+                        reportedScrolling = false
+                        glassPerf.onScrollEnd()
+                    }
+                }
+        }
+        DisposableEffect(glassPerf) {
+            onDispose {
+                if (reportedScrolling) {
+                    reportedScrolling = false
+                    glassPerf.onScrollEnd()
+                }
+            }
+        }
+    }
 
     val effectiveColumns = remember(layoutMode, gridColumns, screenWidthDp, gridItemContent) {
         if (layoutMode == FeedLayoutMode.GRID && gridItemContent != null) {
@@ -123,123 +315,115 @@ fun <T> WindowedLazyList(
         }
     }
 
-    val visibleRowsPerScreen = remember(screenHeightDp, effectiveColumns, estimatedListItemHeightDp, estimatedGridRowHeightDp) {
+    val params = remember(screenHeightDp, effectiveColumns, estimatedListItemHeightDp, estimatedGridRowHeightDp, bufferScreens) {
         val rowHeight = if (effectiveColumns > 1) estimatedGridRowHeightDp else estimatedListItemHeightDp
-        ceil(screenHeightDp.toFloat() / rowHeight.coerceAtLeast(48)).toInt().coerceIn(3, 18)
+        val visibleRows = ceil(screenHeightDp.toFloat() / rowHeight.coerceAtLeast(48)).toInt()
+        WindowSlideCalculator.computeParams(visibleRows, bufferScreens)
     }
-
-    val bufferRows = remember(visibleRowsPerScreen, bufferScreens) {
-        (visibleRowsPerScreen * bufferScreens).roundToInt().coerceAtLeast(4)
-    }
-
-    // Window holds visible screen + buffer above + buffer below
-    val windowRowsCapacity = visibleRowsPerScreen + bufferRows * 2
-    val windowItemsCapacity = (windowRowsCapacity * effectiveColumns).coerceAtLeast(effectiveColumns * 8)
-    val edgeTriggerRows = (visibleRowsPerScreen / 2).coerceAtLeast(3)
 
     val totalItems = items.size
 
-    // Synchronize window bounds when dataset size or capacity changes (including single-shot data arrival)
-    LaunchedEffect(totalItems, windowItemsCapacity, effectiveColumns) {
+    // Key-to-global-index map built ONCE per data change (never rely on index arithmetic)
+    val keyToIndex: Map<Any, Int> = remember(items) {
+        val map = HashMap<Any, Int>(items.size * 2)
+        items.forEachIndexed { idx, item ->
+            val k = itemKey(item)
+            map[k] = idx
+            map[gridRowKeyFor(k)] = idx
+        }
+        map
+    }
+
+    // Initialize or clamp window bounds when dataset size or column count changes
+    LaunchedEffect(totalItems, effectiveColumns, params.windowRows) {
+        val bounds = WindowSlideCalculator.initialOrClampedBounds(
+            currentStartItem = state.windowStartIndex,
+            totalItems = totalItems,
+            columns = effectiveColumns,
+            windowRows = params.windowRows
+        )
+        state.windowStartIndex = bounds.startItemIndex
+        state.windowEndIndex = bounds.endItemIndex
         if (totalItems == 0) {
-            state.windowStartIndex = 0
-            state.windowEndIndex = 0
-            state.anchorItemIndex = 0
+            state.anchorItemKey = null
             state.lastLoadMoreTriggeredSize = -1
-        } else {
-            val alignedStart = ((state.windowStartIndex.coerceIn(0, (totalItems - 1).coerceAtLeast(0))) / effectiveColumns) * effectiveColumns
-            val targetEnd = (alignedStart + windowItemsCapacity).coerceAtMost(totalItems)
-            if (state.windowStartIndex != alignedStart) {
-                state.windowStartIndex = alignedStart
-            }
-            if (state.windowEndIndex < targetEnd || state.windowEndIndex > totalItems) {
-                state.windowEndIndex = targetEnd
-            }
         }
     }
 
-    // Preserve logical item position when switching between LIST and GRID modes
+    // Preserve logical position BY KEY when switching between LIST and GRID modes
     LaunchedEffect(layoutMode, effectiveColumns) {
         val prevMode = state.lastLayoutMode
         state.lastLayoutMode = layoutMode
         if (prevMode != null && prevMode != layoutMode && totalItems > 0) {
-            val anchor = state.anchorItemIndex.coerceIn(0, totalItems - 1)
-            val targetGlobalRow = anchor / effectiveColumns
-            val newStartRow = (targetGlobalRow - bufferRows).coerceAtLeast(0)
-            val newStartItem = newStartRow * effectiveColumns
-            val newEndItem = (newStartItem + windowItemsCapacity).coerceAtMost(totalItems)
+            val anchorIdx = state.anchorItemKey?.let { keyToIndex[it] } ?: 0
+            val (bounds, localRow) = WindowSlideCalculator.boundsForAnchorItem(
+                anchorItemIndex = anchorIdx,
+                totalItems = totalItems,
+                columns = effectiveColumns,
+                params = params
+            )
             val wasPastHeaders = state.windowStartIndex > 0 || state.listState.firstVisibleItemIndex >= headerCount
-            state.windowStartIndex = newStartItem
-            state.windowEndIndex = newEndItem
+            state.windowStartIndex = bounds.startItemIndex
+            state.windowEndIndex = bounds.endItemIndex
             if (wasPastHeaders) {
-                val targetLazyIndex = headerCount + (targetGlobalRow - newStartRow)
-                state.listState.scrollToItem(targetLazyIndex, 0)
+                state.listState.scrollToItem(headerCount + localRow, 0)
             }
         }
     }
 
-    // Slide the window smoothly during scroll and trigger endless prefetch near the end
-    LaunchedEffect(totalItems, headerCount, effectiveColumns, windowItemsCapacity, bufferRows, onLoadMore) {
+    // Slide window using ONLY visible item KEYS (zero manual scrollToItem during scrolling!)
+    LaunchedEffect(keyToIndex, totalItems, effectiveColumns, params, onLoadMore) {
         snapshotFlow {
-            val info = state.listState.layoutInfo
-            val firstIdx = state.listState.firstVisibleItemIndex
-            val firstOffset = state.listState.firstVisibleItemScrollOffset
-            val lastIdx = info.visibleItemsInfo.lastOrNull()?.index ?: firstIdx
-            Triple(firstIdx, firstOffset, lastIdx)
+            val visible = state.listState.layoutInfo.visibleItemsInfo
+            var firstKey: Any? = null
+            var lastKey: Any? = null
+            for (i in visible.indices) {
+                val k = visible[i].key
+                if (k in keyToIndex) {
+                    if (firstKey == null) firstKey = k
+                    lastKey = k
+                }
+            }
+            firstKey to lastKey
         }
             .distinctUntilChanged()
-            .collect { (firstLazyIdx, firstOffset, lastLazyIdx) ->
-                if (totalItems <= 0) return@collect
+            .collect { (firstVisKey, lastVisKey) ->
+                if (totalItems <= 0 || firstVisKey == null || lastVisKey == null) return@collect
 
-                val startItem = state.windowStartIndex.coerceIn(0, totalItems)
-                val endItem = state.windowEndIndex.coerceIn(startItem, totalItems)
-                val windowItemCount = (endItem - startItem).coerceAtLeast(0)
-                val windowRowCount = ceil(windowItemCount.toDouble() / effectiveColumns).toInt()
-                val startRow = startItem / effectiveColumns
+                val firstGlobalIdx = keyToIndex[firstVisKey] ?: return@collect
+                val lastGlobalBase = keyToIndex[lastVisKey] ?: return@collect
+                val lastGlobalIdx = min(totalItems - 1, lastGlobalBase + effectiveColumns - 1)
 
-                val firstRowInWindow = (firstLazyIdx - headerCount).coerceAtLeast(0)
-                val lastRowInWindow = (lastLazyIdx - headerCount).coerceAtLeast(0)
-                val currentGlobalRow = startRow + firstRowInWindow
-                state.anchorItemIndex = (currentGlobalRow * effectiveColumns).coerceIn(0, totalItems - 1)
+                // Store stable underlying item key for list/grid switch
+                state.anchorItemKey = itemKey(items[firstGlobalIdx])
 
-                // Endless feed prefetch when nearing the end of in-memory data
-                if (onLoadMore != null && totalItems > 0) {
-                    val globalLastVisibleItem = (startRow + lastRowInWindow + 1) * effectiveColumns
-                    val nearEndOfData = endItem >= totalItems &&
-                        (totalItems - globalLastVisibleItem <= edgeTriggerRows * effectiveColumns)
-                    if (nearEndOfData && state.lastLoadMoreTriggeredSize != totalItems) {
-                        state.lastLoadMoreTriggeredSize = totalItems
-                        onLoadMore()
-                    }
+                // Endless feed prefetch near end of in-memory data
+                if (onLoadMore != null &&
+                    WindowSlideCalculator.shouldTriggerLoadMore(
+                        lastVisibleGlobalItem = lastGlobalIdx,
+                        totalItems = totalItems,
+                        columns = effectiveColumns,
+                        prefetchRows = params.prefetchRows
+                    ) &&
+                    state.lastLoadMoreTriggeredSize != totalItems
+                ) {
+                    state.lastLoadMoreTriggeredSize = totalItems
+                    onLoadMore()
                 }
 
-                // Scrolling down: append bottom items and drop old top items
-                if (endItem < totalItems && lastRowInWindow >= (windowRowCount - edgeTriggerRows).coerceAtLeast(1)) {
-                    val desiredStartRow = (currentGlobalRow - bufferRows).coerceAtLeast(0)
-                    val desiredStartItem = desiredStartRow * effectiveColumns
-                    val desiredEndItem = (desiredStartItem + windowItemsCapacity).coerceAtMost(totalItems)
-                    if (desiredStartItem > startItem) {
-                        val droppedRows = (desiredStartItem - startItem) / effectiveColumns
-                        val rebasedLazyIdx = (firstLazyIdx - droppedRows).coerceAtLeast(headerCount)
-                        state.windowStartIndex = desiredStartItem
-                        state.windowEndIndex = desiredEndItem
-                        state.listState.scrollToItem(rebasedLazyIdx, firstOffset)
-                    } else if (desiredEndItem > endItem) {
-                        state.windowEndIndex = desiredEndItem
-                    }
-                }
-                // Scrolling up: restore top items and drop old bottom items
-                else if (startItem > 0 && firstRowInWindow <= edgeTriggerRows) {
-                    val desiredStartRow = (currentGlobalRow - bufferRows).coerceAtLeast(0)
-                    val desiredStartItem = desiredStartRow * effectiveColumns
-                    val desiredEndItem = (desiredStartItem + windowItemsCapacity).coerceAtMost(totalItems)
-                    if (desiredStartItem < startItem) {
-                        val addedRows = (startItem - desiredStartItem) / effectiveColumns
-                        val rebasedLazyIdx = firstLazyIdx + addedRows
-                        state.windowStartIndex = desiredStartItem
-                        state.windowEndIndex = desiredEndItem
-                        state.listState.scrollToItem(rebasedLazyIdx, firstOffset)
-                    }
+                // Hysteresis chunked window shift — NO scrollToItem! LazyColumn anchors by key.
+                val nextBounds = WindowSlideCalculator.computeNextWindow(
+                    currentStartItem = state.windowStartIndex,
+                    currentEndItem = state.windowEndIndex,
+                    firstVisibleGlobalItem = firstGlobalIdx,
+                    lastVisibleGlobalItem = lastGlobalIdx,
+                    totalItems = totalItems,
+                    columns = effectiveColumns,
+                    params = params
+                )
+                if (nextBounds != null) {
+                    state.windowStartIndex = nextBounds.startItemIndex
+                    state.windowEndIndex = nextBounds.endItemIndex
                 }
             }
     }
@@ -262,7 +446,7 @@ fun <T> WindowedLazyList(
             val rows = windowedItems.chunked(effectiveColumns)
             items(
                 items = rows,
-                key = { row -> "wg_${row.joinToString("_") { itemKey(it).toString() }}" }
+                key = { row -> gridRowKeyFor(itemKey(row.first())) }
             ) { rowItems ->
                 Row(
                     modifier = Modifier
@@ -292,8 +476,8 @@ fun <T> WindowedLazyList(
 }
 
 /**
- * Shared windowed horizontal row using [WindowedListState] for horizontal feeds
- * (such as the endless "For You" rail and Following channels row).
+ * Shared windowed horizontal row using [WindowedListState] and key-based hysteresis shifting
+ * (zero manual scrollToItem rebasing during scroll).
  */
 @Composable
 fun <T> WindowedLazyRow(
@@ -311,79 +495,106 @@ fun <T> WindowedLazyRow(
 ) {
     val configuration = LocalConfiguration.current
     val screenWidthDp = configuration.screenWidthDp.coerceAtLeast(320)
-    val visibleCount = remember(screenWidthDp, estimatedItemWidthDp) {
-        ceil(screenWidthDp.toFloat() / estimatedItemWidthDp.coerceAtLeast(48)).toInt().coerceIn(2, 10)
-    }
-    val bufferCount = remember(visibleCount, bufferScreens) {
-        (visibleCount * bufferScreens).roundToInt().coerceAtLeast(4)
-    }
-    val windowCapacity = visibleCount + bufferCount * 2
-    val edgeTrigger = (visibleCount / 2).coerceAtLeast(2)
-    val totalItems = items.size
+    val glassPerf = LocalGlassPerf.current
 
-    LaunchedEffect(totalItems, windowCapacity) {
-        if (totalItems == 0) {
-            state.windowStartIndex = 0
-            state.windowEndIndex = 0
-            state.anchorItemIndex = 0
-            state.lastLoadMoreTriggeredSize = -1
-        } else {
-            val safeStart = state.windowStartIndex.coerceIn(0, (totalItems - 1).coerceAtLeast(0))
-            val targetEnd = (safeStart + windowCapacity).coerceAtMost(totalItems)
-            if (state.windowStartIndex != safeStart) state.windowStartIndex = safeStart
-            if (state.windowEndIndex < targetEnd || state.windowEndIndex > totalItems) {
-                state.windowEndIndex = targetEnd
+    if (glassPerf != null) {
+        var reportedScrolling by remember { mutableStateOf(false) }
+        LaunchedEffect(state.listState, glassPerf) {
+            snapshotFlow { state.listState.isScrollInProgress }
+                .distinctUntilChanged()
+                .collect { scrolling ->
+                    if (scrolling && !reportedScrolling) {
+                        reportedScrolling = true
+                        glassPerf.onScrollStart()
+                    } else if (!scrolling && reportedScrolling) {
+                        reportedScrolling = false
+                        glassPerf.onScrollEnd()
+                    }
+                }
+        }
+        DisposableEffect(glassPerf) {
+            onDispose {
+                if (reportedScrolling) {
+                    reportedScrolling = false
+                    glassPerf.onScrollEnd()
+                }
             }
         }
     }
 
-    LaunchedEffect(totalItems, windowCapacity, bufferCount, onLoadMore) {
+    val params = remember(screenWidthDp, estimatedItemWidthDp, bufferScreens) {
+        val visibleCols = ceil(screenWidthDp.toFloat() / estimatedItemWidthDp.coerceAtLeast(48)).toInt()
+        WindowSlideCalculator.computeParams(visibleCols, bufferScreens)
+    }
+
+    val totalItems = items.size
+    val keyToIndex: Map<Any, Int> = remember(items) {
+        val map = HashMap<Any, Int>(items.size * 2)
+        items.forEachIndexed { idx, item -> map[itemKey(item)] = idx }
+        map
+    }
+
+    LaunchedEffect(totalItems, params.windowRows) {
+        val bounds = WindowSlideCalculator.initialOrClampedBounds(
+            currentStartItem = state.windowStartIndex,
+            totalItems = totalItems,
+            columns = 1,
+            windowRows = params.windowRows
+        )
+        state.windowStartIndex = bounds.startItemIndex
+        state.windowEndIndex = bounds.endItemIndex
+        if (totalItems == 0) {
+            state.anchorItemKey = null
+            state.lastLoadMoreTriggeredSize = -1
+        }
+    }
+
+    LaunchedEffect(keyToIndex, totalItems, params, onLoadMore) {
         snapshotFlow {
-            val info = state.listState.layoutInfo
-            val firstIdx = state.listState.firstVisibleItemIndex
-            val firstOffset = state.listState.firstVisibleItemScrollOffset
-            val lastIdx = info.visibleItemsInfo.lastOrNull()?.index ?: firstIdx
-            Triple(firstIdx, firstOffset, lastIdx)
+            val visible = state.listState.layoutInfo.visibleItemsInfo
+            var firstKey: Any? = null
+            var lastKey: Any? = null
+            for (i in visible.indices) {
+                val k = visible[i].key
+                if (k in keyToIndex) {
+                    if (firstKey == null) firstKey = k
+                    lastKey = k
+                }
+            }
+            firstKey to lastKey
         }
             .distinctUntilChanged()
-            .collect { (firstIdx, firstOffset, lastIdx) ->
-                if (totalItems <= 0) return@collect
-                val startItem = state.windowStartIndex.coerceIn(0, totalItems)
-                val endItem = state.windowEndIndex.coerceIn(startItem, totalItems)
-                val windowCount = (endItem - startItem).coerceAtLeast(0)
-                val globalFirst = startItem + firstIdx
-                state.anchorItemIndex = globalFirst.coerceIn(0, totalItems - 1)
+            .collect { (firstVisKey, lastVisKey) ->
+                if (totalItems <= 0 || firstVisKey == null || lastVisKey == null) return@collect
+                val firstGlobalIdx = keyToIndex[firstVisKey] ?: return@collect
+                val lastGlobalIdx = keyToIndex[lastVisKey] ?: return@collect
+                state.anchorItemKey = firstVisKey
 
-                if (onLoadMore != null && totalItems > 0) {
-                    val globalLast = startItem + lastIdx + 1
-                    if (endItem >= totalItems && (totalItems - globalLast <= edgeTrigger + 2)) {
-                        if (state.lastLoadMoreTriggeredSize != totalItems) {
-                            state.lastLoadMoreTriggeredSize = totalItems
-                            onLoadMore()
-                        }
-                    }
+                if (onLoadMore != null &&
+                    WindowSlideCalculator.shouldTriggerLoadMore(
+                        lastVisibleGlobalItem = lastGlobalIdx,
+                        totalItems = totalItems,
+                        columns = 1,
+                        prefetchRows = params.prefetchRows
+                    ) &&
+                    state.lastLoadMoreTriggeredSize != totalItems
+                ) {
+                    state.lastLoadMoreTriggeredSize = totalItems
+                    onLoadMore()
                 }
 
-                if (endItem < totalItems && lastIdx >= (windowCount - edgeTrigger).coerceAtLeast(1)) {
-                    val desiredStart = (globalFirst - bufferCount).coerceAtLeast(0)
-                    val desiredEnd = (desiredStart + windowCapacity).coerceAtMost(totalItems)
-                    if (desiredStart > startItem) {
-                        val dropped = desiredStart - startItem
-                        state.windowStartIndex = desiredStart
-                        state.windowEndIndex = desiredEnd
-                        state.listState.scrollToItem((firstIdx - dropped).coerceAtLeast(0), firstOffset)
-                    } else if (desiredEnd > endItem) {
-                        state.windowEndIndex = desiredEnd
-                    }
-                } else if (startItem > 0 && firstIdx <= edgeTrigger) {
-                    val desiredStart = (globalFirst - bufferCount).coerceAtLeast(0)
-                    val desiredEnd = (desiredStart + windowCapacity).coerceAtMost(totalItems)
-                    if (desiredStart < startItem) {
-                        val added = startItem - desiredStart
-                        state.windowStartIndex = desiredStart
-                        state.windowEndIndex = desiredEnd
-                        state.listState.scrollToItem(firstIdx + added, firstOffset)
-                    }
+                val nextBounds = WindowSlideCalculator.computeNextWindow(
+                    currentStartItem = state.windowStartIndex,
+                    currentEndItem = state.windowEndIndex,
+                    firstVisibleGlobalItem = firstGlobalIdx,
+                    lastVisibleGlobalItem = lastGlobalIdx,
+                    totalItems = totalItems,
+                    columns = 1,
+                    params = params
+                )
+                if (nextBounds != null) {
+                    state.windowStartIndex = nextBounds.startItemIndex
+                    state.windowEndIndex = nextBounds.endItemIndex
                 }
             }
     }

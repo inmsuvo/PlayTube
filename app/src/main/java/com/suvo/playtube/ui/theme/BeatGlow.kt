@@ -8,7 +8,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -101,15 +100,14 @@ fun BeatGlowDriver(
     levels: StateFlow<BeatLevels>,
     active: Boolean
 ) {
-    val latest by levels.collectAsState()
-    LaunchedEffect(active) {
+    LaunchedEffect(active, levels) {
         var last = 0L
         while (true) {
             val now = withFrameNanos { it }
             val dt = if (last == 0L) 0.016f else ((now - last) / 1_000_000_000f).coerceIn(0.001f, 0.1f)
             last = now
 
-            val target = if (active) latest else BeatLevels()
+            val target = if (active) levels.value else BeatLevels()
             state.bass = follow(state.bass, target.bass, dt, attackTau = 0.045f, decayTau = 0.24f)
             state.mid = follow(state.mid, target.mid, dt, attackTau = 0.08f, decayTau = 0.30f)
             state.high = follow(state.high, target.high, dt, attackTau = 0.08f, decayTau = 0.30f)
@@ -151,11 +149,14 @@ private val blobs = listOf(
 @Composable
 fun BeatGlowLayer(modifier: Modifier = Modifier) {
     val state = LocalBeatGlow.current ?: return
+    val glassPerf = LocalGlassPerf.current
     val visible by remember(state) { derivedStateOf { state.intensity > 0.003f } }
-    if (!visible) return
+    if (!visible || glassPerf?.reducedGlassMode == true) return
 
     val palette = LocalDynamicPalette.current
-    val colors = listOf(palette.glow1, palette.glow2, palette.glow3, palette.glow4)
+    val colors = remember(palette.glow1, palette.glow2, palette.glow3, palette.glow4) {
+        listOf(palette.glow1, palette.glow2, palette.glow3, palette.glow4)
+    }
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
