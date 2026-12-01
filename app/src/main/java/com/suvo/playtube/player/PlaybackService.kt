@@ -148,8 +148,15 @@ class PlaybackService : MediaLibraryService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaLibrarySession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        val player = mediaLibrarySession?.player
-        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) stopSelf()
+        // App swiped away from recents: stop playback completely and shut the service down,
+        // so music never keeps playing without the app.
+        val controller = PlayTubeApp.instance.playerController
+        controller.sleepTimerManager.cancel()
+        controller.stopAndClear()
+        mediaLibrarySession?.player?.pause()
+        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(SLEEP_NOTIFICATION_ID)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     override fun onDestroy() {

@@ -15,7 +15,11 @@ import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
@@ -65,7 +69,7 @@ class PlayTubePlayerController(
     private val historyStack = ArrayDeque<VideoItem>()
     private val manualQueue = ArrayDeque<VideoItem>()
 
-    val equalizerController = EqualizerController()
+    val equalizerController = EqualizerController(appContext)
     val beatAnalyzer = BeatAnalyzer()
     var onWatchProgress: ((VideoItem, Long, Long) -> Unit)? = null
     private var telemetryTickCount = 0
@@ -76,7 +80,20 @@ class PlayTubePlayerController(
         .setPrioritizeTimeOverSizeThresholds(true)
         .build()
 
-    val exoPlayer: ExoPlayer = ExoPlayer.Builder(appContext)
+    // Custom renderers factory: inserts the 12-band EQ / limiter DSP into the audio pipeline.
+    private val renderersFactory = object : DefaultRenderersFactory(appContext) {
+        override fun buildAudioSink(
+            context: Context,
+            enableFloatOutput: Boolean,
+            enableAudioTrackPlaybackParams: Boolean
+        ): AudioSink = DefaultAudioSink.Builder(context)
+            .setEnableFloatOutput(enableFloatOutput)
+            .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+            .setAudioProcessors(arrayOf<AudioProcessor>(equalizerController.processor))
+            .build()
+    }
+
+    val exoPlayer: ExoPlayer = ExoPlayer.Builder(appContext, renderersFactory)
         .setLoadControl(loadControl)
         .setAudioAttributes(
             AudioAttributes.Builder()
@@ -102,9 +119,6 @@ class PlayTubePlayerController(
         exoPlayer.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _uiState.value = _uiState.value.copy(isPlaying = isPlaying)
-                if (isPlaying && exoPlayer.audioSessionId > 0) {
-                    equalizerController.attachToSession(exoPlayer.audioSessionId)
-                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -112,9 +126,6 @@ class PlayTubePlayerController(
                     isBuffering = playbackState == Player.STATE_BUFFERING,
                     durationMs = exoPlayer.duration.coerceAtLeast(0L)
                 )
-                if (playbackState == Player.STATE_READY && exoPlayer.audioSessionId > 0) {
-                    equalizerController.attachToSession(exoPlayer.audioSessionId)
-                }
                 if (playbackState == Player.STATE_ENDED) {
                     if (!sleepTimerManager.onVideoEnded()) {
                         playNextRelated()
@@ -151,7 +162,6 @@ class PlayTubePlayerController(
             }
 
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                equalizerController.attachToSession(audioSessionId, force = true)
                 beatAnalyzer.onSessionChanged(audioSessionId)
             }
         })
@@ -420,7 +430,6 @@ class PlayTubePlayerController(
 
     fun release() {
         sleepTimerManager.cancel()
-        equalizerController.release()
         exoPlayer.release()
     }
 }

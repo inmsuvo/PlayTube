@@ -94,6 +94,7 @@ import com.suvo.playtube.player.PlaybackService
 import com.suvo.playtube.ui.screens.DownloadsScreen
 import com.suvo.playtube.ui.screens.HomeScreen
 import com.suvo.playtube.ui.screens.MiniPlayerBar
+import com.suvo.playtube.ui.EqualizerActivity
 import com.suvo.playtube.ui.screens.PlayerScreen
 import com.suvo.playtube.ui.screens.SettingsScreen
 import com.suvo.playtube.ui.screens.WebSignInScreen
@@ -389,7 +390,6 @@ class MainActivity : ComponentActivity() {
                                         exoPlayer = viewModel.playerController.exoPlayer,
                                         playback = playback,
                                         eqState = eqState,
-                                        eqController = viewModel.playerController.equalizerController,
                                         sleepState = sleepState,
                                         sleepManager = viewModel.playerController.sleepTimerManager,
                                         isFavorite = playback.currentVideo?.videoId in favoriteIds,
@@ -416,7 +416,7 @@ class MainActivity : ComponentActivity() {
                                         onToggleFavorite = viewModel::toggleFavorite,
                                         onAddToPlaylist = viewModel::addVideoToPlaylist,
                                         onCreateQuickPlaylist = { name, vid -> viewModel.createPlaylist(name, vid) },
-                                        onOpenSystemEq = { openSystemEqualizer() },
+                                        onOpenEqualizer = { startActivity(Intent(this@MainActivity, EqualizerActivity::class.java)) },
                                         onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
                                         onSeekTo = { viewModel.playerController.seekTo(it) },
                                         onSeekBy = { viewModel.playerController.seekBy(it) },
@@ -526,15 +526,6 @@ class MainActivity : ComponentActivity() {
             putExtra(Intent.EXTRA_TEXT, "${video.title}\nhttps://youtu.be/${video.videoId}")
         }
         runCatching { startActivity(Intent.createChooser(shareIntent, "Share via")) }
-    }
-
-    private fun openSystemEqualizer() {
-        val intent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
-            putExtra(AudioEffect.EXTRA_AUDIO_SESSION, viewModel.playerController.exoPlayer.audioSessionId)
-            putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
-            putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
-        }
-        runCatching { startActivity(intent) }
     }
 
     private fun applyFullscreen(fullscreen: Boolean) {

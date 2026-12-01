@@ -135,7 +135,6 @@ fun PlayerScreen(
     exoPlayer: ExoPlayer,
     playback: PlaybackUiState,
     eqState: EqualizerUiState,
-    eqController: EqualizerController,
     sleepState: SleepTimerState,
     sleepManager: SleepTimerManager,
     isFavorite: Boolean,
@@ -150,7 +149,7 @@ fun PlayerScreen(
     onToggleFavorite: (VideoItem) -> Unit,
     onAddToPlaylist: (String, VideoItem) -> Unit,
     onCreateQuickPlaylist: (String, VideoItem) -> Unit,
-    onOpenSystemEq: () -> Unit,
+    onOpenEqualizer: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
@@ -581,10 +580,7 @@ fun PlayerScreen(
                                 }
                             }
                             item {
-                                ActionPill(Icons.Rounded.Equalizer, "EQ", eqState.enabled) {
-                                    eqController.attachToSession(exoPlayer.audioSessionId)
-                                    overlayHost.showSheet("Equalizer & AudioFX") { EqualizerSheetContent(eqState, eqController, exoPlayer.audioSessionId, onOpenSystemEq) }
-                                }
+                                ActionPill(Icons.Rounded.Equalizer, "EQ", eqState.enabled) { onOpenEqualizer() }
                             }
                             item {
                                 val sleepLabel = if (sleepState.active) {
@@ -771,80 +767,6 @@ private fun ActionPill(icon: ImageVector, label: String, active: Boolean = false
             Icon(icon, contentDescription = label, tint = if (active) palette.primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
             Text(label, style = MaterialTheme.typography.labelMedium, color = if (active) palette.primary else MaterialTheme.colorScheme.onSurface)
-        }
-    }
-}
-
-@Composable
-private fun EqualizerSheetContent(
-    eqState: EqualizerUiState,
-    controller: EqualizerController,
-    sessionId: Int,
-    onOpenSystemEq: () -> Unit
-) {
-    val palette = LocalDynamicPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(eqState.statusText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Enable Equalizer", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            SuvoLiquidToggle(checked = eqState.enabled, onCheckedChange = { controller.setEnabled(it, sessionId) })
-        }
-
-        if (eqState.presets.isNotEmpty()) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(eqState.presets.indices.toList()) { idx ->
-                    val selected = idx == eqState.selectedPreset
-                    SuvoGlassSurface(
-                        cornerRadius = PlayTubeTokens.PillRadius,
-                        elevated = selected,
-                        onClick = { controller.selectPreset(idx, sessionId) }
-                    ) {
-                        Text(eqState.presets[idx], style = MaterialTheme.typography.labelMedium, color = if (selected) palette.primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
-                    }
-                }
-            }
-        }
-
-        eqState.bands.forEach { band ->
-            Column {
-                Text("${band.centerFreqHz} Hz (${band.levelMb / 100} dB)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                SuvoLiquidSlider(
-                    value = band.levelMb.toFloat(),
-                    onValueChange = { controller.setBandLevel(band.index, it.toInt(), sessionId) },
-                    valueRange = eqState.minLevelMb.toFloat()..eqState.maxLevelMb.toFloat(),
-                    enabled = eqState.enabled
-                )
-            }
-        }
-
-        Column {
-            Text("Bass Boost (${eqState.bassBoostStrength / 10}%)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            SuvoLiquidSlider(
-                value = eqState.bassBoostStrength.toFloat(),
-                onValueChange = { controller.setBassBoost(it.toInt(), sessionId) },
-                valueRange = 0f..1000f,
-                enabled = eqState.enabled
-            )
-        }
-
-        Column {
-            Text("Loudness (+${eqState.loudnessGainMb / 100} dB)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            SuvoLiquidSlider(
-                value = eqState.loudnessGainMb.toFloat(),
-                onValueChange = { controller.setLoudnessGain(it.toInt(), sessionId) },
-                valueRange = 0f..1500f,
-                enabled = eqState.enabled
-            )
-        }
-
-        SuvoGlassSurface(
-            cornerRadius = PlayTubeTokens.RowRadius,
-            elevated = true,
-            onClick = onOpenSystemEq,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Open Phone System Equalizer", color = palette.primary, style = MaterialTheme.typography.labelMedium, modifier = Modifier.align(Alignment.Center).padding(12.dp))
         }
     }
 }

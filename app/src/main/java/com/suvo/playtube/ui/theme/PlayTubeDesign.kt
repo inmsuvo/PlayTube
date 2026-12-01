@@ -696,20 +696,31 @@ fun SuvoLiquidSlider(
     bufferedFraction: Float = 0f,
     enabled: Boolean = true,
     onValueChangeFinished: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    thick: Boolean = false
 ) {
+    // iOS-style slider: no thumb, a rounded track that swells under the finger (Apple Music /
+    // Control Center look). thick = Control-Center sized pill for settings-type sliders.
     val palette = LocalDynamicPalette.current
     var widthPx by remember { mutableFloatStateOf(1f) }
     var dragging by remember { mutableStateOf(false) }
 
     val fraction = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
-    val thumbScaleX by animateFloatAsState(if (dragging) 1.38f else 1f, spring(0.55f, 260f), label = "sx")
-    val thumbScaleY by animateFloatAsState(if (dragging) 1.18f else 1f, spring(0.65f, 260f), label = "sy")
+    val trackHeight by androidx.compose.animation.core.animateDpAsState(
+        targetValue = when {
+            thick -> if (dragging) 38.dp else 32.dp
+            else -> if (dragging) 14.dp else 8.dp
+        },
+        animationSpec = spring(0.6f, 420f),
+        label = "iosTrackH"
+    )
+    val grow by animateFloatAsState(if (dragging) 1.025f else 1f, spring(0.6f, 380f), label = "iosGrow")
+    val fillColor = if (enabled) lerp(palette.primary, Color.White, 0.72f) else Color.White.copy(alpha = 0.28f)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(40.dp)
+            .height(if (thick) 44.dp else 40.dp)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(enabled, valueRange) {
                 if (!enabled) return@pointerInput
@@ -736,48 +747,22 @@ fun SuvoLiquidSlider(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(7.dp)
+                .height(trackHeight)
+                .graphicsLayer { scaleX = grow; scaleY = grow }
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.16f))
-                .border(0.6.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                .background(Color.White.copy(alpha = if (thick) 0.14f else 0.20f))
+                .border(0.6.dp, Color.White.copy(alpha = 0.16f), CircleShape)
         ) {
             if (bufferedFraction > 0f) {
-                Box(modifier = Modifier.fillMaxWidth(bufferedFraction.coerceIn(0f, 1f)).fillMaxHeight().background(Color.White.copy(alpha = 0.28f)))
+                Box(modifier = Modifier.fillMaxWidth(bufferedFraction.coerceIn(0f, 1f)).fillMaxHeight().background(Color.White.copy(alpha = 0.22f)))
             }
             Box(
                 modifier = Modifier
                     .fillMaxWidth(fraction)
                     .fillMaxHeight()
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                if (enabled) palette.primary.copy(alpha = 0.8f) else palette.surfaceHigh,
-                                if (enabled) lerp(palette.primary, Color.White, 0.25f) else palette.surfaceHigh
-                            )
-                        )
-                    )
+                    .background(fillColor)
             )
         }
-
-        val thumbW = 36.dp
-        val thumbWPx = with(LocalDensity.current) { thumbW.toPx() }
-        val offsetX = ((widthPx - thumbWPx).coerceAtLeast(0f) * fraction).roundToInt()
-
-        Box(
-            modifier = Modifier
-                .offset { IntOffset(offsetX, 0) }
-                .size(width = thumbW, height = 22.dp)
-                .graphicsLayer { scaleX = thumbScaleX; scaleY = thumbScaleY }
-                .shadow(elevation = if (dragging) 10.dp else 4.dp, shape = G2SquircleShape(12.dp))
-                .clip(G2SquircleShape(12.dp))
-                .background(
-                    Brush.verticalGradient(
-                        if (dragging) listOf(Color.White.copy(alpha = 0.80f), Color.White.copy(alpha = 0.28f), palette.primary.copy(alpha = 0.35f))
-                        else listOf(Color.White.copy(alpha = 0.96f), Color.White.copy(alpha = 0.72f))
-                    )
-                )
-                .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.95f), Color.White.copy(alpha = 0.25f))), G2SquircleShape(12.dp))
-        )
     }
 }
 
