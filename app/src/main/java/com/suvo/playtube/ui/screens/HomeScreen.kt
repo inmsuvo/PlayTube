@@ -384,7 +384,25 @@ fun HomeScreen(
                         // 3. Discover Section with Animated Grid / List Switcher
 
                         // 2.5. Extra Usage-Based "For You" Recommendation Rail (powered by Jina + Watch/Favorite/Search activity)
-                        if (state.recommendedVideos.isNotEmpty()) {
+                        if (state.isForYouLoading && state.recommendedVideos.isEmpty()) {
+                            item(key = "for_you_skeleton") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(
+                                        text = "For You",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        modifier = Modifier.padding(horizontal = PlayTubeTokens.HorizontalPadding)
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = PlayTubeTokens.HorizontalPadding),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        ShimmerSkeletonBox(modifier = Modifier.weight(1f).height(110.dp), cornerRadius = 18.dp)
+                                        ShimmerSkeletonBox(modifier = Modifier.weight(1f).height(110.dp), cornerRadius = 18.dp)
+                                    }
+                                }
+                            }
+                        } else if (state.recommendedVideos.isNotEmpty()) {
                             item(key = "for_you_header") {
                                 Column(modifier = Modifier.padding(horizontal = PlayTubeTokens.HorizontalPadding)) {
                                     Text(
@@ -394,7 +412,7 @@ fun HomeScreen(
                                     )
                                     if (state.recommendedTopic.isNotBlank()) {
                                         Text(
-                                            text = "Based on your activity • ${state.recommendedTopic}",
+                                            text = "AI Picked • ${state.recommendedTopic}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = palette.primary,
                                             maxLines = 1,

@@ -1,0 +1,23 @@
+package com.suvo.playtube.data.foryou
+
+object ForYouConfig {
+    const val COOLDOWN_NOOP_MS: Long = 15_000L
+    const val COOLDOWN_LLM_MS: Long = 120_000L
+    const val KEYWORD_TTL_MS: Long = 30L * 60L * 1000L
+    const val LLM_TIMEOUT_MS: Long = 8_000L
+    const val POOL_SIZE_PER_KW: Int = 10
+    const val INITIAL_VISIBLE_COUNT: Int = 18
+    const val MIN_RESHUFFLE_UNSEEN: Int = 6
+    const val MAX_RECENT_KEYWORDS: Int = 6 // last 2 refreshes x 3 keywords
+
+    const val KILO_ENDPOINT: String = "https://ai-gateway.kilo.ai/api/v1/chat/completions"
+    const val KILO_MODEL: String = "kilo-auto/free"
+    const val LLM_TEMPERATURE: Double = 0.7
+    const val LLM_MAX_TOKENS: Int = 120
+
+    val DEFAULT_COLD_START_KEYWORDS: List<String> = listOf(
+        "trending music videos",
+        "popular songs india",
+        "4k travel cinematic vlog"
+    )
+}

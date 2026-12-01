@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.suvo.playtube.data.model.AppSettings
@@ -11,7 +12,14 @@ import com.suvo.playtube.data.model.FeedLayoutMode
 import com.suvo.playtube.data.model.LocalPlaylist
 import com.suvo.playtube.data.model.UiThemeStyle
 import com.suvo.playtube.data.model.VideoItem
+import java.util.TimeZone
+import java.util.Locale
+import java.util.Date
+import java.text.SimpleDateFormat
+import com.suvo.playtube.data.model.PlayedVideoTelemetry
+import com.suvo.playtube.data.model.FavoriteMeta
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -31,6 +39,12 @@ class PlayTubePreferences(private val context: Context) {
         val USER_DISPLAY_NAME = stringPreferencesKey("user_display_name")
         val USER_AVATAR_URL = stringPreferencesKey("user_avatar_url")
         val RECENT_SEARCHES = stringPreferencesKey("recent_searches_json")
+        val PLAYED_TELEMETRY = stringPreferencesKey("played_telemetry_json")
+        val FAVORITE_META = stringPreferencesKey("favorite_meta_json")
+        val FOR_YOU_POOL = stringPreferencesKey("for_you_pool_json")
+        val FOR_YOU_CACHED_KW = stringPreferencesKey("for_you_cached_kw_json")
+        val FOR_YOU_CACHED_KW_AT = longPreferencesKey("for_you_cached_kw_at")
+        val FOR_YOU_RECENT_KW = stringPreferencesKey("for_you_recent_kw_json")
         val BG_PLAY = booleanPreferencesKey("background_play_enabled")
         val AUTO_PIP = booleanPreferencesKey("auto_pip_on_leave")
         val QUALITY = intPreferencesKey("preferred_quality_height")
@@ -154,6 +168,73 @@ class PlayTubePreferences(private val context: Context) {
     suspend fun setFeedLayoutMode(mode: FeedLayoutMode) { context.dataStore.edit { it[Keys.FEED_LAYOUT] = mode.name } }
     suspend fun setDynamicThumbnailUi(enabled: Boolean) { context.dataStore.edit { it[Keys.DYNAMIC_THUMBNAIL] = enabled } }
     suspend fun setLiquidGlassBlur(enabled: Boolean) { context.dataStore.edit { it[Keys.LIQUID_GLASS_BLUR] = enabled } }
+
+
+    suspend fun loadForYouCache(): ForYouDiskCache {
+        val prefs = context.dataStore.data.first()
+        val pool = prefs[Keys.FOR_YOU_POOL]?.let {
+            runCatching { json.decodeFromString<List<VideoItem>>(it) }.getOrDefault(emptyList())
+        }.orEmpty()
+        val cachedKw = prefs[Keys.FOR_YOU_CACHED_KW]?.let {
+            runCatching { json.decodeFromString<List<String>>(it) }.getOrDefault(emptyList())
+        }.orEmpty()
+        val cachedKwAt = prefs[Keys.FOR_YOU_CACHED_KW_AT] ?: 0L
+        val recentKw = prefs[Keys.FOR_YOU_RECENT_KW]?.let {
+            runCatching { json.decodeFromString<List<String>>(it) }.getOrDefault(emptyList())
+        }.orEmpty()
+        return ForYouDiskCache(pool, cachedKw, cachedKwAt, recentKw)
+    }
+
+    suspend fun saveForYouCache(
+        pool: List<VideoItem>,
+        cachedKeywords: List<String>,
+        cachedKeywordsAtMs: Long,
+        recentKeywordsUsed: List<String>
+    ) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.FOR_YOU_POOL] = json.encodeToString(pool.take(30))
+            prefs[Keys.FOR_YOU_CACHED_KW] = json.encodeToString(cachedKeywords.take(3))
+            prefs[Keys.FOR_YOU_CACHED_KW_AT] = cachedKeywordsAtMs
+            prefs[Keys.FOR_YOU_RECENT_KW] = json.encodeToString(recentKeywordsUsed.take(6))
+        }
+    }
+
+    val playedTelemetryFlow: Flow<List<PlayedVideoTelemetry>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.PLAYED_TELEMETRY].orEmpty()
+        if (raw.isBlank()) emptyList() else runCatching { json.decodeFromString<List<PlayedVideoTelemetry>>(raw) }.getOrDefault(emptyList())
+    }
+
+    val favoriteMetaFlow: Flow<List<FavoriteMeta>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.FAVORITE_META].orEmpty()
+        if (raw.isBlank()) emptyList() else runCatching { json.decodeFromString<List<FavoriteMeta>>(raw) }.getOrDefault(emptyList())
+    }
+
+    suspend fun recordPlayedTelemetry(video: VideoItem, durationSec: Long, watchedSec: Long) {
+        if (video.videoId.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.PLAYED_TELEMETRY]?.let {
+                runCatching { json.decodeFromString<List<PlayedVideoTelemetry>>(it) }.getOrDefault(emptyList())
+            }.orEmpty()
+            val prev = current.firstOrNull { it.videoId == video.videoId }
+            val merged = PlayedVideoTelemetry(
+                videoId = video.videoId,
+                title = if (video.title == "Loading video..." && prev != null) prev.title else video.title,
+                channel = if (video.channelName == "YouTube" && prev != null) prev.channel else video.channelName,
+                durationSec = maxOf(durationSec, prev?.durationSec ?: 0L),
+                watchedSec = maxOf(watchedSec, prev?.watchedSec ?: 0L),
+                playedAtMs = System.currentTimeMillis()
+            )
+            val updated = (listOf(merged) + current.filterNot { it.videoId == video.videoId }).take(5)
+            prefs[Keys.PLAYED_TELEMETRY] = json.encodeToString(updated)
+        }
+    }
+
+    private fun currentIsoDate(): String {
+        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+        sdf.timeZone = TimeZone.getTimeZone("UTC")
+        return sdf.format(Date())
+    }
+
     val recentSearchesFlow: Flow<List<String>> = context.dataStore.data.map { prefs ->
         val raw = prefs[Keys.RECENT_SEARCHES].orEmpty()
         if (raw.isBlank()) emptyList() else runCatching { json.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
@@ -182,3 +263,10 @@ class PlayTubePreferences(private val context: Context) {
     suspend fun setPreferredQuality(height: Int) { context.dataStore.edit { it[Keys.QUALITY] = height } }
     suspend fun setYoutubeCookie(cookie: String) { context.dataStore.edit { it[Keys.YT_COOKIE] = cookie } }
 }
+
+data class ForYouDiskCache(
+    val pool: List<VideoItem> = emptyList(),
+    val cachedKeywords: List<String> = emptyList(),
+    val cachedKeywordsAtMs: Long = 0L,
+    val recentKeywordsUsed: List<String> = emptyList()
+)

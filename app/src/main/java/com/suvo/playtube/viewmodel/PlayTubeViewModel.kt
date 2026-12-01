@@ -6,6 +6,15 @@ import android.webkit.CookieManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.suvo.playtube.PlayTubeApp
+import com.suvo.playtube.data.foryou.RefreshPolicyInput
+import com.suvo.playtube.data.foryou.ForYouSearchClient
+import com.suvo.playtube.data.foryou.ForYouRefreshPolicy
+import com.suvo.playtube.data.foryou.ForYouRefreshPath
+import com.suvo.playtube.data.foryou.ForYouProfileStore
+import com.suvo.playtube.data.foryou.ForYouLlmClient
+import com.suvo.playtube.data.foryou.ForYouFeedMixer
+import com.suvo.playtube.data.foryou.ForYouConfig
+import android.util.Log
 import com.suvo.playtube.data.model.AppSettings
 import com.suvo.playtube.data.model.DownloadRecord
 import com.suvo.playtube.data.model.FeedLayoutMode
@@ -17,6 +26,14 @@ import com.suvo.playtube.data.model.UiThemeStyle
 import com.suvo.playtube.data.model.VideoItem
 import com.suvo.playtube.player.PlayTubeDownloadHub
 import kotlinx.coroutines.Job
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
+import com.suvo.playtube.data.model.PlayedVideoTelemetry
+import com.suvo.playtube.data.model.FavoriteMeta
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -32,6 +49,7 @@ data class HomeUiState(
     val videos: List<VideoItem> = emptyList(),
     val recommendedVideos: List<VideoItem> = emptyList(),
     val recommendedTopic: String = "",
+    val isForYouLoading: Boolean = false,
     val continuationToken: String? = null,
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
@@ -53,6 +71,15 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
 
     private var suggestionJob: Job? = null
     private var jinaRecJob: Job? = null
+    private var lastLlmRefreshMs: Long = 0L
+    private var lastTelemetryFingerprint: String = ""
+    private val forYouLlmClient = ForYouLlmClient()
+    private val forYouSearchClient by lazy { ForYouSearchClient(app.innerTubeClient) }
+    private var cachedForYouKeywords: List<String> = emptyList()
+    private var cachedForYouKeywordsAtMs: Long = 0L
+    private var recentForYouKeywords: List<String> = emptyList()
+    private var cachedForYouPool: List<VideoItem> = emptyList()
+    private val shownForYouIds = LinkedHashSet<String>()
 
     val settings: StateFlow<AppSettings> = preferences.settingsFlow.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), AppSettings()
@@ -63,6 +90,14 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     val localPlaylists: StateFlow<List<LocalPlaylist>> = preferences.localPlaylistsFlow.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
     )
+    val playedTelemetry: StateFlow<List<PlayedVideoTelemetry>> = preferences.playedTelemetryFlow.stateIn(
+        viewModelScope, SharingStarted.Eagerly, emptyList()
+    )
+
+    val favoriteMeta: StateFlow<List<FavoriteMeta>> = preferences.favoriteMetaFlow.stateIn(
+        viewModelScope, SharingStarted.Eagerly, emptyList()
+    )
+
     val recentSearches: StateFlow<List<String>> = preferences.recentSearchesFlow.stateIn(
         viewModelScope, SharingStarted.Eagerly, emptyList()
     )
@@ -89,6 +124,30 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     val showWebSignIn: StateFlow<Boolean> = _showWebSignIn.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            val disk = preferences.loadForYouCache()
+            if (disk.cachedKeywords.isNotEmpty()) {
+                cachedForYouKeywords = disk.cachedKeywords
+                cachedForYouKeywordsAtMs = disk.cachedKeywordsAtMs
+            }
+            if (disk.recentKeywordsUsed.isNotEmpty()) {
+                recentForYouKeywords = disk.recentKeywordsUsed
+            }
+            if (disk.pool.isNotEmpty()) {
+                cachedForYouPool = disk.pool
+                val initial = disk.pool.take(ForYouConfig.INITIAL_VISIBLE_COUNT)
+                shownForYouIds.addAll(initial.map { it.videoId })
+                _homeState.value = _homeState.value.copy(
+                    recommendedVideos = initial,
+                    recommendedTopic = cachedForYouKeywords.joinToString(" · ")
+                )
+            }
+        }
+        playerController.onWatchProgress = { video, durationSec, watchedSec ->
+            viewModelScope.launch {
+                preferences.recordPlayedTelemetry(video, durationSec, watchedSec)
+            }
+        }
         viewModelScope.launch {
             val initialSettings = preferences.settingsFlow.first()
             repository.setCookie(initialSettings.youtubeCookie)
@@ -249,7 +308,7 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun refreshHome(chip: FilterChipItem? = null, isPullRefresh: Boolean = false) {
-        if (chip == null) refreshUsageRecommendations()
+        if (chip == null) refreshUsageRecommendations(isFirstLoad = !isPullRefresh && _homeState.value.recommendedVideos.isEmpty())
         viewModelScope.launch {
             _homeState.value = _homeState.value.copy(
                 isLoading = !isPullRefresh && _homeState.value.videos.isEmpty(),
@@ -279,60 +338,118 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     }
 
 
-    fun refreshUsageRecommendations() {
-        jinaRecJob?.cancel()
-        jinaRecJob = viewModelScope.launch {
-            val seedQuery = buildUsageSeedQuery()
-            val fetched = app.innerTubeClient.fetchJinaSearchVideos(seedQuery)
-            if (fetched.isNotEmpty()) {
-                val existingIds = _homeState.value.videos.map { it.videoId }.toSet()
-                val unique = fetched.filterNot { it.videoId in existingIds }.ifEmpty { fetched }
-                _homeState.value = _homeState.value.copy(
-                    recommendedVideos = unique.take(12),
-                    recommendedTopic = seedQuery
+    fun refreshUsageRecommendations(isFirstLoad: Boolean = false) {
+        val played5 = playedTelemetry.value.take(5)
+        val fav5 = favoriteMeta.value.take(5)
+        val now = System.currentTimeMillis()
+        val currentHash = ForYouProfileStore.buildProfileHash(played5, fav5)
+        val playedIds = played5.map { it.videoId }.toSet()
+        val unseenPoolCount = cachedForYouPool.count { it.videoId !in shownForYouIds && it.videoId !in playedIds }
+
+        val decision = ForYouRefreshPolicy.decide(
+            RefreshPolicyInput(
+                inFlight = jinaRecJob?.isActive == true,
+                isFirstLoad = isFirstLoad,
+                isColdStart = played5.isEmpty() && fav5.isEmpty(),
+                nowMs = now,
+                lastRefreshAtMs = lastLlmRefreshMs,
+                currentProfileHash = currentHash,
+                lastProfileHash = lastTelemetryFingerprint,
+                cachedKeywords = cachedForYouKeywords,
+                cachedKeywordsAtMs = cachedForYouKeywordsAtMs,
+                unseenPoolCount = unseenPoolCount
+            )
+        )
+        Log.d("ForYouRefreshPolicy", "path=${decision.logTag} unseenPool=$unseenPoolCount elapsed=${now - lastLlmRefreshMs}ms")
+
+        when (decision) {
+            ForYouRefreshPath.IN_FLIGHT_IGNORE,
+            ForYouRefreshPath.NOOP -> return
+
+            ForYouRefreshPath.RESHUFFLE -> {
+                val excluded = playedIds + _homeState.value.videos.map { it.videoId }.toSet()
+                val reshuffled = ForYouFeedMixer.reshuffleUnseen(
+                    cachedPool = cachedForYouPool,
+                    shownIds = shownForYouIds,
+                    excludedIds = excluded,
+                    visibleCount = ForYouConfig.INITIAL_VISIBLE_COUNT
                 )
+                if (reshuffled.isNotEmpty()) {
+                    shownForYouIds.addAll(reshuffled.map { it.videoId })
+                    _homeState.value = _homeState.value.copy(recommendedVideos = reshuffled)
+                }
+                lastLlmRefreshMs = now
+                return
+            }
+
+            ForYouRefreshPath.COLD_START,
+            ForYouRefreshPath.CACHED_KEYWORDS,
+            ForYouRefreshPath.LLM -> {
+                jinaRecJob = viewModelScope.launch {
+                    if (_homeState.value.recommendedVideos.isEmpty()) {
+                        _homeState.value = _homeState.value.copy(isForYouLoading = true)
+                    }
+                    try {
+                        val keywords: List<String> = when (decision) {
+                            ForYouRefreshPath.COLD_START -> ForYouConfig.DEFAULT_COLD_START_KEYWORDS
+                            ForYouRefreshPath.CACHED_KEYWORDS -> cachedForYouKeywords.ifEmpty {
+                                ForYouProfileStore.extractFallbackKeywords(played5, fav5, cachedForYouKeywords)
+                            }
+                            else -> {
+                                val profileJson = ForYouProfileStore.buildProfileJson(played5, fav5, recentForYouKeywords)
+                                val fromLlm = forYouLlmClient.generateKeywords(profileJson)
+                                if (fromLlm != null) {
+                                    cachedForYouKeywords = fromLlm
+                                    cachedForYouKeywordsAtMs = now
+                                    recentForYouKeywords = (fromLlm + recentForYouKeywords).distinct().take(ForYouConfig.MAX_RECENT_KEYWORDS)
+                                    fromLlm
+                                } else {
+                                    ForYouProfileStore.extractFallbackKeywords(played5, fav5, cachedForYouKeywords)
+                                }
+                            }
+                        }
+
+                        // Parallel search (allSettled semantics) across all 3 keywords
+                        val perKeywordLists = forYouSearchClient.searchAllParallel(keywords)
+                        val excludedIds = playedIds + shownForYouIds + _homeState.value.videos.map { it.videoId }.toSet()
+                        val mixed = ForYouFeedMixer.mixRoundRobin(
+                            perKeywordLists = perKeywordLists,
+                            excludedIds = excludedIds,
+                            visibleCount = ForYouConfig.INITIAL_VISIBLE_COUNT
+                        )
+
+                        if (mixed.visible.isNotEmpty()) {
+                            cachedForYouPool = mixed.fullPool
+                            shownForYouIds.addAll(mixed.visible.map { it.videoId })
+                            if (shownForYouIds.size > 120) {
+                                val keep = shownForYouIds.toList().takeLast(60)
+                                shownForYouIds.clear()
+                                shownForYouIds.addAll(keep)
+                            }
+                            _homeState.value = _homeState.value.copy(
+                                recommendedVideos = mixed.visible,
+                                recommendedTopic = keywords.joinToString(" · "),
+                                isForYouLoading = false
+                            )
+                            preferences.saveForYouCache(
+                                pool = cachedForYouPool,
+                                cachedKeywords = cachedForYouKeywords,
+                                cachedKeywordsAtMs = cachedForYouKeywordsAtMs,
+                                recentKeywordsUsed = recentForYouKeywords
+                            )
+                        } else {
+                            // All 3 searches failed -> keep previous cached feed smoothly
+                            _homeState.value = _homeState.value.copy(isForYouLoading = false)
+                        }
+
+                        lastLlmRefreshMs = System.currentTimeMillis()
+                        lastTelemetryFingerprint = currentHash
+                    } finally {
+                        _homeState.value = _homeState.value.copy(isForYouLoading = false)
+                    }
+                }
             }
         }
-    }
-
-    private fun buildUsageSeedQuery(): String {
-        val hist = watchHistory.value
-        val favs = favorites.value
-        val searches = recentSearches.value
-
-        // Weight recent watch history + favorites channels & keywords + recent searches
-        val candidates = mutableListOf<String>()
-        if (searches.isNotEmpty()) {
-            candidates += searches.first()
-        }
-        val topChannels = (hist.take(8) + favs.take(6))
-            .map { it.channelName.trim() }
-            .filter { it.length in 3..32 && !it.equals("YouTube", ignoreCase = true) }
-            .groupingBy { it }
-            .eachCount()
-            .entries
-            .sortedByDescending { it.value }
-            .map { it.key }
-        if (topChannels.isNotEmpty()) {
-            candidates += topChannels.first()
-        }
-
-        val stopWords = setOf("the", "and", "for", "with", "official", "video", "full", "song", "songs", "audio", "music", "new", "2024", "2025", "2026", "hd", "4k", "8k", "status", "shorts")
-        val titleWords = (hist.take(6) + favs.take(4))
-            .flatMap { it.title.split(Regex("[^A-Za-z0-9\u0980-\u09FF]+")) }
-            .map { it.trim() }
-            .filter { it.length >= 4 && it.lowercase() !in stopWords }
-            .groupingBy { it.lowercase() }
-            .eachCount()
-            .entries
-            .sortedByDescending { it.value }
-            .take(2)
-            .map { it.key }
-        if (titleWords.isNotEmpty()) {
-            candidates += titleWords.joinToString(" ")
-        }
-
-        return candidates.firstOrNull()?.take(48) ?: "trending lofi music"
     }
 
     fun loadMoreHome() {
@@ -356,7 +473,8 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun playVideo(video: VideoItem, expandPlayer: Boolean = true) {
-        if (_homeState.value.recommendedVideos.isEmpty()) refreshUsageRecommendations()
+        viewModelScope.launch { preferences.recordPlayedTelemetry(video, 0L, 0L) }
+        if (_homeState.value.recommendedVideos.isEmpty()) refreshUsageRecommendations(isFirstLoad = true)
         viewModelScope.launch { preferences.recordHistory(video) }
         playerController.playVideo(video, settings.value.preferredQualityHeight)
         if (expandPlayer) _isPlayerExpanded.value = true

@@ -108,3 +108,21 @@ data class AppSettings(
     val youtubeCookie: String = "",
     val isSignedIn: Boolean = false
 )
+
+@Serializable
+data class PlayedVideoTelemetry(
+    val videoId: String,
+    val title: String,
+    val channel: String,
+    val durationSec: Long = 0L,
+    val watchedSec: Long = 0L,
+    val playedAtMs: Long = 0L
+)
+
+@Serializable
+data class FavoriteMeta(
+    val videoId: String,
+    val title: String,
+    val channel: String,
+    val addedAtIso: String
+)

@@ -64,6 +64,8 @@ class PlayTubePlayerController(
     private val manualQueue = ArrayDeque<VideoItem>()
 
     val equalizerController = EqualizerController()
+    var onWatchProgress: ((VideoItem, Long, Long) -> Unit)? = null
+    private var telemetryTickCount = 0
 
 
     private val loadControl = DefaultLoadControl.Builder()
@@ -153,12 +155,20 @@ class PlayTubePlayerController(
         scope.launch {
             while (true) {
                 if (_uiState.value.currentVideo != null) {
+                    val posMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    val durMs = exoPlayer.duration.coerceAtLeast(0L)
                     _uiState.value = _uiState.value.copy(
-                        positionMs = exoPlayer.currentPosition.coerceAtLeast(0L),
+                        positionMs = posMs,
                         bufferedMs = exoPlayer.bufferedPosition.coerceAtLeast(0L),
-                        durationMs = exoPlayer.duration.coerceAtLeast(0L),
+                        durationMs = durMs,
                         cacheBytesUsed = 0L
                     )
+                    telemetryTickCount++
+                    if (exoPlayer.isPlaying && telemetryTickCount % 12 == 0) {
+                        _uiState.value.currentVideo?.let { cur ->
+                            onWatchProgress?.invoke(cur, durMs / 1000L, posMs / 1000L)
+                        }
+                    }
                 }
                 delay(400L)
             }
@@ -178,6 +188,11 @@ class PlayTubePlayerController(
         forceRefresh: Boolean = false,
         pushHistory: Boolean = true
     ) {
+        _uiState.value.currentVideo?.let { prev ->
+            val pDur = exoPlayer.duration.coerceAtLeast(0L) / 1000L
+            val pPos = exoPlayer.currentPosition.coerceAtLeast(0L) / 1000L
+            onWatchProgress?.invoke(prev, pDur, pPos)
+        }
         if (pushHistory) {
             _uiState.value.currentVideo?.takeIf { it.videoId != video.videoId }?.let { prev ->
                 historyStack.addLast(prev)
@@ -264,8 +279,16 @@ class PlayTubePlayerController(
         _uiState.value = _uiState.value.copy(playbackSpeed = speed)
     }
 
+
+    fun flushWatchProgress() {
+        val cur = _uiState.value.currentVideo ?: return
+        val durSec = exoPlayer.duration.coerceAtLeast(0L) / 1000L
+        val posSec = exoPlayer.currentPosition.coerceAtLeast(0L) / 1000L
+        onWatchProgress?.invoke(cur, durSec, posSec)
+    }
+
     fun togglePlayPause() {
-        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+        if (exoPlayer.isPlaying) { flushWatchProgress(); exoPlayer.pause() } else exoPlayer.play()
     }
 
     fun seekTo(positionMs: Long) {
@@ -292,6 +315,7 @@ class PlayTubePlayerController(
     }
 
     fun stopAndClear() {
+        flushWatchProgress()
         playJob?.cancel()
         manualQueue.clear()
         exoPlayer.stop()

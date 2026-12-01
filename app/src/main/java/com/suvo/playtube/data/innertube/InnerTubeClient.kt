@@ -11,6 +11,8 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -101,6 +103,80 @@ class InnerTubeClient(
         }.getOrDefault(emptyList())
     }
 
+
+
+    suspend fun fetchKiloLlmKeywords(telemetryJson: String): List<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val systemPrompt = """You are a YouTube recommendation engine. Analyze the user's last 5 played videos (compare watched_sec vs duration_sec: high completion_pct means strong interest, low completion_pct means skipped) and latest 5 favorited videos. Return ONLY a raw JSON array of exactly 3 diverse, high-relevance YouTube search keywords (2 to 5 words each) tailored to what they will love next. No explanation, no markdown, no numbering. Example: ["arijit singh lofi slowed", "bengali acoustic indie", "4k cinematic travel vlog"]"""
+
+            val reqBody = buildJsonObject {
+                put("model", "kilo-auto/free")
+                put("temperature", 0.7)
+                put("max_tokens", 120)
+                putJsonArray("messages") {
+                    addJsonObject {
+                        put("role", "system")
+                        put("content", systemPrompt)
+                    }
+                    addJsonObject {
+                        put("role", "user")
+                        put("content", telemetryJson)
+                    }
+                }
+            }.toString()
+
+            // Strictly NO Authorization header as requested
+            val req = Request.Builder()
+                .url("https://ai-gateway.kilo.ai/api/v1/chat/completions")
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json")
+                .post(reqBody.toRequestBody(jsonMediaType))
+                .build()
+
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val raw = resp.body?.string().orEmpty()
+                val root = json.parseToJsonElement(raw) as? JsonObject ?: return@use emptyList()
+                val content = (root["choices"] as? JsonArray)
+                    ?.firstOrNull()
+                    ?.let { (it as? JsonObject)?.get("message") as? JsonObject }
+                    ?.get("content")?.jsonPrimitive?.contentOrNull
+                    .orEmpty()
+                    .trim()
+                parseKeywordsFromLlmOutput(content)
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun parseKeywordsFromLlmOutput(rawContent: String): List<String> {
+        if (rawContent.isBlank()) return emptyList()
+        val cleaned = rawContent
+            .replace(Regex("```[a-zA-Z]*"), "")
+            .replace("```", "")
+            .trim()
+
+        // Try direct JSON array extraction [...]
+        val start = cleaned.indexOf('[')
+        val end = cleaned.lastIndexOf(']')
+        if (start >= 0 && end > start) {
+            val arrayStr = cleaned.substring(start, end + 1)
+            val parsed = runCatching {
+                (json.parseToJsonElement(arrayStr) as? JsonArray)
+                    ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim() }
+                    ?.filter { it.length in 2..60 }
+                    ?.distinct()
+                    ?.take(3)
+            }.getOrNull()
+            if (!parsed.isNullOrEmpty()) return parsed
+        }
+
+        // Fallback: split lines/commas
+        return cleaned.lines()
+            .map { it.replace(Regex("^[-*•\d.)\s]+"), "").trim().trim('"', '\'', ',') }
+            .filter { it.length in 2..60 }
+            .distinct()
+            .take(3)
+    }
 
     suspend fun fetchJinaSearchVideos(query: String): List<VideoItem> = withContext(Dispatchers.IO) {
         val cleanQuery = query.trim()
