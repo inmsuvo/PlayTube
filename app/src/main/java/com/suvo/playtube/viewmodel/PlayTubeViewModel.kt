@@ -154,8 +154,7 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun refreshYoutubePlaylists()
-            refreshUserProfile() {
+    fun refreshYoutubePlaylists() {
         viewModelScope.launch {
             _ytPlaylists.value = repository.loadYoutubePlaylists()
         }
