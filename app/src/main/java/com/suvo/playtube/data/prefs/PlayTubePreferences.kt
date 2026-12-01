@@ -150,13 +150,18 @@ class PlayTubePreferences(private val context: Context) {
         }
     }
 
-    suspend fun deletePlaylist(playlistId: String) {
+    suspend fun removeVideoFromPlaylist(playlistId: String, videoId: String) {
         context.dataStore.edit { prefs ->
             val current = runCatching {
                 val raw = prefs[Keys.PLAYLISTS_JSON].orEmpty()
                 if (raw.isBlank()) emptyList() else json.decodeFromString<List<LocalPlaylist>>(raw)
             }.getOrDefault(emptyList())
-            prefs[Keys.PLAYLISTS_JSON] = json.encodeToString(current.filterNot { it.id == playlistId })
+            val updated = current.map { pl ->
+                if (pl.id == playlistId) {
+                    pl.copy(videos = pl.videos.filterNot { it.videoId == videoId })
+                } else pl
+            }
+            prefs[Keys.PLAYLISTS_JSON] = json.encodeToString(updated)
         }
     }
 
@@ -168,24 +173,20 @@ class PlayTubePreferences(private val context: Context) {
                 val raw = prefs[Keys.PLAYLISTS_JSON].orEmpty()
                 if (raw.isBlank()) emptyList() else json.decodeFromString<List<LocalPlaylist>>(raw)
             }.getOrDefault(emptyList())
-            prefs[Keys.PLAYLISTS_JSON] = json.encodeToString(
-                current.map { if (it.id == playlistId) it.copy(name = clean) else it }
-            )
+            val updated = current.map { pl ->
+                if (pl.id == playlistId) pl.copy(name = clean) else pl
+            }
+            prefs[Keys.PLAYLISTS_JSON] = json.encodeToString(updated)
         }
     }
 
-    suspend fun removeVideoFromPlaylist(playlistId: String, videoId: String) {
+    suspend fun deletePlaylist(playlistId: String) {
         context.dataStore.edit { prefs ->
             val current = runCatching {
                 val raw = prefs[Keys.PLAYLISTS_JSON].orEmpty()
                 if (raw.isBlank()) emptyList() else json.decodeFromString<List<LocalPlaylist>>(raw)
             }.getOrDefault(emptyList())
-            prefs[Keys.PLAYLISTS_JSON] = json.encodeToString(
-                current.map {
-                    if (it.id == playlistId) it.copy(videos = it.videos.filterNot { v -> v.videoId == videoId })
-                    else it
-                }
-            )
+            prefs[Keys.PLAYLISTS_JSON] = json.encodeToString(current.filterNot { it.id == playlistId })
         }
     }
 

@@ -1,39 +1,34 @@
 package com.suvo.playtube.viewmodel
 
 import android.app.Application
-import android.content.Intent
+import android.util.Log
 import android.webkit.CookieManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.suvo.playtube.PlayTubeApp
-import com.suvo.playtube.data.foryou.RefreshPolicyInput
-import com.suvo.playtube.data.foryou.ForYouSearchClient
-import com.suvo.playtube.data.foryou.ForYouRefreshPolicy
-import com.suvo.playtube.data.foryou.ForYouRefreshPath
-import com.suvo.playtube.data.foryou.ForYouProfileStore
-import com.suvo.playtube.data.foryou.ForYouLlmClient
-import com.suvo.playtube.data.foryou.ForYouFeedMixer
 import com.suvo.playtube.data.foryou.ForYouConfig
-import android.util.Log
+import com.suvo.playtube.data.foryou.ForYouFeedMixer
+import com.suvo.playtube.data.foryou.ForYouLlmClient
+import com.suvo.playtube.data.foryou.ForYouProfileStore
+import com.suvo.playtube.data.foryou.ForYouRefreshPath
+import com.suvo.playtube.data.foryou.ForYouRefreshPolicy
+import com.suvo.playtube.data.foryou.ForYouSearchClient
+import com.suvo.playtube.data.foryou.RefreshPolicyInput
 import com.suvo.playtube.data.model.AppSettings
 import com.suvo.playtube.data.model.DownloadRecord
+import com.suvo.playtube.data.model.FavoriteMeta
 import com.suvo.playtube.data.model.FeedLayoutMode
 import com.suvo.playtube.data.model.FilterChipItem
 import com.suvo.playtube.data.model.LocalPlaylist
+import com.suvo.playtube.data.model.PlayedVideoTelemetry
 import com.suvo.playtube.data.model.PlaylistSummary
 import com.suvo.playtube.data.model.StreamOption
+import com.suvo.playtube.data.model.SubscribedChannel
 import com.suvo.playtube.data.model.UiThemeStyle
 import com.suvo.playtube.data.model.VideoItem
 import com.suvo.playtube.player.PlayTubeDownloadHub
 import kotlinx.coroutines.Job
-import kotlinx.serialization.json.putJsonArray
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.addJsonObject
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.async
-import com.suvo.playtube.data.model.PlayedVideoTelemetry
-import com.suvo.playtube.data.model.FavoriteMeta
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -50,6 +45,7 @@ data class HomeUiState(
     val recommendedVideos: List<VideoItem> = emptyList(),
     val recommendedTopic: String = "",
     val isForYouLoading: Boolean = false,
+    val subscribedChannels: List<SubscribedChannel> = emptyList(),
     val continuationToken: String? = null,
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
@@ -58,13 +54,9 @@ data class HomeUiState(
     val searchQuery: String = "",
     val suggestions: List<String> = emptyList(),
     val searchResults: List<VideoItem> = emptyList(),
-    val searchContinuation: String? = null,
+    val searchContinuationToken: String? = null,
     val isSearching: Boolean = false,
     val isSearchPaginating: Boolean = false,
-    val originalSearchQuery: String = "",
-    val searchChannelQueue: List<String> = emptyList(),
-    val searchChannelIndex: Int = 0,
-    val subscribedChannels: List<VideoItem> = emptyList(),
     val error: String? = null
 )
 
@@ -87,6 +79,17 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     private var recentForYouKeywords: List<String> = emptyList()
     private var cachedForYouPool: List<VideoItem> = emptyList()
     private val shownForYouIds = LinkedHashSet<String>()
+
+    // Smart infinite search state
+    private var activeSearchBaseQuery: String = ""
+    private val usedSearchExpansionQueries = LinkedHashSet<String>()
+    private var searchExpansionStep: Int = 0
+
+    // Smart endless home feed state
+    private val usedHomeExpansionQueries = LinkedHashSet<String>()
+    private var homeExpansionStep: Int = 0
+    private var lastMixedSearchQuery: String = ""
+    private var cachedLastSearchMixVideos: List<VideoItem> = emptyList()
 
     val settings: StateFlow<AppSettings> = preferences.settingsFlow.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), AppSettings()
@@ -130,6 +133,19 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     private val _showWebSignIn = MutableStateFlow(false)
     val showWebSignIn: StateFlow<Boolean> = _showWebSignIn.asStateFlow()
 
+    // Player engagement states (Task 4)
+    private val _likedVideoIds = MutableStateFlow<Set<String>>(emptySet())
+    val likedVideoIds: StateFlow<Set<String>> = _likedVideoIds.asStateFlow()
+
+    private val _dislikedVideoIds = MutableStateFlow<Set<String>>(emptySet())
+    val dislikedVideoIds: StateFlow<Set<String>> = _dislikedVideoIds.asStateFlow()
+
+    private val _subscribedChannelKeys = MutableStateFlow<Set<String>>(emptySet())
+    val subscribedChannelKeys: StateFlow<Set<String>> = _subscribedChannelKeys.asStateFlow()
+
+    private val _notifiedChannelKeys = MutableStateFlow<Set<String>>(emptySet())
+    val notifiedChannelKeys: StateFlow<Set<String>> = _notifiedChannelKeys.asStateFlow()
+
     init {
         viewModelScope.launch {
             val disk = preferences.loadForYouCache()
@@ -159,7 +175,10 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
             val initialSettings = preferences.settingsFlow.first()
             repository.setCookie(initialSettings.youtubeCookie)
             refreshHome()
-            if (initialSettings.isSignedIn) refreshYoutubePlaylists()
+            if (initialSettings.isSignedIn) {
+                refreshYoutubePlaylists()
+                refreshSubscribedChannels()
+            }
             refreshUserProfile()
         }
     }
@@ -167,15 +186,129 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     fun toggleFavorite(video: VideoItem) = viewModelScope.launch { preferences.toggleFavorite(video) }
     fun createPlaylist(name: String, initialVideo: VideoItem? = null) = viewModelScope.launch { preferences.createPlaylist(name, initialVideo) }
     fun addVideoToPlaylist(playlistId: String, video: VideoItem) = viewModelScope.launch { preferences.addVideoToPlaylist(playlistId, video) }
-    fun deletePlaylist(playlistId: String) = viewModelScope.launch { preferences.deletePlaylist(playlistId) }
-    fun renamePlaylist(playlistId: String, newName: String) = viewModelScope.launch { preferences.renamePlaylist(playlistId, newName) }
     fun removeVideoFromPlaylist(playlistId: String, videoId: String) = viewModelScope.launch { preferences.removeVideoFromPlaylist(playlistId, videoId) }
+    fun renamePlaylist(playlistId: String, newName: String) = viewModelScope.launch { preferences.renamePlaylist(playlistId, newName) }
+    fun deletePlaylist(playlistId: String) = viewModelScope.launch { preferences.deletePlaylist(playlistId) }
+
+    // Task 4: Like, Dislike, Subscribe, Notification Bell
+    fun toggleLike(video: VideoItem) {
+        if (!settings.value.isSignedIn) return
+        val id = video.videoId
+        val wasLiked = id in _likedVideoIds.value
+        _likedVideoIds.value = if (wasLiked) _likedVideoIds.value - id else _likedVideoIds.value + id
+        if (!wasLiked) {
+            _dislikedVideoIds.value = _dislikedVideoIds.value - id
+        }
+        viewModelScope.launch {
+            if (wasLiked) repository.removeLikeVideo(id) else repository.likeVideo(id)
+        }
+    }
+
+    fun toggleDislike(video: VideoItem) {
+        if (!settings.value.isSignedIn) return
+        val id = video.videoId
+        val wasDisliked = id in _dislikedVideoIds.value
+        _dislikedVideoIds.value = if (wasDisliked) _dislikedVideoIds.value - id else _dislikedVideoIds.value + id
+        if (!wasDisliked) {
+            _likedVideoIds.value = _likedVideoIds.value - id
+        }
+        viewModelScope.launch {
+            if (wasDisliked) repository.removeLikeVideo(id) else repository.dislikeVideo(id)
+        }
+    }
+
+    fun channelKey(channelId: String, channelName: String): String =
+        channelId.ifBlank { channelName.trim().lowercase() }
+
+    fun toggleSubscribe(channelId: String, channelName: String) {
+        if (!settings.value.isSignedIn) return
+        val key = channelKey(channelId, channelName)
+        val wasSubscribed = key in _subscribedChannelKeys.value
+        _subscribedChannelKeys.value = if (wasSubscribed) {
+            _subscribedChannelKeys.value - key
+        } else {
+            _subscribedChannelKeys.value + key
+        }
+        if (wasSubscribed) {
+            _notifiedChannelKeys.value = _notifiedChannelKeys.value - key
+        }
+        viewModelScope.launch {
+            if (channelId.isNotBlank()) {
+                if (wasSubscribed) repository.unsubscribeChannel(channelId)
+                else repository.subscribeChannel(channelId)
+                refreshSubscribedChannels()
+            }
+        }
+    }
+
+    fun toggleChannelNotification(channelId: String, channelName: String) {
+        if (!settings.value.isSignedIn) return
+        val key = channelKey(channelId, channelName)
+        if (key !in _subscribedChannelKeys.value) {
+            toggleSubscribe(channelId, channelName)
+        }
+        val wasNotified = key in _notifiedChannelKeys.value
+        _notifiedChannelKeys.value = if (wasNotified) {
+            _notifiedChannelKeys.value - key
+        } else {
+            _notifiedChannelKeys.value + key
+        }
+    }
 
     fun refreshUserProfile() {
         viewModelScope.launch {
             val (name, avatar) = app.innerTubeClient.fetchAccountProfile()
             if (!avatar.isNullOrBlank() || !name.isNullOrBlank()) {
                 preferences.setUserProfile(name.orEmpty(), avatar.orEmpty())
+            }
+        }
+    }
+
+    fun refreshSubscribedChannels() {
+        if (!settings.value.isSignedIn && app.innerTubeClient.cookie.isBlank()) {
+            _homeState.value = _homeState.value.copy(subscribedChannels = emptyList())
+            return
+        }
+        viewModelScope.launch {
+            val channels = repository.loadSubscribedChannels()
+            _homeState.value = _homeState.value.copy(subscribedChannels = channels)
+            if (channels.isNotEmpty()) {
+                val syncedKeys = channels.flatMap { ch ->
+                    listOfNotNull(
+                        ch.channelId.takeIf { it.isNotBlank() },
+                        ch.name.trim().lowercase().takeIf { it.isNotBlank() }
+                    )
+                }.toSet()
+                _subscribedChannelKeys.value = _subscribedChannelKeys.value + syncedKeys
+            }
+        }
+    }
+
+    fun openSubscribedChannel(channel: SubscribedChannel) {
+        activeSearchBaseQuery = channel.name
+        usedSearchExpansionQueries.clear()
+        searchExpansionStep = 0
+        _homeState.value = _homeState.value.copy(
+            isSearchActive = true,
+            searchQuery = channel.name,
+            suggestions = emptyList(),
+            isSearching = true,
+            error = null
+        )
+        viewModelScope.launch {
+            runCatching {
+                val fromChannel = repository.loadChannelVideos(channel.channelId)
+                val videos = fromChannel.ifEmpty { repository.searchVideos(channel.name).videos }
+                _homeState.value = _homeState.value.copy(
+                    searchResults = videos,
+                    searchContinuationToken = null,
+                    isSearching = false
+                )
+            }.onFailure { err ->
+                _homeState.value = _homeState.value.copy(
+                    isSearching = false,
+                    error = err.message ?: "Failed to load channel"
+                )
             }
         }
     }
@@ -195,10 +328,8 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     fun openIncomingYoutubeLink(rawInput: String) {
         val text = rawInput.trim()
         if (text.isBlank()) return
-        // Extract first URL from shared text if present
         val urlMatch = Regex("""https?://\S+""").find(text)?.value ?: text
 
-        // 1. Video ID patterns: youtu.be/<id>, /watch?v=<id>, /shorts/<id>, /live/<id>, /embed/<id>, /v/<id>
         val videoPatterns = listOf(
             Regex("""(?:youtu\.be/|/shorts/|/live/|/embed/|/v/)([A-Za-z0-9_-]{11})"""),
             Regex("""[?&]v=([A-Za-z0-9_-]{11})""")
@@ -211,14 +342,12 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
-        // 2. Playlist ID: ?list=... or &list=...
         val listId = Regex("""[?&]list=([A-Za-z0-9_-]+)""").find(urlMatch)?.groupValues?.getOrNull(1)
         if (!listId.isNullOrBlank()) {
             playYoutubePlaylist(listId)
             return
         }
 
-        // 3. Search query URL: /results?search_query=...
         val searchQ = Regex("""[?&]search_query=([^&#]+)""").find(urlMatch)?.groupValues?.getOrNull(1)
         if (!searchQ.isNullOrBlank()) {
             val decoded = runCatching { java.net.URLDecoder.decode(searchQ, "UTF-8") }.getOrDefault(searchQ)
@@ -251,12 +380,19 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleInlineSearch(active: Boolean) {
+        if (!active) {
+            activeSearchBaseQuery = ""
+            usedSearchExpansionQueries.clear()
+            searchExpansionStep = 0
+        }
         _homeState.value = _homeState.value.copy(
             isSearchActive = active,
             searchQuery = if (!active) "" else _homeState.value.searchQuery,
             suggestions = if (!active) emptyList() else _homeState.value.suggestions,
             searchResults = if (!active) emptyList() else _homeState.value.searchResults,
-            isSearching = false
+            searchContinuationToken = if (!active) null else _homeState.value.searchContinuationToken,
+            isSearching = false,
+            isSearchPaginating = false
         )
     }
 
@@ -264,7 +400,11 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
         _homeState.value = _homeState.value.copy(searchQuery = query)
         suggestionJob?.cancel()
         if (query.isBlank()) {
-            _homeState.value = _homeState.value.copy(suggestions = emptyList(), searchResults = emptyList())
+            _homeState.value = _homeState.value.copy(
+                suggestions = emptyList(),
+                searchResults = emptyList(),
+                searchContinuationToken = null
+            )
             return
         }
         suggestionJob = viewModelScope.launch {
@@ -278,32 +418,25 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
         val q = (overrideQuery ?: _homeState.value.searchQuery).trim()
         if (q.isBlank()) return
         suggestionJob?.cancel()
-        // Seed channel queue from watch history + recent plays for infinite search keywords
-        val channels = (watchHistory.value + playedTelemetry.value.map {
-            VideoItem(it.videoId, it.title, it.channel, thumbnailUrl = "")
-        })
-            .map { it.channelName.trim() }
-            .filter { it.isNotBlank() }
-            .distinct()
-            .take(12)
-        viewModelScope.launch { preferences.recordSearchQuery(q) }
+        activeSearchBaseQuery = q
+        usedSearchExpansionQueries.clear()
+        usedSearchExpansionQueries.add(q.lowercase())
+        searchExpansionStep = 0
         _homeState.value = _homeState.value.copy(
             searchQuery = q,
-            originalSearchQuery = q,
             suggestions = emptyList(),
             isSearching = true,
-            error = null,
-            searchContinuation = null,
-            searchChannelQueue = channels,
-            searchChannelIndex = 0,
-            isSearchPaginating = false
+            isSearchPaginating = false,
+            searchContinuationToken = null,
+            error = null
         )
         viewModelScope.launch {
+            preferences.recordSearchQuery(q)
             runCatching {
                 val res = repository.searchVideos(q)
                 _homeState.value = _homeState.value.copy(
                     searchResults = res.videos,
-                    searchContinuation = res.continuationToken,
+                    searchContinuationToken = res.continuationToken,
                     isSearching = false
                 )
             }.onFailure { err ->
@@ -312,44 +445,106 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** Infinite search: continuation first, then original query + watched channel names. */
+    /**
+     * Task 2d: Infinite smart search.
+     * When the user scrolls to the end of search results, automatically searches again using:
+     *   new keyword = user's original query + channel name of watched/played videos
+     * ranked by watch engagement & recency, with seamless continuation and endless fallback.
+     */
     fun loadMoreSearch() {
-        val s = _homeState.value
-        if (!s.isSearchActive || s.isSearching || s.isSearchPaginating) return
+        val current = _homeState.value
+        if (!current.isSearchActive || current.isSearching || current.isSearchPaginating) return
+        val baseQuery = activeSearchBaseQuery.ifBlank { current.searchQuery.trim() }
+        if (baseQuery.isBlank()) return
+
         viewModelScope.launch {
-            _homeState.value = s.copy(isSearchPaginating = true)
+            _homeState.value = _homeState.value.copy(isSearchPaginating = true)
             runCatching {
-                val token = s.searchContinuation
-                if (!token.isNullOrBlank()) {
-                    val res = repository.searchVideos(s.originalSearchQuery.ifBlank { s.searchQuery }, continuation = token)
-                    _homeState.value = _homeState.value.copy(
-                        searchResults = (_homeState.value.searchResults + res.videos).distinctBy { it.videoId },
-                        searchContinuation = res.continuationToken,
-                        isSearchPaginating = false
-                    )
-                    return@runCatching
+                val existingIds = _homeState.value.searchResults.map { it.videoId }.toSet()
+                var appended = emptyList<VideoItem>()
+                var nextToken: String? = null
+
+                // First use smart keyword expansion (original query + watched/played channel name)
+                val nextSmartQuery = pickNextSmartSearchQuery(baseQuery, _homeState.value.searchResults)
+                if (nextSmartQuery != null) {
+                    val smartRes = repository.searchVideos(nextSmartQuery)
+                    appended = smartRes.videos.filter { it.videoId !in existingIds }
+                    nextToken = smartRes.continuationToken
                 }
-                // No continuation — smart keyword: original query + next channel from watch history
-                val queue = s.searchChannelQueue
-                var idx = s.searchChannelIndex
-                if (queue.isEmpty()) {
-                    _homeState.value = _homeState.value.copy(isSearchPaginating = false)
-                    return@runCatching
+
+                // Fallback to continuation token if smart query yielded nothing new
+                if (appended.isEmpty() && !current.searchContinuationToken.isNullOrBlank()) {
+                    val contRes = repository.searchVideos(baseQuery, continuation = current.searchContinuationToken)
+                    appended = contRes.videos.filter { it.videoId !in existingIds }
+                    nextToken = contRes.continuationToken
                 }
-                val channel = queue[idx % queue.size]
-                idx += 1
-                val keyword = "${s.originalSearchQuery.ifBlank { s.searchQuery }} $channel".trim()
-                val res = repository.searchVideos(keyword)
+
+                // Second smart attempt if still empty
+                if (appended.isEmpty()) {
+                    val fallbackQuery = pickNextSmartSearchQuery(baseQuery, _homeState.value.searchResults)
+                    if (fallbackQuery != null) {
+                        val res = repository.searchVideos(fallbackQuery)
+                        appended = res.videos.filter { it.videoId !in existingIds }
+                        nextToken = res.continuationToken
+                    }
+                }
+
                 _homeState.value = _homeState.value.copy(
-                    searchResults = (_homeState.value.searchResults + res.videos).distinctBy { it.videoId },
-                    searchContinuation = res.continuationToken,
-                    searchChannelIndex = idx,
+                    searchResults = (_homeState.value.searchResults + appended).distinctBy { it.videoId },
+                    searchContinuationToken = nextToken,
                     isSearchPaginating = false
                 )
             }.onFailure {
                 _homeState.value = _homeState.value.copy(isSearchPaginating = false)
             }
         }
+    }
+
+    private fun pickNextSmartSearchQuery(baseQuery: String, currentResults: List<VideoItem>): String? {
+        val genericChannels = setOf("youtube", "youtube creator", "unknown", "")
+
+        // 1. Score watched/played channels by completion ratio + recency
+        val watchedChannels = playedTelemetry.value
+            .sortedByDescending { t ->
+                val completion = if (t.durationSec > 0L) (t.watchedSec.toFloat() / t.durationSec.toFloat()).coerceIn(0f, 1f) else 0.5f
+                completion * 100f + (t.playedAtMs / 1_000_000_000f)
+            }
+            .map { it.channel.trim() }
+            .filter { it.lowercase() !in genericChannels }
+
+        // 2. Include watch history & favorite channels
+        val historyChannels = watchHistory.value.map { it.channelName.trim() }
+            .filter { it.lowercase() !in genericChannels }
+        val favoriteChannels = favorites.value.map { it.channelName.trim() }
+            .filter { it.lowercase() !in genericChannels }
+
+        // 3. Include channels from current search results if user history is exhausted
+        val resultChannels = currentResults.map { it.channelName.trim() }
+            .filter { it.lowercase() !in genericChannels }
+
+        val rankedChannels = (watchedChannels + historyChannels + favoriteChannels + resultChannels)
+            .distinctBy { it.lowercase() }
+
+        for (channel in rankedChannels) {
+            if (baseQuery.contains(channel, ignoreCase = true)) continue
+            val candidate = "$baseQuery $channel".trim()
+            if (usedSearchExpansionQueries.add(candidate.lowercase())) {
+                return candidate
+            }
+        }
+
+        // 4. Endless refinement suffixes if all channel combinations were already fetched
+        val suffixes = listOf("latest", "best", "full", "live", "mix", "hd", "official", "playlist", "highlights", "session")
+        while (searchExpansionStep < suffixes.size * 3) {
+            val suffix = suffixes[searchExpansionStep % suffixes.size]
+            val cycle = searchExpansionStep / suffixes.size
+            searchExpansionStep++
+            val candidate = if (cycle == 0) "$baseQuery $suffix" else "$baseQuery $suffix ${2026 - cycle}"
+            if (usedSearchExpansionQueries.add(candidate.lowercase())) {
+                return candidate
+            }
+        }
+        return null
     }
 
     fun openWebSignIn() { _showWebSignIn.value = true }
@@ -362,6 +557,7 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
             _showWebSignIn.value = false
             refreshHome()
             refreshYoutubePlaylists()
+            refreshSubscribedChannels()
             refreshUserProfile()
         }
     }
@@ -375,6 +571,11 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
             preferences.setYoutubeCookie("")
             repository.setCookie("")
             _ytPlaylists.value = emptyList()
+            _likedVideoIds.value = emptySet()
+            _dislikedVideoIds.value = emptySet()
+            _subscribedChannelKeys.value = emptySet()
+            _notifiedChannelKeys.value = emptySet()
+            _homeState.value = _homeState.value.copy(subscribedChannels = emptyList())
             refreshHome()
         }
     }
@@ -384,7 +585,9 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
         if (!isPullRefresh) {
             activeHomeChip = chip
         }
-        if (targetChip == null || isPullRefresh) {
+        usedHomeExpansionQueries.clear()
+        homeExpansionStep = 0
+        if ((targetChip == null || isPullRefresh) && settings.value.isSignedIn) {
             refreshUsageRecommendations(isFirstLoad = !isPullRefresh && _homeState.value.recommendedVideos.isEmpty())
         }
         viewModelScope.launch {
@@ -395,12 +598,34 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
                 selectedChipTitle = targetChip?.title ?: _homeState.value.selectedChipTitle
             )
             runCatching {
-                val feed = repository.loadHomeFeed(chip = targetChip)
+                val feedDeferred = async { repository.loadHomeFeed(chip = targetChip) }
+                // Task 3b: Mix in content based on user's last search query
+                val lastSearch = recentSearches.value.firstOrNull()?.trim().orEmpty()
+                val searchMixDeferred = async {
+                    if (lastSearch.isNotBlank() && targetChip == null) {
+                        if (lastSearch.equals(lastMixedSearchQuery, ignoreCase = true) && cachedLastSearchMixVideos.isNotEmpty()) {
+                            cachedLastSearchMixVideos
+                        } else {
+                            runCatching { repository.searchVideos(lastSearch).videos.take(8) }
+                                .getOrDefault(emptyList())
+                                .also {
+                                    if (it.isNotEmpty()) {
+                                        lastMixedSearchQuery = lastSearch
+                                        cachedLastSearchMixVideos = it
+                                    }
+                                }
+                        }
+                    } else emptyList()
+                }
+
+                val feed = feedDeferred.await()
+                val searchMix = searchMixDeferred.await()
+                val mergedVideos = mixSearchContentIntoHome(feed.videos, searchMix)
                 val mergedChips = if (feed.chips.isNotEmpty()) feed.chips else _homeState.value.chips
                 _homeState.value = _homeState.value.copy(
                     chips = mergedChips,
                     selectedChipTitle = targetChip?.title ?: mergedChips.firstOrNull { it.selected }?.title ?: mergedChips.firstOrNull()?.title,
-                    videos = feed.videos,
+                    videos = mergedVideos,
                     continuationToken = feed.continuationToken,
                     isLoading = false,
                     isRefreshing = false
@@ -415,6 +640,29 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun mixSearchContentIntoHome(
+        baseVideos: List<VideoItem>,
+        lastSearchVideos: List<VideoItem>
+    ): List<VideoItem> {
+        if (lastSearchVideos.isEmpty()) return baseVideos
+        val baseIds = baseVideos.map { it.videoId }.toSet()
+        val uniqueMix = lastSearchVideos.filter { it.videoId !in baseIds }.take(6)
+        if (uniqueMix.isEmpty()) return baseVideos
+
+        val out = mutableListOf<VideoItem>()
+        var mixIdx = 0
+        baseVideos.forEachIndexed { idx, video ->
+            out += video
+            // Start interleaving in the Discover section (after hero + quick rail) every 4 items
+            if (idx >= 13 && (idx - 13) % 4 == 0 && mixIdx < uniqueMix.size) {
+                out += uniqueMix[mixIdx++]
+            }
+        }
+        while (mixIdx < uniqueMix.size) {
+            out += uniqueMix[mixIdx++]
+        }
+        return out.distinctBy { it.videoId }
+    }
 
     fun refreshUsageRecommendations(isFirstLoad: Boolean = false) {
         val played5 = playedTelemetry.value.take(5)
@@ -487,7 +735,6 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
                             }
                         }
 
-                        // Parallel search (allSettled semantics) across all 3 keywords
                         val perKeywordLists = forYouSearchClient.searchAllParallel(keywords)
                         val excludedIds = playedIds + shownForYouIds + _homeState.value.videos.map { it.videoId }.toSet()
                         val mixed = ForYouFeedMixer.mixRoundRobin(
@@ -516,7 +763,6 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
                                 recentKeywordsUsed = recentForYouKeywords
                             )
                         } else {
-                            // All 3 searches failed -> keep previous cached feed smoothly
                             _homeState.value = _homeState.value.copy(isForYouLoading = false)
                         }
 
@@ -530,48 +776,41 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /**
+     * Task 3a: Truly endless Home feed scroll with a smart discovery algorithm.
+     * Uses YouTube continuation first, then seamlessly generates smart discovery batches
+     * from recent searches, watched/favorited channels, ForYou keywords, and active chip topics.
+     */
     fun loadMoreHome() {
         val current = _homeState.value
         if (current.isPaginating || current.isLoading || current.isSearchActive) return
-        // Search mode infinite scroll
-        if (current.isSearchActive) {
-            loadMoreSearch()
-            return
-        }
 
         viewModelScope.launch {
             _homeState.value = current.copy(isPaginating = true)
             runCatching {
-                val token = current.continuationToken
-                val nextVideos = mutableListOf<VideoItem>()
-                var nextToken: String? = token
-                if (!token.isNullOrBlank()) {
-                    val next = repository.loadHomeFeed(continuation = token)
-                    nextVideos += next.videos
+                val existingIds = _homeState.value.videos.map { it.videoId }.toSet()
+                var newVideos = emptyList<VideoItem>()
+                var nextToken: String? = current.continuationToken
+
+                if (!nextToken.isNullOrBlank()) {
+                    val next = repository.loadHomeFeed(continuation = nextToken)
+                    newVideos = next.videos.filter { it.videoId !in existingIds }
                     nextToken = next.continuationToken
-                } else {
-                    // Truly endless: when home continuation ends, pull related-by-last-search / telemetry channels
-                    val lastSearch = recentSearches.value.firstOrNull().orEmpty()
-                    val channel = watchHistory.value.firstOrNull()?.channelName.orEmpty()
-                    val seed = listOf(lastSearch, channel, "mix").filter { it.isNotBlank() }.joinToString(" ")
-                    if (seed.isNotBlank()) {
-                        val extra = repository.searchVideos(seed).videos
-                        nextVideos += extra
-                    }
-                    // Keep feeding recommended pool if available
-                    val moreRec = cachedForYouPool.filter { it.videoId !in shownForYouIds }.take(8)
-                    moreRec.forEach { shownForYouIds.add(it.videoId) }
-                    nextVideos += moreRec
                 }
-                // Mix a few results from last search query into the feed
-                val lastQ = recentSearches.value.firstOrNull()
-                if (!lastQ.isNullOrBlank() && nextVideos.size < 6) {
-                    runCatching {
-                        nextVideos += repository.searchVideos(lastQ).videos.take(4)
+
+                // If continuation ran out or returned too few new videos, switch to smart endless discovery
+                if (newVideos.size < 3) {
+                    val smartQuery = pickNextHomeDiscoveryQuery()
+                    if (smartQuery != null) {
+                        val discovered = repository.searchVideos(smartQuery)
+                        val smartNew = discovered.videos.filter { it.videoId !in existingIds }
+                        newVideos = (newVideos + smartNew).distinctBy { it.videoId }
+                        if (nextToken == null) nextToken = discovered.continuationToken
                     }
                 }
+
                 _homeState.value = _homeState.value.copy(
-                    videos = (_homeState.value.videos + nextVideos).distinctBy { it.videoId },
+                    videos = (_homeState.value.videos + newVideos).distinctBy { it.videoId },
                     continuationToken = nextToken,
                     isPaginating = false
                 )
@@ -581,9 +820,75 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun pickNextHomeDiscoveryQuery(): String? {
+        val genericChannels = setOf("youtube", "youtube creator", "unknown", "")
+        val candidates = buildList {
+            // 1. Recent search queries (Task 3b reinforcement)
+            recentSearches.value.take(5).forEach { q ->
+                add(q)
+                add("$q latest")
+            }
+            // 2. Active chip context
+            activeHomeChip?.let { chip ->
+                if (!chip.fallbackQuery.isNullOrBlank()) add("${chip.fallbackQuery} new")
+                else if (chip.title.isNotBlank() && !chip.title.equals("All", ignoreCase = true) && !chip.title.equals("For You", ignoreCase = true)) {
+                    add("${chip.title} trending videos")
+                }
+            }
+            // 3. Watched & favorited channels + ForYou keywords
+            playedTelemetry.value
+                .sortedByDescending { it.watchedSec }
+                .map { it.channel.trim() }
+                .filter { it.lowercase() !in genericChannels }
+                .forEach { ch -> add("$ch videos") }
+            favorites.value.map { it.channelName.trim() }
+                .filter { it.lowercase() !in genericChannels }
+                .forEach { ch -> add("$ch best") }
+            cachedForYouKeywords.forEach { add(it) }
+            watchHistory.value.take(6).forEach { v ->
+                val shortTitle = v.title.split(" ").filter { it.length > 2 }.take(3).joinToString(" ")
+                if (shortTitle.isNotBlank()) add(shortTitle)
+            }
+            // 4. Channels from current feed for infinite organic expansion
+            _homeState.value.videos.takeLast(12)
+                .map { it.channelName.trim() }
+                .filter { it.lowercase() !in genericChannels }
+                .distinct()
+                .forEach { ch -> add("$ch latest") }
+        }
+
+        for (q in candidates) {
+            val clean = q.trim()
+            if (clean.length >= 2 && usedHomeExpansionQueries.add(clean.lowercase())) {
+                return clean
+            }
+        }
+
+        val evergreenTopics = listOf(
+            "trending music videos 2026",
+            "popular tech reviews 2026",
+            "cinematic travel 4k",
+            "live acoustic sessions",
+            "top podcasts highlights",
+            "indie music playlist",
+            "gaming highlights 2026",
+            "science documentary 4k",
+            "coding tutorials android",
+            "lofi chill beats mix"
+        )
+        val topic = evergreenTopics[homeExpansionStep % evergreenTopics.size]
+        val cycle = homeExpansionStep / evergreenTopics.size
+        homeExpansionStep++
+        val finalQuery = if (cycle == 0) topic else "$topic part ${cycle + 1}"
+        usedHomeExpansionQueries.add(finalQuery.lowercase())
+        return finalQuery
+    }
+
     fun playVideo(video: VideoItem, expandPlayer: Boolean = true) {
         viewModelScope.launch { preferences.recordPlayedTelemetry(video, 0L, 0L) }
-        if (_homeState.value.recommendedVideos.isEmpty()) refreshUsageRecommendations(isFirstLoad = true)
+        if (settings.value.isSignedIn && _homeState.value.recommendedVideos.isEmpty()) {
+            refreshUsageRecommendations(isFirstLoad = true)
+        }
         viewModelScope.launch { preferences.recordHistory(video) }
         playerController.playVideo(video, settings.value.preferredQualityHeight)
         if (expandPlayer) _isPlayerExpanded.value = true
@@ -615,94 +920,6 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun removeDownload(videoId: String) = PlayTubeDownloadHub.removeDownload(app, videoId)
-
-    
-    /** Real YouTube like via InnerTube. Returns false if guest or request failed. */
-    fun likeVideo(videoId: String, onResult: (Boolean) -> Unit = {}) {
-        if (!settings.value.isSignedIn) {
-            openWebSignIn()
-            onResult(false)
-            return
-        }
-        viewModelScope.launch {
-            val ok = repository.likeVideo(videoId)
-            onResult(ok)
-        }
-    }
-
-    fun dislikeVideo(videoId: String, onResult: (Boolean) -> Unit = {}) {
-        if (!settings.value.isSignedIn) {
-            openWebSignIn()
-            onResult(false)
-            return
-        }
-        viewModelScope.launch {
-            val ok = repository.dislikeVideo(videoId)
-            onResult(ok)
-        }
-    }
-
-    fun removeVideoRating(videoId: String, onResult: (Boolean) -> Unit = {}) {
-        if (!settings.value.isSignedIn) {
-            onResult(false)
-            return
-        }
-        viewModelScope.launch {
-            val ok = repository.removeLike(videoId)
-            onResult(ok)
-        }
-    }
-
-    fun subscribeToChannel(channelId: String?, videoId: String, onResult: (Boolean) -> Unit = {}) {
-        if (!settings.value.isSignedIn) {
-            openWebSignIn()
-            onResult(false)
-            return
-        }
-        viewModelScope.launch {
-            val id = channelId?.takeIf { it.startsWith("UC") } ?: repository.resolveChannelId(videoId)
-            if (id.isNullOrBlank()) {
-                onResult(false)
-                return@launch
-            }
-            val ok = repository.subscribeChannel(id)
-            onResult(ok)
-        }
-    }
-
-    fun unsubscribeFromChannel(channelId: String?, videoId: String, onResult: (Boolean) -> Unit = {}) {
-        if (!settings.value.isSignedIn) {
-            onResult(false)
-            return
-        }
-        viewModelScope.launch {
-            val id = channelId?.takeIf { it.startsWith("UC") } ?: repository.resolveChannelId(videoId)
-            if (id.isNullOrBlank()) {
-                onResult(false)
-                return@launch
-            }
-            val ok = repository.unsubscribeChannel(id)
-            onResult(ok)
-        }
-    }
-
-    fun setChannelBell(channelId: String?, videoId: String, enabled: Boolean, onResult: (Boolean) -> Unit = {}) {
-        if (!settings.value.isSignedIn) {
-            openWebSignIn()
-            onResult(false)
-            return
-        }
-        viewModelScope.launch {
-            val id = channelId?.takeIf { it.startsWith("UC") } ?: repository.resolveChannelId(videoId)
-            if (id.isNullOrBlank()) {
-                onResult(false)
-                return@launch
-            }
-            val ok = repository.setChannelNotifications(id, enabled)
-            onResult(ok)
-        }
-    }
-
 
     fun setUiStyle(style: UiThemeStyle) = viewModelScope.launch { preferences.setUiThemeStyle(style) }
     fun setFeedLayoutMode(mode: FeedLayoutMode) = viewModelScope.launch { preferences.setFeedLayoutMode(mode) }

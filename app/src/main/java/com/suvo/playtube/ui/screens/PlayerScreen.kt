@@ -47,9 +47,10 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.rounded.NotificationsOff
-import androidx.compose.material.icons.rounded.NotificationsNone
-import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.Refresh
@@ -142,15 +143,12 @@ fun PlayerScreen(
     eqState: EqualizerUiState,
     sleepState: SleepTimerState,
     sleepManager: SleepTimerManager,
-    isFavorite: Boolean,
     isSignedIn: Boolean = false,
-    onOpenSignIn: () -> Unit = {},
-    onLikeVideo: (String, (Boolean) -> Unit) -> Unit = { _, _ -> },
-    onDislikeVideo: (String, (Boolean) -> Unit) -> Unit = { _, _ -> },
-    onRemoveRating: (String, (Boolean) -> Unit) -> Unit = { _, _ -> },
-    onSubscribe: (String?, String, (Boolean) -> Unit) -> Unit = { _, _, _ -> },
-    onUnsubscribe: (String?, String, (Boolean) -> Unit) -> Unit = { _, _, _ -> },
-    onSetBell: (String?, String, Boolean, (Boolean) -> Unit) -> Unit = { _, _, _, _ -> },
+    isFavorite: Boolean,
+    isLiked: Boolean = false,
+    isDisliked: Boolean = false,
+    isSubscribed: Boolean = false,
+    isNotified: Boolean = false,
     localPlaylists: List<LocalPlaylist>,
     isFullscreen: Boolean,
     dynamicThumbnailUi: Boolean = true,
@@ -160,6 +158,11 @@ fun PlayerScreen(
     onCollapse: () -> Unit,
     onRetry: () -> Unit,
     onToggleFavorite: (VideoItem) -> Unit,
+    onToggleLike: (VideoItem) -> Unit = {},
+    onToggleDislike: (VideoItem) -> Unit = {},
+    onToggleSubscribe: (String, String) -> Unit = { _, _ -> },
+    onToggleNotification: (String, String) -> Unit = { _, _ -> },
+    onRequestSignIn: () -> Unit = {},
     onAddToPlaylist: (String, VideoItem) -> Unit,
     onCreateQuickPlaylist: (String, VideoItem) -> Unit,
     onOpenEqualizer: () -> Unit,
@@ -525,113 +528,82 @@ fun PlayerScreen(
                                 )
                             }
                         }
-                                                // Like / Dislike / Subscribe / Bell — real InnerTube API when signed in
-                        var liked by remember(video.videoId) { mutableStateOf(false) }
-                        var disliked by remember(video.videoId) { mutableStateOf(false) }
-                        var subscribed by remember(video.videoId) { mutableStateOf(false) }
-                        var bellOn by remember(video.videoId) { mutableStateOf(false) }
-                        var engagementBusy by remember(video.videoId) { mutableStateOf(false) }
-                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+
+                    item(key = "engagement") {
+                        val effectiveChannelId = playback.resolvedStream?.channelId?.ifBlank { video.channelId } ?: video.channelId
+                        val promptSignIn: (String) -> Unit = { reason ->
+                            overlayHost.showDialog(
+                                title = "Sign in required",
+                                confirmLabel = "Sign In",
+                                dismissLabel = "Cancel",
+                                onConfirm = {
+                                    overlayHost.dismiss()
+                                    onRequestSignIn()
+                                }
+                            ) {
+                                Text(
+                                    text = reason,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             ActionPill(
-                                Icons.Rounded.ThumbUp,
-                                if (liked) "Liked" else "Like",
-                                active = liked
-                            ) {
-                                if (!isSignedIn) {
-                                    onOpenSignIn()
-                                    return@ActionPill
+                                icon = if (isLiked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
+                                label = "Like",
+                                active = isLiked,
+                                onClick = {
+                                    if (isSignedIn) onToggleLike(video)
+                                    else promptSignIn("Sign in with your YouTube account to like videos.")
                                 }
-                                if (engagementBusy) return@ActionPill
-                                engagementBusy = true
-                                if (liked) {
-                                    onRemoveRating(video.videoId) { ok ->
-                                        if (ok) { liked = false }
-                                        engagementBusy = false
-                                    }
-                                } else {
-                                    onLikeVideo(video.videoId) { ok ->
-                                        if (ok) {
-                                            liked = true
-                                            disliked = false
-                                            if (!isFavorite) onToggleFavorite(video)
-                                        }
-                                        engagementBusy = false
-                                    }
-                                }
-                            }
+                            )
                             ActionPill(
-                                Icons.Rounded.ThumbDown,
-                                if (disliked) "Disliked" else "Dislike",
-                                active = disliked
+                                icon = if (isDisliked) Icons.Rounded.ThumbDown else Icons.Outlined.ThumbDown,
+                                label = "Dislike",
+                                active = isDisliked,
+                                onClick = {
+                                    if (isSignedIn) onToggleDislike(video)
+                                    else promptSignIn("Sign in with your YouTube account to dislike videos.")
+                                }
+                            )
+                            Spacer(modifier = Modifier.weight(1f))
+                            SuvoGlassSurface(
+                                cornerRadius = PlayTubeTokens.PillRadius,
+                                elevated = !isSubscribed,
+                                useAmbientBackdrop = true,
+                                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
+                                onClick = {
+                                    if (isSignedIn) onToggleSubscribe(effectiveChannelId, video.channelName)
+                                    else promptSignIn("Sign in with your YouTube account to subscribe to channels.")
+                                }
                             ) {
-                                if (!isSignedIn) {
-                                    onOpenSignIn()
-                                    return@ActionPill
-                                }
-                                if (engagementBusy) return@ActionPill
-                                engagementBusy = true
-                                if (disliked) {
-                                    onRemoveRating(video.videoId) { ok ->
-                                        if (ok) disliked = false
-                                        engagementBusy = false
-                                    }
-                                } else {
-                                    onDislikeVideo(video.videoId) { ok ->
-                                        if (ok) {
-                                            disliked = true
-                                            liked = false
-                                        }
-                                        engagementBusy = false
-                                    }
-                                }
+                                Text(
+                                    text = if (isSubscribed) "Subscribed" else "Subscribe",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isSubscribed) palette.primary else Color.White,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                                )
                             }
-                            ActionPill(
-                                Icons.Rounded.Favorite,
-                                if (subscribed) "Subscribed" else "Subscribe",
-                                active = subscribed
+                            SuvoGlassIconButton(
+                                onClick = {
+                                    if (isSignedIn) onToggleNotification(effectiveChannelId, video.channelName)
+                                    else promptSignIn("Sign in with your YouTube account to manage channel notifications.")
+                                },
+                                modifier = Modifier.size(38.dp)
                             ) {
-                                if (!isSignedIn) {
-                                    onOpenSignIn()
-                                    return@ActionPill
-                                }
-                                if (engagementBusy) return@ActionPill
-                                engagementBusy = true
-                                if (subscribed) {
-                                    onUnsubscribe(video.channelId, video.videoId) { ok ->
-                                        if (ok) {
-                                            subscribed = false
-                                            bellOn = false
-                                        }
-                                        engagementBusy = false
-                                    }
-                                } else {
-                                    onSubscribe(video.channelId, video.videoId) { ok ->
-                                        if (ok) subscribed = true
-                                        engagementBusy = false
-                                    }
-                                }
-                            }
-                            ActionPill(
-                                if (bellOn) Icons.Rounded.Notifications else Icons.Rounded.NotificationsNone,
-                                if (bellOn) "Alerts on" else "Alerts",
-                                active = bellOn
-                            ) {
-                                if (!isSignedIn) {
-                                    onOpenSignIn()
-                                    return@ActionPill
-                                }
-                                if (engagementBusy) return@ActionPill
-                                engagementBusy = true
-                                val next = !bellOn
-                                onSetBell(video.channelId, video.videoId, next) { ok ->
-                                    if (ok) bellOn = next
-                                    engagementBusy = false
-                                }
+                                Icon(
+                                    imageVector = if (isNotified) Icons.Rounded.NotificationsActive else Icons.Outlined.Notifications,
+                                    contentDescription = if (isNotified) "Notifications On" else "Notifications Off",
+                                    tint = if (isNotified) palette.primary else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(19.dp)
+                                )
                             }
                         }
                     }

@@ -374,11 +374,12 @@ class PlayTubePlayerController(
             .setArtworkUri(Uri.parse(video.thumbnailUrl))
             .build()
 
-        val audioOnly = _uiState.value.isAudioOnlyMode && !stream.audioOnlyUrl.isNullOrBlank()
+        val audioOnlyUrl = stream.audioOnlyUrl
+        val audioOnly = _uiState.value.isAudioOnlyMode && !audioOnlyUrl.isNullOrBlank()
         val mediaSource = when {
-            audioOnly -> {
+            audioOnly && !audioOnlyUrl.isNullOrBlank() -> {
                 val item = MediaItem.Builder()
-                    .setUri(stream.audioOnlyUrl.orEmpty())
+                    .setUri(audioOnlyUrl)
                     .setMediaId(video.videoId)
                     .setCustomCacheKey("${video.videoId}_audio")
                     .setMediaMetadata(metadata)

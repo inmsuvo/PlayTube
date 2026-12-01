@@ -98,11 +98,10 @@ class StreamResolver(
         extractor.videoStreams
             .filter { !it.content.isNullOrBlank() }
             .forEach { stream ->
-                @Suppress("DEPRECATION")
-                val resLabel = stream.resolution.orEmpty()
-                val h = resLabel.filter { it.isDigit() }.toIntOrNull() ?: 360
+                val res = stream.getResolution().orEmpty()
+                val h = res.filter { it.isDigit() }.toIntOrNull() ?: 360
                 options += StreamOption(
-                    label = resLabel.ifBlank { "${h}p" },
+                    label = res.ifBlank { "${h}p" },
                     height = h,
                     videoUrl = stream.content,
                     audioUrl = null,
@@ -116,11 +115,10 @@ class StreamResolver(
             extractor.videoOnlyStreams
                 .filter { !it.content.isNullOrBlank() }
                 .forEach { stream ->
-                    @Suppress("DEPRECATION")
-                    val resLabel = stream.resolution.orEmpty()
-                    val h = resLabel.filter { it.isDigit() }.toIntOrNull() ?: 720
+                    val res = stream.getResolution().orEmpty()
+                    val h = res.filter { it.isDigit() }.toIntOrNull() ?: 720
                     options += StreamOption(
-                        label = "${resLabel.ifBlank { "${h}p" }} HD",
+                        label = "${res.ifBlank { "${h}p" }} HD",
                         height = h,
                         videoUrl = stream.content,
                         audioUrl = bestAudio,
@@ -144,15 +142,18 @@ class StreamResolver(
                 .filter { it.videoId != videoId }
         }.getOrDefault(emptyList())
 
-        val hls = extractor.hlsUrl.takeIf { !it.isNullOrBlank() }
+        val hls = extractor.hlsUrl.takeIf { it.isNotBlank() }
         if (sorted.isEmpty() && hls == null && bestAudio == null) {
             throw IllegalStateException("No playable streams extracted by NewPipe for $videoId")
         }
+
+        val uploaderChannelId = extractChannelId(extractor.uploaderUrl)
 
         ResolvedStream(
             videoId = videoId,
             title = extractor.name.orEmpty(),
             channelName = extractor.uploaderName.orEmpty(),
+            channelId = uploaderChannelId,
             thumbnailUrl = extractor.thumbnails.maxByOrNull { it.width }?.url
                 ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
             audioOnlyUrl = bestAudio,
@@ -202,6 +203,7 @@ class StreamResolver(
             videoId = videoId,
             title = details?.get("title")?.jsonPrimitive?.contentOrNull.orEmpty(),
             channelName = details?.get("author")?.jsonPrimitive?.contentOrNull.orEmpty(),
+            channelId = details?.get("channelId")?.jsonPrimitive?.contentOrNull.orEmpty(),
             thumbnailUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
             audioOnlyUrl = bestAudio,
             hlsUrl = hls,
@@ -249,6 +251,7 @@ class StreamResolver(
             videoId = videoId,
             title = details?.get("title")?.jsonPrimitive?.contentOrNull.orEmpty(),
             channelName = details?.get("author")?.jsonPrimitive?.contentOrNull.orEmpty(),
+            channelId = details?.get("channelId")?.jsonPrimitive?.contentOrNull.orEmpty(),
             thumbnailUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
             audioOnlyUrl = bestAudio,
             hlsUrl = hls,
@@ -269,6 +272,7 @@ class StreamResolver(
             videoId = id,
             title = item.name.orEmpty(),
             channelName = item.uploaderName.orEmpty().ifBlank { "YouTube" },
+            channelId = extractChannelId(item.uploaderUrl),
             channelAvatarUrl = item.uploaderAvatars.lastOrNull()?.url,
             thumbnailUrl = item.thumbnails.maxByOrNull { it.width }?.url
                 ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg",
@@ -276,6 +280,11 @@ class StreamResolver(
             viewCountText = formatViews(item.viewCount),
             publishedText = item.textualUploadDate.orEmpty()
         )
+    }
+
+    private fun extractChannelId(url: String?): String {
+        if (url.isNullOrBlank()) return ""
+        return Regex("/channel/(UC[a-zA-Z0-9_-]{20,})").find(url)?.groupValues?.get(1).orEmpty()
     }
 
     private fun extractVideoId(url: String?): String? {

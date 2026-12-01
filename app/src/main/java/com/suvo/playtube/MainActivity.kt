@@ -201,6 +201,11 @@ class MainActivity : ComponentActivity() {
             val localPlaylists by viewModel.localPlaylists.collectAsState()
             val ytPlaylists by viewModel.ytPlaylists.collectAsState()
             val history by viewModel.watchHistory.collectAsState()
+            val recentSearches by viewModel.recentSearches.collectAsState()
+            val likedVideoIds by viewModel.likedVideoIds.collectAsState()
+            val dislikedVideoIds by viewModel.dislikedVideoIds.collectAsState()
+            val subscribedChannelKeys by viewModel.subscribedChannelKeys.collectAsState()
+            val notifiedChannelKeys by viewModel.notifiedChannelKeys.collectAsState()
             val playerExpanded by viewModel.isPlayerExpanded.collectAsState()
             val showWebSignIn by viewModel.showWebSignIn.collectAsState()
 
@@ -320,6 +325,7 @@ class MainActivity : ComponentActivity() {
                                         isSignedIn = settings.isSignedIn,
                                         userAvatarUrl = settings.userAvatarUrl,
                                         favoriteIds = favoriteIds,
+                                        recentSearches = recentSearches,
                                         onSelectChip = { viewModel.refreshHome(it) },
                                         onToggleLayout = {
                                             val next = if (settings.feedLayoutMode == FeedLayoutMode.GRID) FeedLayoutMode.LIST else FeedLayoutMode.GRID
@@ -330,9 +336,16 @@ class MainActivity : ComponentActivity() {
                                         onSubmitSearch = viewModel::submitSearch,
                                         onPullRefresh = { viewModel.refreshHome(isPullRefresh = true) },
                                         onLoadMore = { viewModel.loadMoreHome() },
+                                        onLoadMoreSearch = { viewModel.loadMoreSearch() },
+                                        onChannelClick = { viewModel.openSubscribedChannel(it) },
                                         onOpenSignIn = { viewModel.openWebSignIn() },
                                         onVideoClick = { viewModel.playVideo(it, expandPlayer = true) },
                                         onToggleFavorite = viewModel::toggleFavorite,
+                                        onToggleLike = viewModel::toggleLike,
+                                        onToggleDislike = viewModel::toggleDislike,
+                                        onToggleSubscribe = viewModel::toggleSubscribe,
+                                        onToggleNotification = viewModel::toggleChannelNotification,
+                                        onRequestSignIn = { viewModel.openWebSignIn() },
                                         onPlayAudioClick = {
                                             viewModel.playVideo(it, expandPlayer = false)
                                             viewModel.toggleAudioOnly(true)
@@ -348,12 +361,13 @@ class MainActivity : ComponentActivity() {
                                         history = history,
                                         onPlayVideo = { viewModel.playVideo(it, expandPlayer = true) },
                                         onPlayPlaylist = { viewModel.playPlaylist(it, 0) },
+                                        onPlayPlaylistAt = { vids, idx -> viewModel.playPlaylist(vids, idx) },
                                         onPlayYoutubePlaylist = { viewModel.playYoutubePlaylist(it) },
+                                        onRemoveFavorite = viewModel::toggleFavorite,
                                         onCreatePlaylist = { viewModel.createPlaylist(it) },
-                                        onDeletePlaylist = viewModel::deletePlaylist,
                                         onRenamePlaylist = viewModel::renamePlaylist,
                                         onRemoveFromPlaylist = viewModel::removeVideoFromPlaylist,
-                                        onToggleFavorite = viewModel::toggleFavorite,
+                                        onDeletePlaylist = viewModel::deletePlaylist,
                                         onDeleteDownload = viewModel::removeDownload
                                     )
                                     else -> SettingsScreen(
@@ -389,21 +403,21 @@ class MainActivity : ComponentActivity() {
                                 exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(200))
                             ) {
                                 Box(modifier = Modifier.fillMaxSize()) {
+                                    val curVid = playback.currentVideo
+                                    val curChannelId = playback.resolvedStream?.channelId?.ifBlank { curVid?.channelId.orEmpty() }.orEmpty()
+                                    val curChannelKey = viewModel.channelKey(curChannelId, curVid?.channelName.orEmpty())
                                     PlayerScreen(
                                         exoPlayer = viewModel.playerController.exoPlayer,
                                         playback = playback,
                                         eqState = eqState,
                                         sleepState = sleepState,
                                         sleepManager = viewModel.playerController.sleepTimerManager,
-                                        isFavorite = playback.currentVideo?.videoId in favoriteIds,
                                         isSignedIn = settings.isSignedIn,
-                                        onOpenSignIn = { viewModel.openWebSignIn() },
-                                        onLikeVideo = { id, cb -> viewModel.likeVideo(id, cb) },
-                                        onDislikeVideo = { id, cb -> viewModel.dislikeVideo(id, cb) },
-                                        onRemoveRating = { id, cb -> viewModel.removeVideoRating(id, cb) },
-                                        onSubscribe = { ch, vid, cb -> viewModel.subscribeToChannel(ch, vid, cb) },
-                                        onUnsubscribe = { ch, vid, cb -> viewModel.unsubscribeFromChannel(ch, vid, cb) },
-                                        onSetBell = { ch, vid, en, cb -> viewModel.setChannelBell(ch, vid, en, cb) },
+                                        isFavorite = curVid?.videoId in favoriteIds,
+                                        isLiked = curVid?.videoId in likedVideoIds,
+                                        isDisliked = curVid?.videoId in dislikedVideoIds,
+                                        isSubscribed = curChannelKey in subscribedChannelKeys || (curChannelId.isNotBlank() && curChannelId in subscribedChannelKeys),
+                                        isNotified = curChannelKey in notifiedChannelKeys || (curChannelId.isNotBlank() && curChannelId in notifiedChannelKeys),
                                         localPlaylists = localPlaylists,
                                         isFullscreen = isFullscreen,
                                         dynamicThumbnailUi = settings.dynamicThumbnailUi,

@@ -6,6 +6,7 @@ import com.suvo.playtube.data.innertube.YouTubeParser
 import com.suvo.playtube.data.model.FilterChipItem
 import com.suvo.playtube.data.model.HomeFeedResult
 import com.suvo.playtube.data.model.PlaylistSummary
+import com.suvo.playtube.data.model.SubscribedChannel
 import com.suvo.playtube.data.model.ResolvedStream
 import com.suvo.playtube.data.model.VideoItem
 
@@ -92,17 +93,53 @@ class PlayTubeRepository(
         }.getOrDefault(emptyList())
     }
 
+    suspend fun loadSubscribedChannels(): List<SubscribedChannel> {
+        if (innerTubeClient.cookie.isBlank()) return emptyList()
+        return runCatching {
+            val resp = innerTubeClient.browseSubscribedChannels()
+            YouTubeParser.parseSubscribedChannels(resp)
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun loadChannelVideos(channelId: String): List<VideoItem> {
+        if (channelId.isBlank()) return emptyList()
+        return runCatching {
+            val resp = innerTubeClient.browseChannelVideos(channelId)
+            YouTubeParser.parseHomeResponse(resp).videos
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun likeVideo(videoId: String): Boolean = runCatching {
+        if (innerTubeClient.cookie.isBlank()) return false
+        innerTubeClient.likeVideo(videoId)
+        true
+    }.getOrDefault(false)
+
+    suspend fun dislikeVideo(videoId: String): Boolean = runCatching {
+        if (innerTubeClient.cookie.isBlank()) return false
+        innerTubeClient.dislikeVideo(videoId)
+        true
+    }.getOrDefault(false)
+
+    suspend fun removeLikeVideo(videoId: String): Boolean = runCatching {
+        if (innerTubeClient.cookie.isBlank()) return false
+        innerTubeClient.removeLikeVideo(videoId)
+        true
+    }.getOrDefault(false)
+
+    suspend fun subscribeChannel(channelId: String): Boolean = runCatching {
+        if (innerTubeClient.cookie.isBlank() || channelId.isBlank()) return false
+        innerTubeClient.subscribeChannel(channelId)
+        true
+    }.getOrDefault(false)
+
+    suspend fun unsubscribeChannel(channelId: String): Boolean = runCatching {
+        if (innerTubeClient.cookie.isBlank() || channelId.isBlank()) return false
+        innerTubeClient.unsubscribeChannel(channelId)
+        true
+    }.getOrDefault(false)
+
     suspend fun resolveStream(videoId: String, forceRefresh: Boolean = false): ResolvedStream {
         return streamResolver.resolve(videoId, forceRefresh)
     }
-
-    suspend fun likeVideo(videoId: String): Boolean = innerTubeClient.likeVideo(videoId)
-    suspend fun dislikeVideo(videoId: String): Boolean = innerTubeClient.dislikeVideo(videoId)
-    suspend fun removeLike(videoId: String): Boolean = innerTubeClient.removeLike(videoId)
-    suspend fun subscribeChannel(channelId: String): Boolean = innerTubeClient.subscribeChannel(channelId)
-    suspend fun unsubscribeChannel(channelId: String): Boolean = innerTubeClient.unsubscribeChannel(channelId)
-    suspend fun setChannelNotifications(channelId: String, enabled: Boolean): Boolean =
-        innerTubeClient.modifyChannelNotification(channelId, enabled)
-    suspend fun resolveChannelId(videoId: String): String? = innerTubeClient.resolveChannelId(videoId)
-
 }

@@ -27,13 +27,21 @@ data class VideoItem(
     val videoId: String,
     val title: String,
     val channelName: String,
+    val channelId: String = "",
     val channelAvatarUrl: String? = null,
-    val channelId: String? = null,
     val thumbnailUrl: String,
     val durationText: String = "",
     val viewCountText: String = "",
     val publishedText: String = "",
     val isLive: Boolean = false
+)
+
+@Serializable
+data class SubscribedChannel(
+    val channelId: String,
+    val name: String,
+    val avatarUrl: String = "",
+    val subscriberCountText: String = ""
 )
 
 @Serializable
@@ -75,6 +83,7 @@ data class ResolvedStream(
     val videoId: String,
     val title: String,
     val channelName: String,
+    val channelId: String = "",
     val thumbnailUrl: String,
     val audioOnlyUrl: String?,
     val hlsUrl: String?,

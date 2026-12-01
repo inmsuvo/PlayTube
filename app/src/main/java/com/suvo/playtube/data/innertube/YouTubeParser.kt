@@ -3,6 +3,7 @@ package com.suvo.playtube.data.innertube
 import com.suvo.playtube.data.model.FilterChipItem
 import com.suvo.playtube.data.model.HomeFeedResult
 import com.suvo.playtube.data.model.PlaylistSummary
+import com.suvo.playtube.data.model.SubscribedChannel
 import com.suvo.playtube.data.model.VideoItem
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -99,6 +100,43 @@ object YouTubeParser {
         return result.values.toList()
     }
 
+    fun parseSubscribedChannels(root: JsonObject): List<SubscribedChannel> {
+        val result = LinkedHashMap<String, SubscribedChannel>()
+        walk(root) { obj ->
+            val renderer = obj["channelRenderer"]?.jsonObject ?: obj["gridChannelRenderer"]?.jsonObject
+            if (renderer != null) {
+                val id = renderer["channelId"]?.jsonPrimitive?.contentOrNull
+                    ?: renderer["navigationEndpoint"]?.jsonObject
+                        ?.get("browseEndpoint")?.jsonObject
+                        ?.get("browseId")?.jsonPrimitive?.contentOrNull
+                    ?: return@walk
+                val name = readText(renderer["title"]).trim()
+                val rawAvatar = renderer["thumbnail"]?.jsonObject?.get("thumbnails")?.jsonArray
+                    ?.lastOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull.orEmpty()
+                val avatar = if (rawAvatar.startsWith("//")) "https:$rawAvatar" else rawAvatar
+                val subCount = readText(renderer["subscriberCountText"]).trim()
+                if (id.isNotBlank() && name.isNotBlank()) {
+                    result.putIfAbsent(id, SubscribedChannel(id, name, avatar, subCount))
+                }
+            }
+            obj["guideEntryRenderer"]?.jsonObject?.let { entry ->
+                val browseId = entry["navigationEndpoint"]?.jsonObject
+                    ?.get("browseEndpoint")?.jsonObject
+                    ?.get("browseId")?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (browseId.startsWith("UC")) {
+                    val name = readText(entry["formattedTitle"]).trim()
+                    val rawAvatar = entry["thumbnail"]?.jsonObject?.get("thumbnails")?.jsonArray
+                        ?.lastOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val avatar = if (rawAvatar.startsWith("//")) "https:$rawAvatar" else rawAvatar
+                    if (name.isNotBlank()) {
+                        result.putIfAbsent(browseId, SubscribedChannel(browseId, name, avatar))
+                    }
+                }
+            }
+        }
+        return result.values.toList()
+    }
+
     fun parseSearchResponse(root: JsonObject): HomeFeedResult = parseHomeResponse(root)
     fun parseRelatedVideos(root: JsonObject): List<VideoItem> = parseHomeResponse(root).videos
 
@@ -176,10 +214,21 @@ object YouTubeParser {
         val isLive = duration.isBlank() && views.contains("watching", ignoreCase = true)
 
         if (isShortDuration(duration) || title.contains("#shorts", ignoreCase = true) || title.contains("#short", ignoreCase = true)) return null
+        val channelId = obj["channelThumbnailSupportedRenderers"]?.jsonObject
+            ?.get("channelThumbnailWithLinkRenderer")?.jsonObject
+            ?.get("navigationEndpoint")?.jsonObject
+            ?.get("browseEndpoint")?.jsonObject
+            ?.get("browseId")?.jsonPrimitive?.contentOrNull
+            ?: obj["ownerText"]?.jsonObject?.get("runs")?.jsonArray?.firstOrNull()?.jsonObject
+                ?.get("navigationEndpoint")?.jsonObject?.get("browseEndpoint")?.jsonObject
+                ?.get("browseId")?.jsonPrimitive?.contentOrNull
+            ?: ""
+
         return VideoItem(
             videoId = videoId,
             title = title,
             channelName = channelName.ifBlank { "YouTube Creator" },
+            channelId = channelId,
             channelAvatarUrl = avatarUrl,
             thumbnailUrl = thumbUrl,
             durationText = if (isLive) "LIVE" else duration,

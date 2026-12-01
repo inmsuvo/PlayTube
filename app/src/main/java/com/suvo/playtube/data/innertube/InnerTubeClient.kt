@@ -400,6 +400,69 @@ class InnerTubeClient(
         includeAuth = true
     )
 
+    suspend fun browseSubscribedChannels(): JsonObject = postInnerTube(
+        endpoint = "browse",
+        payload = buildJsonObject {
+            put("context", webContext())
+            put("browseId", "FEchannels")
+        },
+        includeAuth = true
+    )
+
+    suspend fun browseChannelVideos(channelId: String): JsonObject = postInnerTube(
+        endpoint = "browse",
+        payload = buildJsonObject {
+            put("context", webContext())
+            put("browseId", channelId)
+        },
+        includeAuth = true
+    )
+
+    suspend fun likeVideo(videoId: String): JsonObject = postInnerTube(
+        endpoint = "like/like",
+        payload = buildJsonObject {
+            put("context", webContext())
+            putJsonObject("target") { put("videoId", videoId) }
+        },
+        includeAuth = true
+    )
+
+    suspend fun dislikeVideo(videoId: String): JsonObject = postInnerTube(
+        endpoint = "like/dislike",
+        payload = buildJsonObject {
+            put("context", webContext())
+            putJsonObject("target") { put("videoId", videoId) }
+        },
+        includeAuth = true
+    )
+
+    suspend fun removeLikeVideo(videoId: String): JsonObject = postInnerTube(
+        endpoint = "like/removelike",
+        payload = buildJsonObject {
+            put("context", webContext())
+            putJsonObject("target") { put("videoId", videoId) }
+        },
+        includeAuth = true
+    )
+
+    suspend fun subscribeChannel(channelId: String): JsonObject = postInnerTube(
+        endpoint = "subscription/subscribe",
+        payload = buildJsonObject {
+            put("context", webContext())
+            putJsonArray("channelIds") { add(channelId) }
+        },
+        includeAuth = true
+    )
+
+    suspend fun unsubscribeChannel(channelId: String): JsonObject = postInnerTube(
+        endpoint = "subscription/unsubscribe",
+        payload = buildJsonObject {
+            put("context", webContext())
+            putJsonArray("channelIds") { add(channelId) }
+        },
+        includeAuth = true
+    )
+
     suspend fun browsePlaylist(playlistId: String): JsonObject {
         val id = if (playlistId.startsWith("VL")) playlistId else "VL$playlistId"
         return postInnerTube(
@@ -477,98 +540,6 @@ class InnerTubeClient(
         ),
         includeAuth = false
     )
-
-
-    /** Requires signed-in cookie (SAPISID). POST /like/like */
-    suspend fun likeVideo(videoId: String): Boolean = engagementAction(
-        endpoint = "like/like",
-        body = buildJsonObject {
-            put("context", webContext())
-            putJsonObject("target") { put("videoId", videoId) }
-        }
-    )
-
-    /** POST /like/dislike */
-    suspend fun dislikeVideo(videoId: String): Boolean = engagementAction(
-        endpoint = "like/dislike",
-        body = buildJsonObject {
-            put("context", webContext())
-            putJsonObject("target") { put("videoId", videoId) }
-        }
-    )
-
-    /** POST /like/removelike — clears like or dislike */
-    suspend fun removeLike(videoId: String): Boolean = engagementAction(
-        endpoint = "like/removelike",
-        body = buildJsonObject {
-            put("context", webContext())
-            putJsonObject("target") { put("videoId", videoId) }
-        }
-    )
-
-    /** POST /subscription/subscribe — channelIds are UC… ids */
-    suspend fun subscribeChannel(channelId: String): Boolean = engagementAction(
-        endpoint = "subscription/subscribe",
-        body = buildJsonObject {
-            put("context", webContext())
-            putJsonArray("channelIds") { add(kotlinx.serialization.json.JsonPrimitive(channelId)) }
-        }
-    )
-
-    /** POST /subscription/unsubscribe */
-    suspend fun unsubscribeChannel(channelId: String): Boolean = engagementAction(
-        endpoint = "subscription/unsubscribe",
-        body = buildJsonObject {
-            put("context", webContext())
-            putJsonArray("channelIds") { add(kotlinx.serialization.json.JsonPrimitive(channelId)) }
-        }
-    )
-
-    /**
-     * Notification bell for a channel.
-     * params: "S" = all, "I" = personalized, "N" = none (YouTube encode; we use common WEB params).
-     */
-    suspend fun modifyChannelNotification(channelId: String, enabled: Boolean): Boolean = engagementAction(
-        endpoint = "notification/modify_channel_preference",
-        body = buildJsonObject {
-            put("context", webContext())
-            put("channelId", channelId)
-            // WEB client uses opaque params; "S" style all notifications when enabled
-            put("params", if (enabled) "CAE%3D" else "CAA%3D")
-        }
-    )
-
-    /**
-     * Resolve channelId (UC…) for a video via next endpoint when missing on VideoItem.
-     */
-    suspend fun resolveChannelId(videoId: String): String? = withContext(Dispatchers.IO) {
-        runCatching {
-            val next = getRelatedNext(videoId)
-            fun walk(el: kotlinx.serialization.json.JsonElement): String? {
-                when (el) {
-                    is JsonObject -> {
-                        el["channelId"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("UC") }?.let { return it }
-                        el["externalChannelId"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("UC") }?.let { return it }
-                        el["browseId"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("UC") }?.let { return it }
-                        for ((_, v) in el) walk(v)?.let { return it }
-                    }
-                    is JsonArray -> el.forEach { walk(it)?.let { id -> return id } }
-                    else -> Unit
-                }
-                return null
-            }
-            walk(next)
-        }.getOrNull()
-    }
-
-    private suspend fun engagementAction(endpoint: String, body: JsonObject): Boolean {
-        if (cookie.isBlank()) return false
-        return runCatching {
-            postInnerTube(endpoint = endpoint, payload = body, includeAuth = true)
-            true
-        }.getOrDefault(false)
-    }
-
 
     private suspend fun postInnerTube(
         endpoint: String,

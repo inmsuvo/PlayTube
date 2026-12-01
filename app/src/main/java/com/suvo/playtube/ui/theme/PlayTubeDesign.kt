@@ -27,6 +27,14 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -165,11 +173,6 @@ data class OverlaySheetRequest(
     val content: @Composable () -> Unit
 )
 
-data class OverlayDialogRequest(
-    val title: String,
-    val content: @Composable () -> Unit
-)
-
 data class GlassPopupAction(
     val label: String,
     val icon: ImageVector,
@@ -180,6 +183,16 @@ data class GlassPopupAction(
 data class AnchoredPopupRequest(
     val anchorInWindow: Offset,
     val actions: List<GlassPopupAction>
+)
+
+data class OverlayDialogRequest(
+    val title: String,
+    val confirmLabel: String = "OK",
+    val dismissLabel: String? = "Cancel",
+    val confirmEnabled: () -> Boolean = { true },
+    val onConfirm: () -> Unit = {},
+    val onDismiss: (() -> Unit)? = null,
+    val content: @Composable () -> Unit = {}
 )
 
 @Stable
@@ -205,10 +218,64 @@ class OverlayHostState {
         activePopup = AnchoredPopupRequest(anchorInWindow, actions)
     }
 
-    fun showDialog(title: String, content: @Composable () -> Unit) {
+    fun showDialog(
+        title: String,
+        confirmLabel: String = "OK",
+        dismissLabel: String? = "Cancel",
+        confirmEnabled: () -> Boolean = { true },
+        onConfirm: () -> Unit = {},
+        onDismiss: (() -> Unit)? = null,
+        content: @Composable () -> Unit = {}
+    ) {
         activeSheet = null
         activePopup = null
-        activeDialog = OverlayDialogRequest(title, content)
+        activeDialog = OverlayDialogRequest(
+            title = title,
+            confirmLabel = confirmLabel,
+            dismissLabel = dismissLabel,
+            confirmEnabled = confirmEnabled,
+            onConfirm = onConfirm,
+            onDismiss = onDismiss,
+            content = content
+        )
+    }
+
+    fun showInputDialog(
+        title: String,
+        placeholder: String,
+        initialValue: String = "",
+        confirmLabel: String = "OK",
+        dismissLabel: String = "Cancel",
+        onConfirm: (String) -> Unit
+    ) {
+        val textState = mutableStateOf(initialValue)
+        showDialog(
+            title = title,
+            confirmLabel = confirmLabel,
+            dismissLabel = dismissLabel,
+            confirmEnabled = { textState.value.trim().isNotEmpty() },
+            onConfirm = {
+                val clean = textState.value.trim()
+                if (clean.isNotEmpty()) {
+                    dismiss()
+                    onConfirm(clean)
+                }
+            },
+            content = {
+                SuvoGlassDialogTextField(
+                    value = textState.value,
+                    onValueChange = { textState.value = it },
+                    placeholder = placeholder,
+                    onDone = {
+                        val clean = textState.value.trim()
+                        if (clean.isNotEmpty()) {
+                            dismiss()
+                            onConfirm(clean)
+                        }
+                    }
+                )
+            }
+        )
     }
 
     fun dismiss() {
@@ -797,7 +864,276 @@ fun RootGlassSheetHost(
         DraggableLiquidBottomSheet(request = sheet, onDismiss = { host.dismiss() })
     }
     if (dialog != null) {
-        DraggableLiquidDialog(request = dialog, onDismiss = { host.dismiss() })
+        LiquidGlassDialogOverlay(
+            request = dialog,
+            onDismiss = {
+                dialog.onDismiss?.invoke()
+                host.dismiss()
+            }
+        )
+    }
+}
+
+@Composable
+fun SuvoGlassDialogTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    onDone: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalDynamicPalette.current
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .clip(RoundedCornerShape(PlayTubeTokens.PillRadius))
+            .background(Color.Black.copy(alpha = 0.24f))
+            .border(
+                width = 1.dp,
+                color = Color.White.copy(alpha = 0.22f),
+                shape = RoundedCornerShape(PlayTubeTokens.PillRadius)
+            )
+            .padding(horizontal = 20.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        if (value.isEmpty()) {
+            Text(
+                text = placeholder,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+            )
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White),
+            cursorBrush = SolidColor(palette.primary),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onDone() }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focusRequester)
+        )
+    }
+}
+
+@Composable
+fun SuvoGlassDialogButton(
+    text: String,
+    primary: Boolean,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalDynamicPalette.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val hl = remember(scope) { InteractiveHighlight(scope) }
+    val lStyle = remember { LiquidStyle(pressScale = 6.dp, maxDragScale = 5.dp, damping = 0.05f, glow = true) }
+    val shape = remember { RoundedCornerShape(PlayTubeTokens.PillRadius) }
+
+    val containerBg = when {
+        primary && enabled -> palette.primary
+        primary && !enabled -> palette.primary.copy(alpha = 0.40f)
+        else -> Color.White.copy(alpha = 0.14f)
+    }
+    val textColor = when {
+        primary -> Color(0xFF13110D)
+        else -> Color.White
+    }
+
+    Box(
+        modifier = modifier
+            .height(48.dp)
+            .graphicsLayer {
+                if (enabled) {
+                    liquidTransform(lStyle, hl.pressProgress, hl.offset, size)
+                }
+            }
+            .then(if (enabled) hl.gestureModifier else Modifier)
+            .clip(shape)
+            .background(containerBg)
+            .border(
+                width = 0.9.dp,
+                color = if (primary) Color.White.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.20f),
+                shape = shape
+            )
+            .then(if (enabled) hl.glowModifier(true) else Modifier)
+            .clickable(
+                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {
+                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                onClick()
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = textColor,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+fun SuvoGlassDialog(
+    title: String,
+    confirmLabel: String = "OK",
+    dismissLabel: String? = "Cancel",
+    confirmEnabled: Boolean = true,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit = {}
+) {
+    val request = remember(title, confirmLabel, dismissLabel, confirmEnabled, onConfirm, onDismiss, content) {
+        OverlayDialogRequest(
+            title = title,
+            confirmLabel = confirmLabel,
+            dismissLabel = dismissLabel,
+            confirmEnabled = { confirmEnabled },
+            onConfirm = onConfirm,
+            onDismiss = onDismiss,
+            content = content
+        )
+    }
+    LiquidGlassDialogOverlay(request = request, onDismiss = onDismiss)
+}
+
+@Composable
+private fun LiquidGlassDialogOverlay(
+    request: OverlayDialogRequest,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalDynamicPalette.current
+    val backdrop = LocalScreenBackdrop.current
+    val style = LocalUiThemeStyle.current
+    val dialogShape = remember { RoundedCornerShape(28.dp) }
+
+    var visible by remember(request) { mutableStateOf(false) }
+    LaunchedEffect(request) { visible = true }
+
+    val scale by animateFloatAsState(
+        targetValue = if (visible) 1f else 0.90f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f),
+        label = "dialogScale"
+    )
+    val alpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = 560f),
+        label = "dialogAlpha"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.50f * alpha))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        val cardMod = if (style == UiThemeStyle.LIQUID_GLASS && backdrop != null) {
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    this.alpha = alpha
+                }
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { dialogShape },
+                    effects = {
+                        vibrancy()
+                        blur(18.dp.toPx())
+                        lens(
+                            refractionHeight = 20.dp.toPx(),
+                            refractionAmount = 36.dp.toPx(),
+                            depthEffect = true,
+                            chromaticAberration = true
+                        )
+                    },
+                    onDrawSurface = {
+                        drawRect(Color(0xFF14181F).copy(alpha = 0.56f))
+                    }
+                )
+                .clip(dialogShape)
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.34f),
+                            Color.White.copy(alpha = 0.08f),
+                            palette.primary.copy(alpha = 0.24f)
+                        )
+                    ),
+                    shape = dialogShape
+                )
+        } else {
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    this.alpha = alpha
+                }
+                .clip(dialogShape)
+                .background(palette.surfaceHigh.copy(alpha = 0.96f))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), dialogShape)
+        }
+
+        Column(
+            modifier = cardMod
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .padding(horizontal = 22.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            Text(
+                text = request.title,
+                style = MaterialTheme.typography.headlineSmall,
+                color = Color.White
+            )
+
+            request.content()
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (request.dismissLabel != null) {
+                    SuvoGlassDialogButton(
+                        text = request.dismissLabel,
+                        primary = false,
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                SuvoGlassDialogButton(
+                    text = request.confirmLabel,
+                    primary = true,
+                    enabled = request.confirmEnabled(),
+                    onClick = request.onConfirm,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
     }
 }
 
@@ -1055,132 +1391,6 @@ private fun DraggableLiquidBottomSheet(
                 request.content()
             }
             Spacer(modifier = Modifier.height(8.dp))
-        }
-    }
-}
-
-
-@Composable
-private fun DraggableLiquidDialog(
-    request: OverlayDialogRequest,
-    onDismiss: () -> Unit
-) {
-    val palette = LocalDynamicPalette.current
-    val backdrop = LocalScreenBackdrop.current
-    val glassBlurEnabled = LocalLiquidGlassBlur.current
-    val style = LocalUiThemeStyle.current
-    val density = LocalDensity.current
-    val shape = remember { RoundedCornerShape(28.dp) }
-
-    var entered by remember(request) { mutableStateOf(false) }
-    var dragOffsetY by remember(request) { mutableFloatStateOf(0f) }
-    var isDragging by remember(request) { mutableStateOf(false) }
-    LaunchedEffect(request) { entered = true }
-
-    val animatedOffsetY by animateFloatAsState(
-        targetValue = if (!entered) with(density) { 80.dp.toPx() } else dragOffsetY,
-        animationSpec = if (isDragging) spring(stiffness = 2000f) else spring(dampingRatio = 0.82f, stiffness = 420f),
-        label = "dialogSlideY"
-    )
-    val enterScale by animateFloatAsState(
-        targetValue = if (entered) 1f else 0.92f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 380f),
-        label = "dialogScale"
-    )
-    val scrimAlpha by animateFloatAsState(
-        targetValue = if (entered) {
-            (1f - (kotlin.math.abs(dragOffsetY) / 480f).coerceIn(0f, 0.85f)) * 0.50f
-        } else 0f,
-        label = "dialogScrim"
-    )
-    val dismissThresholdPx = with(density) { 90.dp.toPx() }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = scrimAlpha))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        val panelMod = if (style == UiThemeStyle.LIQUID_GLASS && backdrop != null) {
-            Modifier
-                .fillMaxWidth(0.88f)
-                .graphicsLayer {
-                    translationY = animatedOffsetY
-                    scaleX = enterScale
-                    scaleY = enterScale
-                    alpha = (1f - (kotlin.math.abs(dragOffsetY) / 500f).coerceIn(0f, 0.6f)).coerceAtLeast(0.35f)
-                }
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shape = { shape },
-                    effects = {
-                        vibrancy()
-                        if (glassBlurEnabled) {
-                            blur(16.dp.toPx())
-                        }
-                        lens(
-                            refractionHeight = 18.dp.toPx(),
-                            refractionAmount = 36.dp.toPx(),
-                            depthEffect = true,
-                            chromaticAberration = true
-                        )
-                    },
-                    onDrawSurface = {
-                        drawRect(Color(0xFF0E0E13).copy(alpha = if (glassBlurEnabled) 0.50f else 0.32f))
-                    }
-                )
-                .clip(shape)
-        } else {
-            Modifier
-                .fillMaxWidth(0.88f)
-                .graphicsLayer {
-                    translationY = animatedOffsetY
-                    scaleX = enterScale
-                    scaleY = enterScale
-                }
-                .clip(shape)
-                .background(palette.surfaceHigh.copy(alpha = 0.96f))
-                .border(0.8.dp, Color.White.copy(alpha = 0.12f), shape)
-        }
-
-        Column(
-            modifier = panelMod
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {}
-                )
-                .pointerInput(request) {
-                    detectVerticalDragGestures(
-                        onDragStart = { isDragging = true },
-                        onVerticalDrag = { _, dragAmount ->
-                            dragOffsetY += dragAmount
-                        },
-                        onDragEnd = {
-                            isDragging = false
-                            if (kotlin.math.abs(dragOffsetY) > dismissThresholdPx) onDismiss()
-                            else dragOffsetY = 0f
-                        },
-                        onDragCancel = {
-                            isDragging = false
-                            dragOffsetY = 0f
-                        }
-                    )
-                }
-                .padding(horizontal = 20.dp, vertical = 22.dp)
-        ) {
-            Text(
-                text = request.title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            request.content()
         }
     }
 }
