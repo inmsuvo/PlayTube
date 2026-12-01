@@ -75,6 +75,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -165,6 +170,16 @@ fun PlayerScreen(
     var controlsLocked by remember { mutableStateOf(false) }
     var seekFeedback by remember { mutableStateOf<String?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var upNextGridMode by rememberSaveable { mutableStateOf(false) }
+
+    // Keep screen awake while watching video (allow sleep in Background Audio mode)
+    val hostView = LocalView.current
+    DisposableEffect(hostView, playback.isAudioOnlyMode) {
+        hostView.keepScreenOn = !playback.isAudioOnlyMode
+        onDispose {
+            hostView.keepScreenOn = false
+        }
+    }
 
     val animatedOffsetY by animateFloatAsState(
         targetValue = dragOffsetY,
@@ -172,6 +187,8 @@ fun PlayerScreen(
         label = "playerDragY"
     )
     val dragScale = (1f - (animatedOffsetY.coerceAtLeast(0f) / 1800f)).coerceIn(0.88f, 1f)
+    val dragUpProgress = ((-animatedOffsetY).coerceAtLeast(0f) / 180f).coerceIn(0f, 1f)
+    val videoUpScale = 1f + dragUpProgress * 0.10f
 
     LaunchedEffect(controlsVisible, playback.isPlaying) {
         if (controlsVisible && playback.isPlaying) {
@@ -222,6 +239,13 @@ fun PlayerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (isFullscreen) Modifier.fillMaxSize() else Modifier.aspectRatio(16f / 9f))
+                    .graphicsLayer {
+                        if (!isFullscreen && dragUpProgress > 0f) {
+                            scaleX = videoUpScale
+                            scaleY = videoUpScale
+                            translationY = animatedOffsetY * 0.18f
+                        }
+                    }
                     .background(Color.Black)
                     .pointerInput(controlsLocked) {
                         detectTapGestures(
@@ -245,8 +269,8 @@ fun PlayerScreen(
                             onVerticalDrag = { _, dragAmount ->
                                 if (controlsLocked) return@detectVerticalDragGestures
                                 totalDrag += dragAmount
-                                if (!isFullscreen && totalDrag > 0f) {
-                                    dragOffsetY = totalDrag.coerceAtMost(420f)
+                                if (!isFullscreen) {
+                                    dragOffsetY = totalDrag.coerceIn(-220f, 420f)
                                 }
                             },
                             onDragEnd = {
@@ -570,11 +594,72 @@ fun PlayerScreen(
                     }
 
                     item(key = "upnext_header") {
-                        Text("Up Next", style = MaterialTheme.typography.titleSmall, color = palette.primary)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Up Next", style = MaterialTheme.typography.titleSmall, color = palette.primary)
+                            SuvoGlassSurface(
+                                cornerRadius = PlayTubeTokens.PillRadius,
+                                useAmbientBackdrop = true,
+                                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
+                                onClick = { upNextGridMode = !upNextGridMode }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = if (upNextGridMode) Icons.Rounded.GridView else Icons.Rounded.ViewAgenda,
+                                        contentDescription = "Switch Up Next Layout",
+                                        tint = palette.primary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = if (upNextGridMode) "Grid" else "List",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.primary
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     if (playback.isRelatedLoading && playback.relatedVideos.isEmpty()) {
                         items(3) { ShimmerSkeletonBox(modifier = Modifier.fillMaxWidth().height(76.dp), cornerRadius = 18.dp) }
+                    } else if (upNextGridMode) {
+                        val pairs = playback.relatedVideos.chunked(2)
+                        items(pairs, key = { row -> "ug_${row.joinToString("_") { it.videoId }}" }) { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                pair.forEach { rel ->
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(G2SquircleShape(18.dp))
+                                            .background(palette.surfaceLow.copy(alpha = 0.80f))
+                                            .clickable { onPlayRelated(rel) }
+                                    ) {
+                                        AsyncImage(
+                                            model = rel.thumbnailUrl,
+                                            contentDescription = rel.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f)
+                                        )
+                                        Column(modifier = Modifier.padding(9.dp)) {
+                                            Text(rel.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            Spacer(modifier = Modifier.height(3.dp))
+                                            Text(rel.channelName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                                if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
                     } else {
                         items(playback.relatedVideos, key = { it.videoId }) { rel ->
                             Row(

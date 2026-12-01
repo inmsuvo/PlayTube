@@ -25,17 +25,6 @@
             android:launchMode="singleTask"
             android:resizeableActivity="true"
             android:supportsPictureInPicture="true">
-            
-             <meta-data
-        android:name="android.supports_size_changes"
-        android:value="true" />
-
-    <layout
-        android:defaultWidth="400dp"
-        android:defaultHeight="600dp"
-        android:minWidth="300dp"
-        android:minHeight="300dp" />
-        
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

@@ -70,6 +70,7 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     val playerController = app.playerController
 
     private var suggestionJob: Job? = null
+    private var activeHomeChip: FilterChipItem? = null
     private var jinaRecJob: Job? = null
     private var lastLlmRefreshMs: Long = 0L
     private var lastTelemetryFingerprint: String = ""
@@ -308,20 +309,26 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun refreshHome(chip: FilterChipItem? = null, isPullRefresh: Boolean = false) {
-        if (chip == null) refreshUsageRecommendations(isFirstLoad = !isPullRefresh && _homeState.value.recommendedVideos.isEmpty())
+        val targetChip = if (isPullRefresh) activeHomeChip else chip
+        if (!isPullRefresh) {
+            activeHomeChip = chip
+        }
+        if (targetChip == null || isPullRefresh) {
+            refreshUsageRecommendations(isFirstLoad = !isPullRefresh && _homeState.value.recommendedVideos.isEmpty())
+        }
         viewModelScope.launch {
             _homeState.value = _homeState.value.copy(
                 isLoading = !isPullRefresh && _homeState.value.videos.isEmpty(),
                 isRefreshing = isPullRefresh,
                 error = null,
-                selectedChipTitle = chip?.title ?: _homeState.value.selectedChipTitle
+                selectedChipTitle = targetChip?.title ?: _homeState.value.selectedChipTitle
             )
             runCatching {
-                val feed = repository.loadHomeFeed(chip = chip)
+                val feed = repository.loadHomeFeed(chip = targetChip)
                 val mergedChips = if (feed.chips.isNotEmpty()) feed.chips else _homeState.value.chips
                 _homeState.value = _homeState.value.copy(
                     chips = mergedChips,
-                    selectedChipTitle = chip?.title ?: mergedChips.firstOrNull { it.selected }?.title ?: mergedChips.firstOrNull()?.title,
+                    selectedChipTitle = targetChip?.title ?: mergedChips.firstOrNull { it.selected }?.title ?: mergedChips.firstOrNull()?.title,
                     videos = feed.videos,
                     continuationToken = feed.continuationToken,
                     isLoading = false,

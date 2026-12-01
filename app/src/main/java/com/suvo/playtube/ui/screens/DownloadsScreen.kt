@@ -114,7 +114,8 @@ fun DownloadsScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding(),
+                .statusBarsPadding()
+                .verticalFadingEdge(topFade = 24.dp, bottomFade = 40.dp),
             contentPadding = PaddingValues(
                 start = PlayTubeTokens.HorizontalPadding,
                 end = PlayTubeTokens.HorizontalPadding,

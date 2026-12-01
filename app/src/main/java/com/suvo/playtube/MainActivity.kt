@@ -2,6 +2,14 @@ package com.suvo.playtube
 
 import android.Manifest
 import android.app.PictureInPictureParams
+import androidx.core.content.ContextCompat
+import androidx.compose.runtime.LaunchedEffect
+import android.graphics.drawable.Icon
+import android.content.IntentFilter
+import android.content.Context
+import android.content.BroadcastReceiver
+import android.app.RemoteAction
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -101,6 +109,31 @@ class MainActivity : ComponentActivity() {
     private val viewModel: PlayTubeViewModel by viewModels()
     private var controllerFuture: ListenableFuture<MediaController>? = null
 
+    private val pipActionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                ACTION_PIP_AUDIO -> {
+                    viewModel.toggleAudioOnly(true)
+                    if (!viewModel.playbackState.value.isPlaying) {
+                        viewModel.playerController.togglePlayPause()
+                    }
+                    // Dismiss PiP cleanly while keeping background audio running
+                    moveTaskToBack(true)
+                }
+                ACTION_PIP_PLAY_PAUSE -> {
+                    viewModel.playerController.togglePlayPause()
+                    updatePipParamsIfInPip()
+                }
+                ACTION_PIP_HEART -> {
+                    viewModel.playbackState.value.currentVideo?.let { cur ->
+                        viewModel.toggleFavorite(cur)
+                    }
+                    updatePipParamsIfInPip()
+                }
+            }
+        }
+    }
+
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
@@ -119,6 +152,16 @@ class MainActivity : ComponentActivity() {
         }
 
         bindMediaSession()
+        ContextCompat.registerReceiver(
+            this,
+            pipActionReceiver,
+            IntentFilter().apply {
+                addAction(ACTION_PIP_AUDIO)
+                addAction(ACTION_PIP_PLAY_PAUSE)
+                addAction(ACTION_PIP_HEART)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         handleIncomingIntent(intent)
 
         setContent {
@@ -138,6 +181,9 @@ class MainActivity : ComponentActivity() {
             var isFullscreen by remember { mutableStateOf(false) }
             var selectedTab by remember { mutableIntStateOf(0) }
             val favoriteIds = remember(favorites) { favorites.map { it.videoId }.toSet() }
+            LaunchedEffect(playback.isPlaying, playback.currentVideo?.videoId, favoriteIds) {
+                updatePipParamsIfInPip()
+            }
             val overlayHost = remember { OverlayHostState() }
             val screenBackdrop = rememberLayerBackdrop {
                 drawRect(Color(0xFF0A0A0D))
@@ -437,20 +483,67 @@ class MainActivity : ComponentActivity() {
         controllerFuture = MediaController.Builder(this, token).buildAsync()
     }
 
+    private fun buildPipParams(): PictureInPictureParams {
+        val playback = viewModel.playbackState.value
+        val curId = playback.currentVideo?.videoId
+        val isFav = curId != null && viewModel.favorites.value.any { it.videoId == curId }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+
+        val audioAction = RemoteAction(
+            Icon.createWithResource(this, R.drawable.ic_pip_audio),
+            "Audio",
+            "Switch to background audio",
+            PendingIntent.getBroadcast(this, 701, Intent(ACTION_PIP_AUDIO).setPackage(packageName), flags)
+        )
+        val playPauseAction = RemoteAction(
+            Icon.createWithResource(this, if (playback.isPlaying) R.drawable.ic_pip_pause else R.drawable.ic_pip_play),
+            if (playback.isPlaying) "Pause" else "Play",
+            if (playback.isPlaying) "Pause playback" else "Resume playback",
+            PendingIntent.getBroadcast(this, 702, Intent(ACTION_PIP_PLAY_PAUSE).setPackage(packageName), flags)
+        )
+        val heartAction = RemoteAction(
+            Icon.createWithResource(this, if (isFav) R.drawable.ic_pip_heart_filled else R.drawable.ic_pip_heart_outline),
+            if (isFav) "Unfavorite" else "Favorite",
+            "Toggle favorite",
+            PendingIntent.getBroadcast(this, 703, Intent(ACTION_PIP_HEART).setPackage(packageName), flags)
+        )
+
+        return PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(16, 9))
+            .setActions(listOf(audioAction, playPauseAction, heartAction))
+            .build()
+    }
+
+    private fun updatePipParamsIfInPip() {
+        if (isInPictureInPictureMode) {
+            runCatching { setPictureInPictureParams(buildPipParams()) }
+        }
+    }
+
     private fun enterPipNow() {
-        enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
+        runCatching { enterPictureInPictureMode(buildPipParams()) }
     }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val settings = viewModel.settings.value
         val playback = viewModel.playbackState.value
-        if (settings.autoPipOnLeave && playback.isPlaying && !playback.isAudioOnlyMode) enterPipNow()
+        // Auto-PiP ONLY when leaving directly from the active Video Player screen (never from Home/Library/Settings)
+        if (settings.autoPipOnLeave && viewModel.isPlayerExpanded.value && playback.isPlaying && !playback.isAudioOnlyMode) {
+            enterPipNow()
+        }
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(pipActionReceiver) }
         controllerFuture?.let { MediaController.releaseFuture(it) }
         super.onDestroy()
+    }
+
+    companion object {
+        private const val ACTION_PIP_AUDIO = "com.suvo.playtube.PIP_AUDIO"
+        private const val ACTION_PIP_PLAY_PAUSE = "com.suvo.playtube.PIP_PLAY_PAUSE"
+        private const val ACTION_PIP_HEART = "com.suvo.playtube.PIP_HEART"
     }
 }
 
