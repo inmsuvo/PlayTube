@@ -64,6 +64,9 @@ class PlayTubePreferences(private val context: Context) {
             feedLayoutMode = runCatching {
                 FeedLayoutMode.valueOf(prefs[Keys.FEED_LAYOUT] ?: FeedLayoutMode.GRID.name)
             }.getOrDefault(FeedLayoutMode.GRID),
+            upNextLayoutMode = runCatching {
+                FeedLayoutMode.valueOf(prefs[Keys.UP_NEXT_LAYOUT] ?: FeedLayoutMode.LIST.name)
+            }.getOrDefault(FeedLayoutMode.LIST),
             dynamicThumbnailUi = prefs[Keys.DYNAMIC_THUMBNAIL] ?: true,
             liquidGlassBlur = prefs[Keys.LIQUID_GLASS_BLUR] ?: false,
             userDisplayName = prefs[Keys.USER_DISPLAY_NAME].orEmpty(),

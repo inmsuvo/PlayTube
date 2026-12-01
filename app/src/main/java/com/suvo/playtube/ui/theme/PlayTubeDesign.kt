@@ -105,6 +105,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import com.suvo.playtube.R
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -244,15 +246,34 @@ fun Modifier.topScrollFadingEdge(enabled: Boolean, edgeHeight: Dp = 26.dp): Modi
         }
 }
 
+private val OutfitSemiBoldFamily = FontFamily(
+    Font(R.font.outfit_semibold, FontWeight.SemiBold)
+)
+private val PlusJakartaMediumFamily = FontFamily(
+    Font(R.font.plus_jakarta_sans_medium, FontWeight.Medium)
+)
+private val ManropeRegularFamily = FontFamily(
+    Font(R.font.manrope_regular, FontWeight.Normal)
+)
+
+private val BaseM3Typography = Typography()
+
 private val PlayTubeTypography = Typography(
-    headlineSmall = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
-    titleMedium = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold, lineHeight = 24.sp),
-    titleSmall = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp),
-    bodyLarge = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Normal, lineHeight = 24.sp),
-    bodyMedium = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Normal, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Normal, lineHeight = 18.sp),
-    labelMedium = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
-    labelSmall = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    displayLarge = BaseM3Typography.displayLarge.copy(fontFamily = OutfitSemiBoldFamily, fontWeight = FontWeight.SemiBold),
+    displayMedium = BaseM3Typography.displayMedium.copy(fontFamily = OutfitSemiBoldFamily, fontWeight = FontWeight.SemiBold),
+    displaySmall = BaseM3Typography.displaySmall.copy(fontFamily = OutfitSemiBoldFamily, fontWeight = FontWeight.SemiBold),
+    headlineLarge = BaseM3Typography.headlineLarge.copy(fontFamily = OutfitSemiBoldFamily, fontWeight = FontWeight.SemiBold),
+    headlineMedium = BaseM3Typography.headlineMedium.copy(fontFamily = OutfitSemiBoldFamily, fontWeight = FontWeight.SemiBold),
+    headlineSmall = BaseM3Typography.headlineSmall.copy(fontFamily = OutfitSemiBoldFamily, fontWeight = FontWeight.SemiBold, fontSize = 23.sp),
+    titleLarge = BaseM3Typography.titleLarge.copy(fontFamily = OutfitSemiBoldFamily, fontWeight = FontWeight.SemiBold),
+    titleMedium = BaseM3Typography.titleMedium.copy(fontFamily = OutfitSemiBoldFamily, fontWeight = FontWeight.SemiBold, fontSize = 17.sp),
+    titleSmall = BaseM3Typography.titleSmall.copy(fontFamily = PlusJakartaMediumFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp),
+    bodyLarge = BaseM3Typography.bodyLarge.copy(fontFamily = PlusJakartaMediumFamily, fontWeight = FontWeight.Medium, fontSize = 15.sp),
+    bodyMedium = BaseM3Typography.bodyMedium.copy(fontFamily = PlusJakartaMediumFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp),
+    bodySmall = BaseM3Typography.bodySmall.copy(fontFamily = ManropeRegularFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp),
+    labelLarge = BaseM3Typography.labelLarge.copy(fontFamily = ManropeRegularFamily, fontWeight = FontWeight.Normal, fontSize = 13.sp),
+    labelMedium = BaseM3Typography.labelMedium.copy(fontFamily = ManropeRegularFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp),
+    labelSmall = BaseM3Typography.labelSmall.copy(fontFamily = ManropeRegularFamily, fontWeight = FontWeight.Normal, fontSize = 11.sp)
 )
 
 @Composable

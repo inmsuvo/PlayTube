@@ -31,6 +31,26 @@ jobs:
         with:
           gradle-version: '8.13'
 
+      - name: Download Google Fonts (Outfit, Plus Jakarta Sans, Manrope)
+        run: |
+          mkdir -p app/src/main/res/font
+          python3 - << 'PYEOF'
+          import re, urllib.request
+          fonts = [
+              ("Outfit:wght@600", "app/src/main/res/font/outfit_semibold.ttf"),
+              ("Plus+Jakarta+Sans:wght@500", "app/src/main/res/font/plus_jakarta_sans_medium.ttf"),
+              ("Manrope:wght@400", "app/src/main/res/font/manrope_regular.ttf"),
+          ]
+          for fam, out_path in fonts:
+              css_url = f"https://fonts.googleapis.com/css2?family={fam}"
+              req = urllib.request.Request(css_url, headers={"User-Agent": "curl/8.0"})
+              css = urllib.request.urlopen(req, timeout=20).read().decode("utf-8")
+              urls = re.findall(r"url\((https://[^)]+\.ttf)\)", css)
+              assert urls, f"No TTF URL found in CSS for {fam}: {css[:200]}"
+              urllib.request.urlretrieve(urls[-1], out_path)
+              print(f"Downloaded {out_path} from {urls[-1]}")
+          PYEOF
+
       - name: Build Release APK
         run: gradle assembleRelease --no-daemon
 
