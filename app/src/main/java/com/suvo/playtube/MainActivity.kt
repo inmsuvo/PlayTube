@@ -119,6 +119,7 @@ class MainActivity : ComponentActivity() {
         }
 
         bindMediaSession()
+        handleIncomingIntent(intent)
 
         setContent {
             val settings by viewModel.settings.collectAsState()
@@ -216,6 +217,7 @@ class MainActivity : ComponentActivity() {
                                         state = homeState,
                                         layoutMode = settings.feedLayoutMode,
                                         isSignedIn = settings.isSignedIn,
+                                        userAvatarUrl = settings.userAvatarUrl,
                                         favoriteIds = favoriteIds,
                                         onSelectChip = { viewModel.refreshHome(it) },
                                         onToggleLayout = {
@@ -365,6 +367,31 @@ class MainActivity : ComponentActivity() {
                             RootGlassSheetHost(host = overlayHost)
                         }
                     }
+                }
+            }
+        }
+    }
+
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val shared = intent.getStringExtra(Intent.EXTRA_TEXT)
+                if (!shared.isNullOrBlank()) {
+                    viewModel.openIncomingYoutubeLink(shared)
+                }
+            }
+            Intent.ACTION_VIEW -> {
+                val url = intent.dataString
+                if (!url.isNullOrBlank()) {
+                    viewModel.openIncomingYoutubeLink(url)
                 }
             }
         }

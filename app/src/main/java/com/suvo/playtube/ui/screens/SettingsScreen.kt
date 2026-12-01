@@ -44,7 +44,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import coil.compose.AsyncImage
 import androidx.compose.ui.unit.dp
 import com.suvo.playtube.data.model.AppSettings
 import com.suvo.playtube.data.model.UiThemeStyle
@@ -121,17 +123,26 @@ fun SettingsScreen(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AccountCircle,
-                                contentDescription = null,
-                                tint = palette.primary,
-                                modifier = Modifier.size(26.dp)
-                            )
+                            if (settings.isSignedIn && settings.userAvatarUrl.isNotBlank()) {
+                                AsyncImage(
+                                    model = settings.userAvatarUrl,
+                                    contentDescription = "Profile",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.AccountCircle,
+                                    contentDescription = null,
+                                    tint = palette.primary,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (settings.isSignedIn) "YouTube Connected" else "Guest Mode",
+                                text = if (settings.isSignedIn) settings.userDisplayName.ifBlank { "YouTube Connected" } else "Guest Mode",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = Color.White
                             )

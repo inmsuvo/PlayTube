@@ -88,6 +88,7 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
             repository.setCookie(initialSettings.youtubeCookie)
             refreshHome()
             if (initialSettings.isSignedIn) refreshYoutubePlaylists()
+            refreshUserProfile()
         }
     }
 
@@ -96,7 +97,65 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     fun addVideoToPlaylist(playlistId: String, video: VideoItem) = viewModelScope.launch { preferences.addVideoToPlaylist(playlistId, video) }
     fun deletePlaylist(playlistId: String) = viewModelScope.launch { preferences.deletePlaylist(playlistId) }
 
-    fun refreshYoutubePlaylists() {
+    fun refreshUserProfile() {
+        viewModelScope.launch {
+            val (name, avatar) = app.innerTubeClient.fetchAccountProfile()
+            if (!avatar.isNullOrBlank() || !name.isNullOrBlank()) {
+                preferences.setUserProfile(name.orEmpty(), avatar.orEmpty())
+            }
+        }
+    }
+
+    fun playVideoById(videoId: String) {
+        val cleanId = videoId.trim()
+        if (cleanId.isBlank()) return
+        val placeholder = VideoItem(
+            videoId = cleanId,
+            title = "Loading video...",
+            channelName = "YouTube",
+            thumbnailUrl = "https://i.ytimg.com/vi/$cleanId/hqdefault.jpg"
+        )
+        playVideo(placeholder, expandPlayer = true)
+    }
+
+    fun openIncomingYoutubeLink(rawInput: String) {
+        val text = rawInput.trim()
+        if (text.isBlank()) return
+        // Extract first URL from shared text if present
+        val urlMatch = Regex("""https?://\S+""").find(text)?.value ?: text
+
+        // 1. Video ID patterns: youtu.be/<id>, /watch?v=<id>, /shorts/<id>, /live/<id>, /embed/<id>, /v/<id>
+        val videoPatterns = listOf(
+            Regex("""(?:youtu\.be/|/shorts/|/live/|/embed/|/v/)([A-Za-z0-9_-]{11})"""),
+            Regex("""[?&]v=([A-Za-z0-9_-]{11})""")
+        )
+        for (pat in videoPatterns) {
+            val id = pat.find(urlMatch)?.groupValues?.getOrNull(1)
+            if (!id.isNullOrBlank()) {
+                playVideoById(id)
+                return
+            }
+        }
+
+        // 2. Playlist ID: ?list=... or &list=...
+        val listId = Regex("""[?&]list=([A-Za-z0-9_-]+)""").find(urlMatch)?.groupValues?.getOrNull(1)
+        if (!listId.isNullOrBlank()) {
+            playYoutubePlaylist(listId)
+            return
+        }
+
+        // 3. Search query URL: /results?search_query=...
+        val searchQ = Regex("""[?&]search_query=([^&#]+)""").find(urlMatch)?.groupValues?.getOrNull(1)
+        if (!searchQ.isNullOrBlank()) {
+            val decoded = runCatching { java.net.URLDecoder.decode(searchQ, "UTF-8") }.getOrDefault(searchQ)
+            toggleInlineSearch(true)
+            updateSearchQuery(decoded)
+            submitSearch(decoded)
+        }
+    }
+
+    fun refreshYoutubePlaylists()
+            refreshUserProfile() {
         viewModelScope.launch {
             _ytPlaylists.value = repository.loadYoutubePlaylists()
         }
@@ -167,6 +226,7 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
             _showWebSignIn.value = false
             refreshHome()
             refreshYoutubePlaylists()
+            refreshUserProfile()
         }
     }
 
@@ -264,12 +324,6 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun removeDownload(videoId: String) = PlayTubeDownloadHub.removeDownload(app, videoId)
-
-    fun startFloatingWindow() {
-        val intent = Intent(app, FloatingPlayerService::class.java)
-        app.startForegroundService(intent)
-        _isPlayerExpanded.value = false
-    }
 
     fun setUiStyle(style: UiThemeStyle) = viewModelScope.launch { preferences.setUiThemeStyle(style) }
     fun setFeedLayoutMode(mode: FeedLayoutMode) = viewModelScope.launch { preferences.setFeedLayoutMode(mode) }

@@ -100,6 +100,8 @@ data class AppSettings(
     val feedLayoutMode: FeedLayoutMode = FeedLayoutMode.GRID,
     val dynamicThumbnailUi: Boolean = true,
     val liquidGlassBlur: Boolean = false,
+    val userDisplayName: String = "",
+    val userAvatarUrl: String = "",
     val backgroundPlayEnabled: Boolean = true,
     val autoPipOnLeave: Boolean = true,
     val preferredQualityHeight: Int = 720,

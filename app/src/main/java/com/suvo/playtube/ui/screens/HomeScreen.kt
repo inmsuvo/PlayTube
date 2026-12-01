@@ -113,6 +113,7 @@ fun HomeScreen(
     state: HomeUiState,
     layoutMode: FeedLayoutMode,
     isSignedIn: Boolean,
+    userAvatarUrl: String = "",
     favoriteIds: Set<String>,
     onSelectChip: (FilterChipItem) -> Unit,
     onToggleLayout: () -> Unit,
@@ -478,11 +479,20 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     SuvoGlassIconButton(onClick = onOpenSignIn, useLiveBackdrop = true) {
-                        Icon(
-                            imageVector = Icons.Rounded.AccountCircle,
-                            contentDescription = "Account",
-                            tint = if (isSignedIn) palette.primary else MaterialTheme.colorScheme.onSurface
-                        )
+                        if (isSignedIn && userAvatarUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = userAvatarUrl,
+                                contentDescription = "Profile",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(30.dp).clip(CircleShape)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.AccountCircle,
+                                contentDescription = "Account",
+                                tint = if (isSignedIn) palette.primary else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                     Text("PlayTube", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
                     SuvoGlassIconButton(onClick = { onToggleSearch(true) }, useLiveBackdrop = true) {

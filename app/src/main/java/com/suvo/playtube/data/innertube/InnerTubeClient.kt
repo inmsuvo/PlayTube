@@ -153,6 +153,54 @@ class InnerTubeClient(
         includeAuth = false
     )
 
+
+    suspend fun fetchAccountProfile(): Pair<String?, String?> = withContext(Dispatchers.IO) {
+        if (cookie.isBlank()) return@withContext null to null
+        runCatching {
+            val root = postInnerTube(
+                endpoint = "account/account_menu",
+                payload = buildJsonObject {
+                    put("context", webContext())
+                },
+                includeAuth = true
+            )
+            var foundName: String? = null
+            var foundAvatar: String? = null
+
+            fun walk(el: kotlinx.serialization.json.JsonElement) {
+                when (el) {
+                    is JsonObject -> {
+                        val header = el["activeAccountHeaderRenderer"] as? JsonObject
+                        if (header != null) {
+                            val nameObj = header["accountName"] as? JsonObject
+                            foundName = nameObj?.get("simpleText")?.jsonPrimitive?.contentOrNull
+                                ?: (nameObj?.get("runs") as? JsonArray)
+                                    ?.firstOrNull()
+                                    ?.let { (it as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull }
+                            val thumbs = ((header["accountPhoto"] as? JsonObject)?.get("thumbnails") as? JsonArray)
+                            foundAvatar = thumbs?.lastOrNull()
+                                ?.let { (it as? JsonObject)?.get("url")?.jsonPrimitive?.contentOrNull }
+                            if (!foundAvatar.isNullOrBlank()) return
+                        }
+                        for (v in el.values) {
+                            if (!foundAvatar.isNullOrBlank()) return
+                            walk(v)
+                        }
+                    }
+                    is JsonArray -> {
+                        for (item in el) {
+                            if (!foundAvatar.isNullOrBlank()) return
+                            walk(item)
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+            walk(root)
+            foundName to foundAvatar
+        }.getOrDefault(null to null)
+    }
+
     suspend fun browseUserPlaylists(): JsonObject = postInnerTube(
         endpoint = "browse",
         payload = buildJsonObject {
