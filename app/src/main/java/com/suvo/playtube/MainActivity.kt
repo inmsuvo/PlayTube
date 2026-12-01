@@ -396,6 +396,8 @@ class MainActivity : ComponentActivity() {
                                         sleepState = sleepState,
                                         sleepManager = viewModel.playerController.sleepTimerManager,
                                         isFavorite = playback.currentVideo?.videoId in favoriteIds,
+                                        isSignedIn = settings.isSignedIn,
+                                        onOpenSignIn = { viewModel.openWebSignIn() },
                                         localPlaylists = localPlaylists,
                                         isFullscreen = isFullscreen,
                                         dynamicThumbnailUi = settings.dynamicThumbnailUi,

@@ -20,19 +20,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.border
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -85,36 +79,61 @@ fun DownloadsScreen(
 ) {
     val palette = LocalDynamicPalette.current
     val overlayHost = LocalOverlayHost.current
-    var showCreateDialog by remember { mutableStateOf(false) }
-    var renameTarget by remember { mutableStateOf<LocalPlaylist?>(null) }
     var expandedFavorites by remember { mutableStateOf(false) }
     var expandedPlaylistId by remember { mutableStateOf<String?>(null) }
 
-    val openCreateDialog: () -> Unit = { showCreateDialog = true }
-
-    if (showCreateDialog) {
-        LiquidNameDialog(
-            title = "New Playlist",
-            initialValue = "",
-            confirmLabel = "Create",
-            onConfirm = { name ->
-                if (name.isNotBlank()) onCreatePlaylist(name)
-                showCreateDialog = false
-            },
-            onDismiss = { showCreateDialog = false }
-        )
-    }
-    renameTarget?.let { pl ->
-        LiquidNameDialog(
-            title = "Rename Playlist",
-            initialValue = pl.name,
-            confirmLabel = "Save",
-            onConfirm = { name ->
-                if (name.isNotBlank()) onRenamePlaylist(pl.id, name)
-                renameTarget = null
-            },
-            onDismiss = { renameTarget = null }
-        )
+    val openCreateDialog: () -> Unit = {
+        overlayHost.showDialog("New Playlist") {
+            var name by remember { mutableStateOf("") }
+            SuvoGlassSurface(
+                cornerRadius = PlayTubeTokens.FieldRadius,
+                elevated = true,
+                useAmbientBackdrop = true,
+                modifier = Modifier.fillMaxWidth().height(52.dp)
+            ) {
+                Box(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
+                    if (name.isEmpty()) {
+                        Text("Playlist name...", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    BasicTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(palette.primary),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SuvoGlassSurface(
+                    cornerRadius = PlayTubeTokens.PillRadius,
+                    elevated = true,
+                    useAmbientBackdrop = true,
+                    liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
+                    onClick = { overlayHost.dismiss() },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleSmall, modifier = Modifier.align(Alignment.Center).padding(vertical = 14.dp))
+                }
+                SuvoGlassSurface(
+                    cornerRadius = PlayTubeTokens.PillRadius,
+                    elevated = true,
+                    useAmbientBackdrop = true,
+                    liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
+                    onClick = {
+                        if (name.isNotBlank()) {
+                            onCreatePlaylist(name)
+                            overlayHost.dismiss()
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("OK", color = palette.primary, style = MaterialTheme.typography.titleSmall, modifier = Modifier.align(Alignment.Center).padding(vertical = 14.dp))
+                }
+            }
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -144,16 +163,13 @@ fun DownloadsScreen(
                 }
             }
 
-            // Favorites Hero Card — tap expands list so you can browse without playing
+            // Favorites — expand to browse full list without playing
             item {
                 SuvoGlassSurface(
                     cornerRadius = PlayTubeTokens.CardRadius,
                     elevated = true,
                     liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                    onClick = {
-                        if (favorites.isEmpty()) return@SuvoGlassSurface
-                        expandedFavorites = !expandedFavorites
-                    },
+                    onClick = { if (favorites.isNotEmpty()) expandedFavorites = !expandedFavorites },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(modifier = Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -181,13 +197,12 @@ fun DownloadsScreen(
                     }
                 }
             }
-            if (expandedFavorites && favorites.isNotEmpty()) {
+            if (expandedFavorites) {
                 items(favorites, key = { "fav_${it.videoId}" }) { video ->
                     LibraryVideoRow(
                         video = video,
                         onPlay = { onPlayVideo(video) },
-                        onRemove = { onToggleFavorite(video) },
-                        removeLabel = "Remove from favorites"
+                        onRemove = { onToggleFavorite(video) }
                     )
                 }
             }
@@ -209,7 +224,7 @@ fun DownloadsScreen(
                 }
             }
 
-            // Custom Local Playlists — expand to browse / remove / rename
+            // Custom Local Playlists
             if (localPlaylists.isNotEmpty()) {
                 item { Text("Your Playlists", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground) }
                 items(localPlaylists, key = { it.id }) { pl ->
@@ -218,9 +233,7 @@ fun DownloadsScreen(
                         SuvoGlassSurface(
                             cornerRadius = PlayTubeTokens.RowRadius,
                             liquidStyle = LiquidStyle(pressScale = 3.dp, maxDragScale = 3.dp),
-                            onClick = {
-                                expandedPlaylistId = if (expanded) null else pl.id
-                            },
+                            onClick = { expandedPlaylistId = if (expanded) null else pl.id },
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -244,7 +257,56 @@ fun DownloadsScreen(
                                         Icon(Icons.Rounded.PlayArrow, contentDescription = "Play all", tint = palette.primary)
                                     }
                                 }
-                                IconButton(onClick = { renameTarget = pl }) {
+                                IconButton(onClick = {
+                                    overlayHost.showDialog("Rename Playlist") {
+                                        var name by remember { mutableStateOf(pl.name) }
+                                        SuvoGlassSurface(
+                                            cornerRadius = PlayTubeTokens.FieldRadius,
+                                            elevated = true,
+                                            useAmbientBackdrop = true,
+                                            modifier = Modifier.fillMaxWidth().height(52.dp)
+                                        ) {
+                                            Box(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
+                                                BasicTextField(
+                                                    value = name,
+                                                    onValueChange = { name = it },
+                                                    singleLine = true,
+                                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                                                    cursorBrush = SolidColor(palette.primary),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(16.dp))
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            SuvoGlassSurface(
+                                                cornerRadius = PlayTubeTokens.PillRadius,
+                                                elevated = true,
+                                                useAmbientBackdrop = true,
+                                                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
+                                                onClick = { overlayHost.dismiss() },
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleSmall, modifier = Modifier.align(Alignment.Center).padding(vertical = 14.dp))
+                                            }
+                                            SuvoGlassSurface(
+                                                cornerRadius = PlayTubeTokens.PillRadius,
+                                                elevated = true,
+                                                useAmbientBackdrop = true,
+                                                liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
+                                                onClick = {
+                                                    if (name.isNotBlank()) {
+                                                        onRenamePlaylist(pl.id, name)
+                                                        overlayHost.dismiss()
+                                                    }
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Text("Save", color = palette.primary, style = MaterialTheme.typography.titleSmall, modifier = Modifier.align(Alignment.Center).padding(vertical = 14.dp))
+                                            }
+                                        }
+                                    }
+                                }) {
                                     Icon(Icons.Rounded.Edit, contentDescription = "Rename", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 IconButton(onClick = { onDeletePlaylist(pl.id) }) {
@@ -252,13 +314,12 @@ fun DownloadsScreen(
                                 }
                             }
                         }
-                        if (expanded && pl.videos.isNotEmpty()) {
+                        if (expanded) {
                             pl.videos.forEach { video ->
                                 LibraryVideoRow(
                                     video = video,
                                     onPlay = { onPlayVideo(video) },
-                                    onRemove = { onRemoveFromPlaylist(pl.id, video.videoId) },
-                                    removeLabel = "Remove from playlist"
+                                    onRemove = { onRemoveFromPlaylist(pl.id, video.videoId) }
                                 )
                             }
                         }
@@ -360,12 +421,12 @@ fun DownloadsScreen(
     }
 }
 
+
 @Composable
 private fun LibraryVideoRow(
     video: VideoItem,
     onPlay: () -> Unit,
-    onRemove: () -> Unit,
-    removeLabel: String
+    onRemove: () -> Unit
 ) {
     val palette = LocalDynamicPalette.current
     Row(
@@ -386,122 +447,12 @@ private fun LibraryVideoRow(
         )
         Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                video.title,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                video.channelName,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
-            )
+            Text(video.title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(video.channelName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
         IconButton(onClick = onRemove) {
-            Icon(Icons.Rounded.Close, contentDescription = removeLabel, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(Icons.Rounded.Close, contentDescription = "Remove", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
-/**
- * Reusable liquid-glass name dialog (Create / Rename playlist, etc).
- * Dark frosted panel with Cancel + Confirm buttons that use liquid press/stretch.
- */
-@Composable
-fun LiquidNameDialog(
-    title: String,
-    initialValue: String,
-    confirmLabel: String,
-    onConfirm: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val palette = LocalDynamicPalette.current
-    var text by remember(initialValue) { mutableStateOf(initialValue) }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        SuvoGlassSurface(
-            cornerRadius = 28.dp,
-            elevated = true,
-            useAmbientBackdrop = true,
-            modifier = Modifier
-                .fillMaxWidth(0.88f)
-                .padding(horizontal = 12.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 22.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                SuvoGlassSurface(
-                    cornerRadius = PlayTubeTokens.FieldRadius,
-                    elevated = true,
-                    modifier = Modifier.fillMaxWidth().height(52.dp)
-                ) {
-                    Box(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        if (text.isEmpty()) {
-                            Text(
-                                "Name...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        BasicTextField(
-                            value = text,
-                            onValueChange = { text = it },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                            cursorBrush = SolidColor(palette.primary),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    SuvoGlassSurface(
-                        cornerRadius = PlayTubeTokens.PillRadius,
-                        elevated = true,
-                        liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                        onClick = onDismiss,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            "Cancel",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.align(Alignment.Center).padding(vertical = 14.dp)
-                        )
-                    }
-                    SuvoGlassSurface(
-                        cornerRadius = PlayTubeTokens.PillRadius,
-                        elevated = true,
-                        liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp),
-                        onClick = { onConfirm(text.trim()) },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            confirmLabel,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = palette.primary,
-                            modifier = Modifier.align(Alignment.Center).padding(vertical = 14.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}

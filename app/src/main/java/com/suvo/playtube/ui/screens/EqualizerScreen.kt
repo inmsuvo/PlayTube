@@ -52,7 +52,7 @@ import com.suvo.playtube.ui.theme.BeatGlowDriver
 import com.suvo.playtube.ui.theme.BeatGlowLayer
 import com.suvo.playtube.ui.theme.BeatGlowState
 import com.suvo.playtube.ui.theme.BlurredArtworkBackdrop
-import com.suvo.playtube.ui.theme.IosSlider
+import com.suvo.playtube.ui.theme.EqRotaryKnob
 import com.suvo.playtube.ui.theme.LocalAmbientBackdrop
 import com.suvo.playtube.ui.theme.LocalBeatGlow
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
@@ -64,15 +64,16 @@ import com.suvo.playtube.ui.theme.SuvoGlassIconButton
 import com.suvo.playtube.ui.theme.SuvoGlassSurface
 import com.suvo.playtube.ui.theme.SuvoLiquidToggle
 import com.suvo.playtube.ui.theme.rememberThumbnailDynamicPalette
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
-import androidx.lifecycle.Lifecycle
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
-import androidx.compose.ui.platform.LocalContext
 
 
 @Composable
@@ -93,8 +94,7 @@ fun EqualizerRoot(onBack: () -> Unit) {
         PackageManager.PERMISSION_GRANTED
     val beatActive = settings.beatSyncEnabled && micGranted && playback.isPlaying &&
         lifecycleState.isAtLeast(Lifecycle.State.STARTED)
-
-    androidx.compose.runtime.LaunchedEffect(beatActive, playback.currentVideo?.videoId) {
+    LaunchedEffect(beatActive, playback.currentVideo?.videoId) {
         app.playerController.beatAnalyzer.update(
             beatActive,
             app.playerController.exoPlayer.audioSessionId
@@ -245,12 +245,55 @@ private fun EqualizerContent(
         ) {
             Column(
                 modifier = Modifier.padding(18.dp).alpha(if (eq.enabled) 1f else 0.55f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                EffectSlider("Bass Boost", "${(eq.bass * 100).toInt()}%", eq.bass, 0f..1f) { touch(); controller.setBass(it) }
-                EffectSlider("Loudness", "+${"%.1f".format(eq.loudness * 9f)} dB", eq.loudness, 0f..1f) { touch(); controller.setLoudness(it) }
-                EffectSlider("Gain", formatDb(eq.preampDb) + " dB", eq.preampDb, -12f..12f) { touch(); controller.setPreamp(snap(it)) }
-                EffectSlider("Virtualizer", "${(eq.widen * 100).toInt()}%", eq.widen, 0f..1f) { touch(); controller.setWiden(it) }
+                // Rotary knobs replace the old buggy sliders
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    EqRotaryKnob(
+                        label = "Bass Boost",
+                        valueText = "${(eq.bass * 100).toInt()}%",
+                        value = eq.bass,
+                        valueRange = 0f..1f,
+                        onValueChange = { touch(); controller.setBass(it) },
+                        enabled = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    EqRotaryKnob(
+                        label = "Loudness",
+                        valueText = "+${"%.1f".format(eq.loudness * 9f)} dB",
+                        value = eq.loudness,
+                        valueRange = 0f..1f,
+                        onValueChange = { touch(); controller.setLoudness(it) },
+                        enabled = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    EqRotaryKnob(
+                        label = "Gain",
+                        valueText = formatDb(eq.preampDb) + " dB",
+                        value = eq.preampDb,
+                        valueRange = -12f..12f,
+                        onValueChange = { touch(); controller.setPreamp(snap(it)) },
+                        enabled = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    EqRotaryKnob(
+                        label = "Virtualizer",
+                        valueText = "${(eq.widen * 100).toInt()}%",
+                        value = eq.widen,
+                        valueRange = 0f..1f,
+                        onValueChange = { touch(); controller.setWiden(it) },
+                        enabled = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
@@ -283,29 +326,6 @@ private fun EqualizerContent(
                 modifier = Modifier.align(Alignment.Center).padding(vertical = 14.dp)
             )
         }
-    }
-}
-
-@Composable
-private fun EffectSlider(
-    title: String,
-    valueText: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    onChange: (Float) -> Unit
-) {
-    val palette = LocalDynamicPalette.current
-    Column {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f)
-            )
-            Text(valueText, style = MaterialTheme.typography.labelLarge, color = palette.primary)
-        }
-        IosSlider(value = value, onValueChange = onChange, valueRange = range)
     }
 }
 

@@ -1,5 +1,6 @@
 package com.suvo.playtube.ui.theme
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -13,10 +14,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +27,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -35,12 +38,16 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp as lerpDp
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Clean circular-thumb slider for Equalizer effect controls.
- * Thin track + accent fill + solid white circular thumb.
- * Press scales the thumb slightly; no lag / dual-element / stretch ghost circle.
+ * iOS 26 style slider: thin track with an accent fill and a white pill thumb. While touched the
+ * thumb turns into a translucent glass lens that grows, and stretches with finger speed
+ * (squash & stretch), then springs back when released.
+ *
+ * Use this for settings-type sliders (Equalizer, etc). The video seek bar keeps SuvoLiquidSlider.
  */
 @Composable
 fun IosSlider(
@@ -62,17 +69,22 @@ fun IosSlider(
 
     var widthPx by remember { mutableFloatStateOf(1f) }
     var pressed by remember { mutableStateOf(false) }
-    val press by animateFloatAsState(
-        targetValue = if (pressed) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.68f, stiffness = 420f),
-        label = "iosPress"
-    )
+    val press by animateFloatAsState(if (pressed) 1f else 0f, spring(0.62f, 380f), label = "iosPress")
 
     val insetPx = with(density) { INSET.toPx() }
     val trackW = (widthPx - insetPx * 2f).coerceAtLeast(1f)
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
     val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
-    val thumbCenterX = insetPx + fraction * trackW
+    val targetX = insetPx + fraction * trackW
+
+    // The thumb trails the finger slightly with a spring; the lag becomes the stretch.
+    val thumbX = remember { Animatable(targetX) }
+    LaunchedEffect(targetX, pressed) {
+        thumbX.animateTo(
+            targetX,
+            if (pressed) spring(dampingRatio = 0.72f, stiffness = 1100f) else spring(dampingRatio = 0.8f, stiffness = 520f)
+        )
+    }
 
     fun commit(x: Float) {
         val frac = ((x - insetPx) / trackW).coerceIn(0f, 1f)
@@ -86,12 +98,16 @@ fun IosSlider(
     }
 
     val accent = lerp(palette.primary, Color.White, 0.12f)
-    val thumbSize = 22.dp + (6.dp * press) // 22 → 28 on press
+    val stretchPx = abs(targetX - thumbX.value)
+    val stretchDp = with(density) { (stretchPx * 0.9f).toDp() }.coerceAtMost(30.dp)
+    val thumbW = lerpDp(38.dp, 58.dp, press) + stretchDp * press
+    val thumbH = lerpDp(24.dp, 34.dp, press)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .height(52.dp)
+            .alpha(if (enabled) 1f else 0.4f)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(enabled, valueRange, step) {
                 if (!enabled) return@pointerInput
@@ -106,7 +122,7 @@ fun IosSlider(
                             change.consume()
                         }
                     } else {
-                        // Tap without drag: jump to that spot
+                        // Plain tap (finger lifted without moving): jump to that spot.
                         val up = currentEvent.changes.firstOrNull { it.id == down.id }
                         if (up != null && !up.pressed && !up.isConsumed) commit(up.position.x)
                     }
@@ -116,63 +132,60 @@ fun IosSlider(
             },
         contentAlignment = Alignment.CenterStart
     ) {
-        // Track background
+        // Track
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = INSET)
-                .height(5.dp)
+                .height(6.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = if (enabled) 0.14f else 0.08f))
+                .background(Color.White.copy(alpha = 0.14f))
         )
-        // Filled portion up to thumb center
+        // Fill (ends at the thumb center)
         Box(
             modifier = Modifier
                 .offset(x = INSET)
-                .height(5.dp)
-                .width(with(density) { (thumbCenterX - insetPx).coerceAtLeast(0f).toDp() })
+                .height(6.dp)
+                .width(with(density) { (thumbX.value - insetPx).coerceAtLeast(0f).toDp() })
                 .clip(CircleShape)
-                .background(if (enabled) accent else accent.copy(alpha = 0.4f))
+                .background(accent)
         )
-        // Single circular thumb — no dual layers, no stretch ghost
+        // Thumb: white pill at rest, glass lens while pressed
         Box(
             modifier = Modifier
-                .offset {
-                    val half = with(density) { thumbSize.toPx() } / 2f
-                    androidx.compose.ui.unit.IntOffset(
-                        (thumbCenterX - half).roundToInt(),
-                        0
-                    )
-                }
-                .size(thumbSize)
-                .shadow(if (pressed) 6.dp else 3.dp, CircleShape)
-                .clip(CircleShape)
-                .background(
-                    if (pressed) {
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.White.copy(alpha = 0.95f),
-                                Color.White.copy(alpha = 0.82f)
+                .offset { androidx.compose.ui.unit.IntOffset((thumbX.value - with(density) { thumbW.toPx() } / 2f).roundToInt(), 0) }
+                .size(thumbW, thumbH)
+        ) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .alpha(1f - press)
+                    .shadow(4.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(Color(0xFFF2F2F5))
+            )
+            if (press > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .alpha(press)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.08f))
                             )
                         )
-                    } else {
-                        Brush.verticalGradient(
-                            listOf(Color(0xFFF8F8FA), Color(0xFFE8E8EC))
+                        .border(
+                            1.dp,
+                            Brush.verticalGradient(
+                                listOf(Color.White.copy(alpha = 0.75f), Color.White.copy(alpha = 0.25f))
+                            ),
+                            CircleShape
                         )
-                    }
                 )
-                .border(
-                    width = 0.8.dp,
-                    brush = Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.9f),
-                            Color.White.copy(alpha = 0.35f)
-                        )
-                    ),
-                    shape = CircleShape
-                )
-        )
+            }
+        }
     }
 }
 
-private val INSET = 14.dp
+private val INSET = 22.dp
