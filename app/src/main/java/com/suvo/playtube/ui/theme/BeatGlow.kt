@@ -149,9 +149,8 @@ private val blobs = listOf(
 @Composable
 fun BeatGlowLayer(modifier: Modifier = Modifier) {
     val state = LocalBeatGlow.current ?: return
-    val glassPerf = LocalGlassPerf.current
     val visible by remember(state) { derivedStateOf { state.intensity > 0.003f } }
-    if (!visible || glassPerf?.reducedGlassMode == true) return
+    if (!visible) return
 
     val palette = LocalDynamicPalette.current
     val colors = remember(palette.glow1, palette.glow2, palette.glow3, palette.glow4) {

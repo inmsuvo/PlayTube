@@ -100,9 +100,6 @@ import com.suvo.playtube.ui.theme.LocalDynamicPalette
 import com.suvo.playtube.ui.theme.LocalOverlayHost
 import com.suvo.playtube.ui.theme.LocalLiquidGlassBlur
 import com.suvo.playtube.ui.theme.LocalAmbientBackdrop
-import com.suvo.playtube.ui.theme.GlassFrameMonitor
-import com.suvo.playtube.ui.theme.GlassPerfController
-import com.suvo.playtube.ui.theme.LocalGlassPerf
 import com.suvo.playtube.ui.theme.LocalScreenBackdrop
 import com.suvo.playtube.ui.theme.LocalUiThemeStyle
 import com.suvo.playtube.ui.theme.OverlayHostState
@@ -264,11 +261,8 @@ class MainActivity : ComponentActivity() {
                 dynamicPalette = dynamicPalette,
                 dynamicEnabled = settings.dynamicThumbnailUi
             ) {
-                val glassPerf = remember { GlassPerfController() }
-                GlassFrameMonitor(glassPerf)
                 CompositionLocalProvider(
                     LocalScreenBackdrop provides screenBackdrop,
-                    LocalGlassPerf provides glassPerf,
                     LocalLiquidGlassBlur provides settings.liquidGlassBlur,
                     LocalOverlayHost provides overlayHost,
                     LocalBeatGlow provides beatGlow

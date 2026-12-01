@@ -86,6 +86,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -297,6 +298,26 @@ val LocalScreenBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 val LocalAmbientBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 val LocalLiquidGlassBlur = staticCompositionLocalOf { false }
 val LocalOverlayHost = staticCompositionLocalOf<OverlayHostState> { error("No OverlayHostState provided") }
+val LocalInsideGlass = compositionLocalOf { false }
+
+enum class LiquidGlassIntensity {
+    /** Full strength for large floating surfaces (top bar, bottom nav, mini player, sheets, dialogs). */
+    FULL,
+    /** Lighter liquid glass for scrolling list and grid items (Home, Search, Up Next, Library, comments, channels). */
+    ITEM
+}
+
+/**
+ * Single place to tune list/grid item liquid glass strength while keeping the real liquid glass look.
+ */
+object LiquidGlassTuning {
+    const val ITEM_STRENGTH: Float = 0.50f
+    val ITEM_BLUR_RADIUS: Dp = 6.dp
+    val ITEM_LENS_HEIGHT: Dp = 8.dp
+    val ITEM_LENS_AMOUNT: Dp = 14.dp
+    const val ITEM_DEPTH_EFFECT: Boolean = false
+    const val ITEM_CHROMATIC_ABERRATION: Boolean = false
+}
 
 class G2SquircleShape(private val radius: Dp) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
@@ -581,6 +602,7 @@ fun SuvoGlassSurface(
     elevated: Boolean = false,
     useLiveBackdrop: Boolean = false,
     useAmbientBackdrop: Boolean = false,
+    intensity: LiquidGlassIntensity = LiquidGlassIntensity.FULL,
     blurRadius: Dp = 4.dp,
     lensHeight: Dp = 16.dp,
     lensAmount: Dp = 32.dp,
@@ -590,14 +612,15 @@ fun SuvoGlassSurface(
 ) {
     val style = LocalUiThemeStyle.current
     val palette = LocalDynamicPalette.current
-    val backdrop = when {
+    val insideGlass = LocalInsideGlass.current
+    val backdrop = if (insideGlass) {
+        null
+    } else when {
         useLiveBackdrop -> LocalScreenBackdrop.current ?: LocalAmbientBackdrop.current
         useAmbientBackdrop -> LocalAmbientBackdrop.current ?: LocalScreenBackdrop.current
         else -> null
     }
     val glassBlurEnabled = LocalLiquidGlassBlur.current
-    val glassPerf = LocalGlassPerf.current
-    val useLightweightGlass = glassPerf?.useLightweightGlass == true
     val view = LocalView.current
     val needsHighlight = liquidStyle != null && style == UiThemeStyle.LIQUID_GLASS
     val scope = rememberCoroutineScope()
@@ -621,7 +644,45 @@ fun SuvoGlassSurface(
             .then(hl.gestureModifier)
     } else Modifier
 
-    if (style == UiThemeStyle.LIQUID_GLASS && backdrop != null && !useLightweightGlass) {
+    // No glass on top of glass: anything inside an outer glass surface draws a clean plain surface
+    // with the same shape, size, press feedback, and cheap drag-stretch, skipping all glass shaders.
+    if (insideGlass && style == UiThemeStyle.LIQUID_GLASS) {
+        val plainTint = when {
+            elevated -> Color.White.copy(alpha = 0.13f)
+            onClick != null -> Color.White.copy(alpha = 0.06f)
+            else -> Color.White.copy(alpha = 0.05f)
+        }
+        Box(
+            modifier = modifier
+                .then(pressMod)
+                .clip(shape)
+                .background(plainTint)
+                .then(if (liquidStyle != null && hl != null) hl.glowModifier(liquidStyle.glow) else Modifier)
+                .then(clickMod),
+            content = content
+        )
+    } else if (style == UiThemeStyle.LIQUID_GLASS && backdrop != null) {
+        val isItem = intensity == LiquidGlassIntensity.ITEM
+        val strength = LiquidGlassTuning.ITEM_STRENGTH.coerceIn(0.15f, 1f)
+        val effBlur = if (isItem) LiquidGlassTuning.ITEM_BLUR_RADIUS * strength else blurRadius.coerceAtLeast(10.dp)
+        val effLensH = if (isItem) LiquidGlassTuning.ITEM_LENS_HEIGHT * strength else lensHeight
+        val effLensA = if (isItem) LiquidGlassTuning.ITEM_LENS_AMOUNT * strength else lensAmount
+        val effDepth = if (isItem) LiquidGlassTuning.ITEM_DEPTH_EFFECT else true
+        val effChromatic = if (isItem) LiquidGlassTuning.ITEM_CHROMATIC_ABERRATION else true
+        val tintAlpha = if (isItem) {
+            if (glassBlurEnabled) {
+                if (elevated) 0.24f else 0.18f
+            } else {
+                if (elevated) 0.14f else 0.10f
+            }
+        } else {
+            if (glassBlurEnabled) {
+                if (elevated) 0.28f else 0.20f
+            } else {
+                if (elevated) 0.14f else 0.10f
+            }
+        }
+
         Box(
             modifier = modifier
                 .then(pressMod)
@@ -629,39 +690,33 @@ fun SuvoGlassSurface(
                     backdrop = backdrop,
                     shape = { backdropShape },
                     effects = {
-                        vibrancy()
+                        if (!isItem) {
+                            vibrancy()
+                        }
                         if (glassBlurEnabled) {
-                            blur((blurRadius.coerceAtLeast(10.dp)).toPx())
+                            blur(effBlur.toPx())
                         }
                         lens(
-                            refractionHeight = lensHeight.toPx(),
-                            refractionAmount = lensAmount.toPx(),
-                            depthEffect = true,
-                            chromaticAberration = true
+                            refractionHeight = effLensH.toPx(),
+                            refractionAmount = effLensA.toPx(),
+                            depthEffect = effDepth,
+                            chromaticAberration = effChromatic
                         )
                     },
                     onDrawSurface = {
-                        drawRect(
-                            Color.Black.copy(
-                                alpha = if (glassBlurEnabled) {
-                                    if (elevated) 0.28f else 0.20f
-                                } else {
-                                    if (elevated) 0.14f else 0.10f
-                                }
-                            )
-                        )
+                        drawRect(Color.Black.copy(alpha = tintAlpha))
                     }
                 )
-                .clip(backdropShape)
-                .then(if (liquidStyle != null && hl != null) hl.glowModifier(liquidStyle.glow) else Modifier)
-                .then(clickMod),
-            content = content
-        )
+                .then(if (liquidStyle != null && hl != null) Modifier.clip(backdropShape).then(hl.glowModifier(liquidStyle.glow)) else Modifier)
+                .then(clickMod)
+        ) {
+            CompositionLocalProvider(LocalInsideGlass provides true) {
+                content()
+            }
+        }
     } else if (style == UiThemeStyle.LIQUID_GLASS) {
-        // Lightweight liquid glass: cached translucent gradient + subtle top specular highlight + luminous rim border.
-        // Zero live blur / RenderEffect / per-frame allocations — looks identical while scrolling at 60-120fps.
-        val topColor = if (elevated) Color.White.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.09f)
-        val bottomColor = if (elevated) palette.surfaceHigh.copy(alpha = 0.80f) else palette.surfaceLow.copy(alpha = 0.76f)
+        val topColor = if (elevated) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.08f)
+        val bottomColor = if (elevated) palette.surfaceHigh.copy(alpha = 0.78f) else palette.surfaceLow.copy(alpha = 0.74f)
         val rimBrush = remember(palette.primary) {
             Brush.linearGradient(
                 listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.08f), palette.primary.copy(alpha = 0.28f))
@@ -673,20 +728,16 @@ fun SuvoGlassSurface(
                 .clip(shape)
                 .drawWithCache {
                     val bgBrush = Brush.verticalGradient(listOf(topColor, bottomColor))
-                    val specularBrush = Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = if (elevated) 0.10f else 0.06f),
-                        0.32f to Color.Transparent
-                    )
-                    onDrawBehind {
-                        drawRect(bgBrush)
-                        drawRect(specularBrush)
-                    }
+                    onDrawBehind { drawRect(bgBrush) }
                 }
                 .border(0.9.dp, rimBrush, shape)
                 .then(if (liquidStyle != null && hl != null) hl.glowModifier(liquidStyle.glow) else Modifier)
-                .then(clickMod),
-            content = content
-        )
+                .then(clickMod)
+        ) {
+            CompositionLocalProvider(LocalInsideGlass provides true) {
+                content()
+            }
+        }
     } else {
         val fill = if (elevated) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
         Box(modifier = modifier.clip(shape).background(fill).then(clickMod), content = content)
@@ -736,7 +787,7 @@ fun LiquidIconButton(
             cornerRadius = PlayTubeTokens.PillRadius,
             elevated = active || size >= 40.dp,
             useLiveBackdrop = useLiveBackdrop,
-            useAmbientBackdrop = false,
+            useAmbientBackdrop = !useLiveBackdrop,
             blurRadius = 6.dp,
             lensHeight = 6.dp,
             lensAmount = 18.dp,
@@ -789,7 +840,7 @@ fun LiquidPillButton(
         cornerRadius = cornerRadius,
         elevated = active,
         useLiveBackdrop = useLiveBackdrop,
-        useAmbientBackdrop = false,
+        useAmbientBackdrop = !useLiveBackdrop,
         liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp, damping = 0.05f, glow = true),
         onClick = {
             if (onAnchoredClick != null) onAnchoredClick(anchor) else onClick()
@@ -834,7 +885,7 @@ fun LiquidChip(
         cornerRadius = PlayTubeTokens.PillRadius,
         elevated = selected,
         useLiveBackdrop = useLiveBackdrop,
-        useAmbientBackdrop = false,
+        useAmbientBackdrop = !useLiveBackdrop,
         liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp, damping = 0.05f, glow = true),
         onClick = onClick
     ) {
@@ -862,7 +913,8 @@ fun LiquidListItemContainer(
         cornerRadius = cornerRadius,
         elevated = elevated,
         useLiveBackdrop = false,
-        useAmbientBackdrop = false,
+        useAmbientBackdrop = true,
+        intensity = LiquidGlassIntensity.ITEM,
         liquidStyle = liquidStyle,
         onClick = onClick,
         content = content
@@ -1269,7 +1321,9 @@ private fun LiquidGlassDialogOverlay(
                 color = Color.White
             )
 
-            request.content()
+            CompositionLocalProvider(LocalInsideGlass provides true) {
+                request.content()
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1471,8 +1525,7 @@ private fun DraggableLiquidBottomSheet(
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter
     ) {
-        val reducedGlass = LocalGlassPerf.current?.reducedGlassMode == true
-        val sheetMod = if (style == UiThemeStyle.LIQUID_GLASS && backdrop != null && !reducedGlass) {
+        val sheetMod = if (style == UiThemeStyle.LIQUID_GLASS && backdrop != null) {
             Modifier
                 .fillMaxWidth()
                 .offset { IntOffset(0, animatedOffsetY.roundToInt().coerceAtLeast(0)) }
@@ -1548,7 +1601,9 @@ private fun DraggableLiquidBottomSheet(
                         .verticalFadingEdge(topFade = 12.dp, bottomFade = 18.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
-                    request.content()
+                    CompositionLocalProvider(LocalInsideGlass provides true) {
+                request.content()
+            }
                 }
             } else {
                 Column(
@@ -1556,7 +1611,9 @@ private fun DraggableLiquidBottomSheet(
                         .fillMaxWidth()
                         .heightIn(max = 480.dp)
                 ) {
-                    request.content()
+                    CompositionLocalProvider(LocalInsideGlass provides true) {
+                request.content()
+            }
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
