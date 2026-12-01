@@ -101,6 +101,7 @@ data class AppSettings(
     val upNextLayoutMode: FeedLayoutMode = FeedLayoutMode.LIST,
     val dynamicThumbnailUi: Boolean = true,
     val liquidGlassBlur: Boolean = false,
+    val beatSyncEnabled: Boolean = false,
     val userDisplayName: String = "",
     val userAvatarUrl: String = "",
     val backgroundPlayEnabled: Boolean = true,

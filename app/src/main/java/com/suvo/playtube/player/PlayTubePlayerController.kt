@@ -66,6 +66,8 @@ class PlayTubePlayerController(
     private val manualQueue = ArrayDeque<VideoItem>()
 
     val equalizerController = EqualizerController()
+    val beatSyncEngine = BeatSyncEngine(scope)
+    val beatSyncFrame: StateFlow<BeatSyncFrame> = beatSyncEngine.frame
     var onWatchProgress: ((VideoItem, Long, Long) -> Unit)? = null
     private var telemetryTickCount = 0
 
@@ -418,6 +420,7 @@ class PlayTubePlayerController(
 
     fun release() {
         sleepTimerManager.cancel()
+        beatSyncEngine.stopAll()
         equalizerController.release()
         exoPlayer.release()
     }

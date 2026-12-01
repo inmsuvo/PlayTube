@@ -92,6 +92,7 @@ import com.suvo.playtube.ui.theme.G2SquircleShape
 import com.suvo.playtube.ui.theme.LiquidStyle
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
 import com.suvo.playtube.ui.theme.LocalOverlayHost
+import com.suvo.playtube.ui.theme.LocalBeatSyncFrame
 import com.suvo.playtube.ui.theme.LocalLiquidGlassBlur
 import com.suvo.playtube.ui.theme.LocalAmbientBackdrop
 import com.suvo.playtube.ui.theme.LocalScreenBackdrop
@@ -168,6 +169,16 @@ class MainActivity : ComponentActivity() {
             val settings by viewModel.settings.collectAsState()
             val homeState by viewModel.homeState.collectAsState()
             val playback by viewModel.playbackState.collectAsState()
+            val beatSyncFrame by viewModel.playerController.beatSyncFrame.collectAsState()
+            LaunchedEffect(settings.beatSyncEnabled, playback.isPlaying, playback.currentVideo?.videoId) {
+                viewModel.playerController.beatSyncEngine.update(
+                    enabled = settings.beatSyncEnabled,
+                    isPlaying = playback.isPlaying,
+                    audioSessionId = viewModel.playerController.exoPlayer.audioSessionId,
+                    positionMsProvider = { viewModel.playerController.exoPlayer.currentPosition },
+                    speedProvider = { viewModel.playerController.exoPlayer.playbackParameters.speed }
+                )
+            }
             val eqState by viewModel.equalizerState.collectAsState()
             val sleepState by viewModel.sleepTimerState.collectAsState()
             val downloads by viewModel.downloads.collectAsState()
@@ -227,6 +238,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalScreenBackdrop provides screenBackdrop,
                     LocalLiquidGlassBlur provides settings.liquidGlassBlur,
+                    LocalBeatSyncFrame provides beatSyncFrame,
                     LocalOverlayHost provides overlayHost
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
@@ -305,6 +317,7 @@ class MainActivity : ComponentActivity() {
                                         onSelectUiStyle = viewModel::setUiStyle,
                                         onToggleDynamicTheme = viewModel::setDynamicThumbnailUi,
                                         onToggleLiquidGlassBlur = viewModel::setLiquidGlassBlur,
+                                        onToggleBeatSync = viewModel::setBeatSyncEnabled,
                                         onToggleBackgroundPlay = viewModel::setBackgroundPlay,
                                         onToggleAutoPip = viewModel::setAutoPip,
                                         onSelectQuality = viewModel::setPreferredQuality

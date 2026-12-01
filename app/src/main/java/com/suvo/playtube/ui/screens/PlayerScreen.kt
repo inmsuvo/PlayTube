@@ -118,6 +118,7 @@ import com.suvo.playtube.player.SleepTimerManager
 import com.suvo.playtube.player.SleepTimerState
 import com.suvo.playtube.ui.theme.G2SquircleShape
 import com.suvo.playtube.ui.theme.LiquidStyle
+import com.suvo.playtube.ui.theme.LocalBeatSyncFrame
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
 import com.suvo.playtube.ui.theme.PlayTubeTokens
 import com.suvo.playtube.ui.theme.ShimmerSkeletonBox
@@ -312,9 +313,62 @@ fun PlayerScreen(
                 }
                 Box(modifier = Modifier.fillMaxSize().layerBackdrop(videoBackdrop)) {
                     if (playback.isAudioOnlyMode) {
-                        AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                        Box(modifier = Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
-                            Text("Background Audio Mode", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                        val beat = LocalBeatSyncFrame.current
+                        val artPulse by animateFloatAsState(
+                            targetValue = if (beat.active && playback.isPlaying) 1f + beat.bassLevel * 0.05f else 1f,
+                            animationSpec = spring(dampingRatio = 0.72f, stiffness = 480f),
+                            label = "bgArtPulse"
+                        )
+                        AsyncImage(
+                            model = video.thumbnailUrl,
+                            contentDescription = video.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { scaleX = artPulse; scaleY = artPulse }
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color(0x88000000), Color(0xBB000000))
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text("Background Audio Mode", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                                if (beat.active) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.Bottom,
+                                        modifier = Modifier.height(38.dp)
+                                    ) {
+                                        beat.bands.forEachIndexed { idx, level ->
+                                            val barH by animateFloatAsState(
+                                                targetValue = if (playback.isPlaying) (6f + level * 32f) else 6f,
+                                                animationSpec = spring(dampingRatio = 0.7f, stiffness = 520f),
+                                                label = "eqBar_$idx"
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(6.dp)
+                                                    .height(barH.dp)
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(
+                                                        Brush.verticalGradient(
+                                                            listOf(Color.White, palette.primary)
+                                                        )
+                                                    )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     } else {
                         AndroidView(
@@ -910,11 +964,20 @@ fun MiniPlayerBar(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(modifier = Modifier.weight(1f).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                val miniBeat = LocalBeatSyncFrame.current
+                val thumbPulse by animateFloatAsState(
+                    targetValue = if (miniBeat.active && playback.isPlaying) 1f + miniBeat.bassLevel * 0.05f else 1f,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 480f),
+                    label = "miniThumbPulse"
+                )
                 AsyncImage(
                     model = video.thumbnailUrl,
                     contentDescription = video.title,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(width = 62.dp, height = 38.dp).clip(G2SquircleShape(10.dp))
+                    modifier = Modifier
+                        .size(width = 62.dp, height = 38.dp)
+                        .graphicsLayer { scaleX = thumbPulse; scaleY = thumbPulse }
+                        .clip(G2SquircleShape(10.dp))
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -931,7 +994,30 @@ fun MiniPlayerBar(
                     Icon(Icons.Rounded.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 }
             }
-            Box(modifier = Modifier.fillMaxWidth(progress).height(2.5.dp).background(palette.primary))
+            val barBeat = LocalBeatSyncFrame.current
+            val barGlowAlpha by animateFloatAsState(
+                targetValue = if (barBeat.active && playback.isPlaying) (0.20f + barBeat.bassLevel * 0.65f).coerceIn(0f, 0.85f) else 0f,
+                animationSpec = spring(dampingRatio = 0.8f, stiffness = 500f),
+                label = "miniBarGlow"
+            )
+            if (barGlowAlpha > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress)
+                        .height(3.5.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    palette.primary.copy(alpha = barGlowAlpha),
+                                    Color.White.copy(alpha = barGlowAlpha * 0.9f),
+                                    palette.primary
+                                )
+                            )
+                        )
+                )
+            } else {
+                Box(modifier = Modifier.fillMaxWidth(progress).height(2.5.dp).background(palette.primary))
+            }
         }
     }
 }

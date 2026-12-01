@@ -122,6 +122,7 @@ import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.suvo.playtube.data.model.UiThemeStyle
+import com.suvo.playtube.player.BeatSyncFrame
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -203,6 +204,7 @@ val LocalDynamicPalette = staticCompositionLocalOf { DynamicPaletteColors() }
 val LocalScreenBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 val LocalAmbientBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 val LocalLiquidGlassBlur = staticCompositionLocalOf { false }
+val LocalBeatSyncFrame = staticCompositionLocalOf { BeatSyncFrame() }
 val LocalOverlayHost = staticCompositionLocalOf<OverlayHostState> { error("No OverlayHostState provided") }
 
 class G2SquircleShape(private val radius: Dp) : Shape {
@@ -365,19 +367,40 @@ fun BlurredArtworkBackdrop(
                 )
             }
         }
+        val beatFrame = LocalBeatSyncFrame.current
+        val beatGlowAlpha by animateFloatAsState(
+            targetValue = if (beatFrame.active) (beatFrame.bassLevel * 0.26f).coerceIn(0f, 0.28f) else 0f,
+            animationSpec = spring(dampingRatio = 0.85f, stiffness = 500f),
+            label = "ambientBeatGlow"
+        )
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            palette.ambientTop.copy(alpha = 0.55f),
-                            palette.background.copy(alpha = 0.78f),
+                            palette.ambientTop.copy(alpha = (0.56f - beatGlowAlpha * 0.45f).coerceIn(0.32f, 0.56f)),
+                            palette.background.copy(alpha = (0.72f - beatGlowAlpha * 0.35f).coerceIn(0.50f, 0.72f)),
                             palette.background.copy(alpha = 0.94f)
                         )
                     )
                 )
         )
+        if (beatGlowAlpha > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                palette.primary.copy(alpha = beatGlowAlpha),
+                                palette.primaryContainer.copy(alpha = beatGlowAlpha * 0.45f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+        }
     }
 }
 

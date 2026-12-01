@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.HighQuality
@@ -66,6 +67,7 @@ fun SettingsScreen(
     onSelectUiStyle: (UiThemeStyle) -> Unit,
     onToggleDynamicTheme: (Boolean) -> Unit,
     onToggleLiquidGlassBlur: (Boolean) -> Unit,
+    onToggleBeatSync: (Boolean) -> Unit,
     onToggleBackgroundPlay: (Boolean) -> Unit,
     onToggleAutoPip: (Boolean) -> Unit,
     onSelectQuality: (Int) -> Unit
@@ -229,6 +231,19 @@ fun SettingsScreen(
                         subtitle = "Ambient artwork backdrop & adaptive colors",
                         checked = settings.dynamicThumbnailUi,
                         onCheckedChange = onToggleDynamicTheme
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    ModernToggleRow(
+                        icon = Icons.Rounded.GraphicEq,
+                        iconBg = Color(0xFFFF5F6D),
+                        title = "Beat Sync Animation",
+                        subtitle = "Pulse and glow with the music",
+                        checked = settings.beatSyncEnabled,
+                        onCheckedChange = onToggleBeatSync
                     )
                 }
             }
