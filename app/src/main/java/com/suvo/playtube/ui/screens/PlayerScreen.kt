@@ -49,6 +49,11 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import android.app.Activity
+import android.content.Context
+import android.media.AudioManager
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
@@ -193,6 +198,8 @@ fun PlayerScreen(
     onToggleCommentReplies: (CommentItem) -> Unit = {},
     onToggleLikeComment: (CommentItem) -> Unit = {},
     onPostComment: (String) -> Unit = {},
+    onLoadLyrics: () -> Unit = {},
+    onClearSponsorToast: () -> Unit = {},
     onPlayRelated: (VideoItem) -> Unit
 ) {
     val overlayHost = LocalOverlayHost.current
@@ -201,6 +208,20 @@ fun PlayerScreen(
     val palette = LocalDynamicPalette.current
     val video = playback.currentVideo ?: return
     val latestCommentsState by rememberUpdatedState(commentsState)
+    val latestPlayback by rememberUpdatedState(playback)
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+    var isHolding2x by remember { mutableStateOf(false) }
+    var speedBeforeHold by remember { mutableFloatStateOf(1f) }
+    LaunchedEffect(playback.lastSkippedSponsorLabel) {
+        val label = playback.lastSkippedSponsorLabel
+        if (!label.isNullOrBlank()) {
+            seekFeedback = label
+            kotlinx.coroutines.delay(2000L)
+            onClearSponsorToast()
+        }
+    }
     LaunchedEffect(video.videoId) {
         onLoadComments(video.videoId)
     }
@@ -302,6 +323,22 @@ fun PlayerScreen(
                     .pointerInput(controlsLocked) {
                         detectTapGestures(
                             onTap = { controlsVisible = !controlsVisible },
+                            onPress = {
+                                tryAwaitRelease()
+                                if (isHolding2x) {
+                                    isHolding2x = false
+                                    onSelectSpeed(speedBeforeHold)
+                                    seekFeedback = null
+                                }
+                            },
+                            onLongPress = {
+                                if (!controlsLocked) {
+                                    speedBeforeHold = latestPlayback.playbackSpeed
+                                    isHolding2x = true
+                                    onSelectSpeed(2.0f)
+                                    seekFeedback = "2.0x ▶▶"
+                                }
+                            },
                             onDoubleTap = { offset ->
                                 if (controlsLocked) return@detectTapGestures
                                 if (offset.x < size.width / 2f) {
@@ -316,19 +353,62 @@ fun PlayerScreen(
                     }
                     .pointerInput(isFullscreen, controlsLocked) {
                         var totalDrag = 0f
+                        var dragZone = 0 // 0 = center, 1 = left brightness, 2 = right volume
+                        var startBrightness = 0.5f
+                        var startVolFrac = 0.5f
                         detectVerticalDragGestures(
-                            onDragStart = { totalDrag = 0f },
+                            onDragStart = { startOffset ->
+                                totalDrag = 0f
+                                dragZone = if (isFullscreen && size.width > 0) {
+                                    when {
+                                        startOffset.x < size.width * 0.30f -> 1
+                                        startOffset.x > size.width * 0.70f -> 2
+                                        else -> 0
+                                    }
+                                } else 0
+                                if (dragZone == 1 && activity != null) {
+                                    val cur = activity.window.attributes.screenBrightness
+                                    startBrightness = if (cur in 0f..1f) cur else 0.5f
+                                } else if (dragZone == 2 && audioManager != null) {
+                                    val maxV = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                    val curV = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                                    startVolFrac = curV.toFloat() / maxV.toFloat()
+                                }
+                            },
                             onVerticalDrag = { _, dragAmount ->
                                 if (controlsLocked) return@detectVerticalDragGestures
                                 totalDrag += dragAmount
-                                if (!isFullscreen) {
-                                    dragOffsetY = totalDrag.coerceIn(-220f, 420f)
-                                } else if (totalDrag > 0f) {
-                                    dragOffsetY = totalDrag.coerceIn(0f, 340f)
+                                when (dragZone) {
+                                    1 -> {
+                                        val h = size.height.toFloat().coerceAtLeast(300f)
+                                        val nextB = (startBrightness - totalDrag / h).coerceIn(0.05f, 1f)
+                                        activity?.window?.let { win ->
+                                            val lp = win.attributes
+                                            lp.screenBrightness = nextB
+                                            win.attributes = lp
+                                        }
+                                        seekFeedback = "Brightness ${(nextB * 100).toInt()}%"
+                                    }
+                                    2 -> {
+                                        val h = size.height.toFloat().coerceAtLeast(300f)
+                                        val nextV = (startVolFrac - totalDrag / h).coerceIn(0f, 1f)
+                                        audioManager?.let { am ->
+                                            val maxV = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                            am.setStreamVolume(AudioManager.STREAM_MUSIC, (nextV * maxV).toInt(), 0)
+                                        }
+                                        seekFeedback = "Volume ${(nextV * 100).toInt()}%"
+                                    }
+                                    else -> {
+                                        if (!isFullscreen) {
+                                            dragOffsetY = totalDrag.coerceIn(-220f, 420f)
+                                        } else if (totalDrag > 0f) {
+                                            dragOffsetY = totalDrag.coerceIn(0f, 340f)
+                                        }
+                                    }
                                 }
                             },
                             onDragEnd = {
-                                if (!controlsLocked) {
+                                if (!controlsLocked && dragZone == 0) {
                                     if (!isFullscreen && totalDrag > 160f) {
                                         dragOffsetY = 0f
                                         onCollapse()
@@ -340,8 +420,12 @@ fun PlayerScreen(
                                     }
                                 }
                                 dragOffsetY = 0f
+                                dragZone = 0
                             },
-                            onDragCancel = { dragOffsetY = 0f }
+                            onDragCancel = {
+                                dragOffsetY = 0f
+                                dragZone = 0
+                            }
                         )
                     }
             ) {
@@ -618,9 +702,12 @@ fun PlayerScreen(
                                     else promptSignIn("Sign in with your YouTube account to like videos.")
                                 }
                             )
+                            val baseDislikeCount = playback.dislikeCount
+                            val displayDislikeCount = if (baseDislikeCount >= 0L) baseDislikeCount + if (isDisliked) 1L else 0L else -1L
+                            val formattedDislikeCount = formatCompactCount(displayDislikeCount)
                             ActionPill(
                                 icon = if (isDisliked) Icons.Rounded.ThumbDown else Icons.Outlined.ThumbDown,
-                                label = "Dislike",
+                                label = if (formattedDislikeCount.isNotEmpty()) "Dislike $formattedDislikeCount" else "Dislike",
                                 active = isDisliked,
                                 onClick = {
                                     if (isSignedIn) onToggleDislike(video)
@@ -717,6 +804,17 @@ fun PlayerScreen(
                                             )
                                         }
                                     )
+                                }
+                            }
+                            item {
+                                ActionPill(Icons.Rounded.Lyrics, "Lyrics", playback.lyricsResult != null) {
+                                    onLoadLyrics()
+                                    overlayHost.showSheet(title = "Synced Lyrics", scrollable = true) {
+                                        SyncedLyricsSheetContent(
+                                            playback = latestPlayback,
+                                            onSeekTo = onSeekTo
+                                        )
+                                    }
                                 }
                             }
                             item {
@@ -1038,5 +1136,57 @@ private enum class VideoResizeOption(val label: String, val resizeMode: Int) {
     fun next(): VideoResizeOption {
         val all = entries
         return all[(ordinal + 1) % all.size]
+    }
+}
+
+@Composable
+private fun SyncedLyricsSheetContent(
+    playback: PlaybackUiState,
+    onSeekTo: (Long) -> Unit
+) {
+    val palette = LocalDynamicPalette.current
+    val lyrics = playback.lyricsResult
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        when {
+            playback.isLyricsLoading -> {
+                repeat(6) {
+                    ShimmerSkeletonBox(modifier = Modifier.fillMaxWidth().height(20.dp), cornerRadius = 8.dp)
+                }
+            }
+            lyrics == null -> {
+                Text(
+                    text = "No synced lyrics found for this track.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            lyrics.isSynced -> {
+                val activeIdx = lyrics.syncedLines.indexOfLast { it.timeMs <= playback.positionMs + 300L }
+                lyrics.syncedLines.forEachIndexed { idx, line ->
+                    val isCurrent = idx == activeIdx
+                    Text(
+                        text = line.text,
+                        style = if (isCurrent) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                        color = if (isCurrent) palette.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isCurrent) palette.primary.copy(alpha = 0.14f) else Color.Transparent)
+                            .clickable { onSeekTo(line.timeMs) }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
+            else -> {
+                Text(
+                    text = lyrics.plainLyrics,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
     }
 }

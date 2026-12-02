@@ -15,6 +15,12 @@ enum class FeedLayoutMode {
 }
 
 @Serializable
+enum class StreamEngine {
+    STANDARD,
+    MULTI_CLIENT_RING
+}
+
+@Serializable
 data class FilterChipItem(
     val title: String,
     val browseParams: String? = null,
@@ -119,6 +125,9 @@ data class AppSettings(
     val backgroundPlayEnabled: Boolean = true,
     val autoPipOnLeave: Boolean = true,
     val preferredQualityHeight: Int = 720,
+    val streamEngine: StreamEngine = StreamEngine.STANDARD,
+    val sponsorBlockEnabled: Boolean = true,
+    val returnYouTubeDislikeEnabled: Boolean = true,
     val youtubeCookie: String = "",
     val isSignedIn: Boolean = false
 )

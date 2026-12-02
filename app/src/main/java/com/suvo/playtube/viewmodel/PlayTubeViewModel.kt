@@ -29,6 +29,8 @@ import com.suvo.playtube.data.model.PlaylistSummary
 import com.suvo.playtube.data.model.StreamOption
 import com.suvo.playtube.data.model.SubscribedChannel
 import com.suvo.playtube.data.model.UiThemeStyle
+import com.suvo.playtube.data.extras.SuvoSpotifyImporter
+import com.suvo.playtube.data.model.StreamEngine
 import com.suvo.playtube.data.model.VideoItem
 import com.suvo.playtube.player.PlayTubeDownloadHub
 import kotlinx.coroutines.Job
@@ -146,6 +148,10 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     private val _showWebSignIn = MutableStateFlow(false)
     val showWebSignIn: StateFlow<Boolean> = _showWebSignIn.asStateFlow()
 
+    private val spotifyImporter = SuvoSpotifyImporter()
+    private val _spotifyImportStatus = MutableStateFlow<String?>(null)
+    val spotifyImportStatus: StateFlow<String?> = _spotifyImportStatus.asStateFlow()
+
     // Player engagement states (Task 4)
     private val _likedVideoIds = MutableStateFlow<Set<String>>(emptySet())
     val likedVideoIds: StateFlow<Set<String>> = _likedVideoIds.asStateFlow()
@@ -193,7 +199,17 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
             }
         }
         viewModelScope.launch {
+            preferences.settingsFlow.collect { s ->
+                repository.setStreamEngine(s.streamEngine)
+                playerController.sponsorBlockEnabled = s.sponsorBlockEnabled
+                playerController.returnYouTubeDislikeEnabled = s.returnYouTubeDislikeEnabled
+            }
+        }
+        viewModelScope.launch {
             val initialSettings = preferences.settingsFlow.first()
+            repository.setStreamEngine(initialSettings.streamEngine)
+            playerController.sponsorBlockEnabled = initialSettings.sponsorBlockEnabled
+            playerController.returnYouTubeDislikeEnabled = initialSettings.returnYouTubeDislikeEnabled
             repository.setCookie(initialSettings.youtubeCookie)
             refreshHome()
             if (initialSettings.isSignedIn) {
@@ -1313,4 +1329,33 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     fun setBackgroundPlay(enabled: Boolean) = viewModelScope.launch { preferences.setBackgroundPlay(enabled) }
     fun setAutoPip(enabled: Boolean) = viewModelScope.launch { preferences.setAutoPip(enabled) }
     fun setPreferredQuality(height: Int) = viewModelScope.launch { preferences.setPreferredQuality(height) }
+    fun setStreamEngine(engine: StreamEngine) = viewModelScope.launch { preferences.setStreamEngine(engine) }
+    fun setSponsorBlock(enabled: Boolean) = viewModelScope.launch { preferences.setSponsorBlock(enabled) }
+    fun setReturnYouTubeDislike(enabled: Boolean) = viewModelScope.launch { preferences.setReturnYouTubeDislike(enabled) }
+
+    fun importSpotifyLink(rawUrl: String) {
+        if (rawUrl.isBlank()) return
+        viewModelScope.launch {
+            _spotifyImportStatus.value = "Reading Spotify link..."
+            runCatching {
+                val (playlistName, videos) = spotifyImporter.importTracksToVideos(
+                    rawUrl = rawUrl,
+                    searchYouTube = { q -> repository.searchVideos(q).videos },
+                    onProgress = { done, total, title ->
+                        _spotifyImportStatus.value = "Importing $done/$total: $title"
+                    }
+                )
+                if (videos.isEmpty()) {
+                    _spotifyImportStatus.value = "No matching tracks found on YouTube."
+                } else {
+                    preferences.createPlaylistWithVideos(playlistName, videos)
+                    _spotifyImportStatus.value = "Imported ${videos.size} tracks into "$playlistName""
+                }
+            }.onFailure { err ->
+                _spotifyImportStatus.value = err.message ?: "Spotify import failed."
+            }
+            kotlinx.coroutines.delay(4000L)
+            _spotifyImportStatus.value = null
+        }
+    }
 }

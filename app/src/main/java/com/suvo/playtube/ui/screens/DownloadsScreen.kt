@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -51,6 +52,7 @@ import com.suvo.playtube.ui.components.WindowedLazyList
 import com.suvo.playtube.ui.components.rememberWindowedListState
 import com.suvo.playtube.ui.theme.G2SquircleShape
 import com.suvo.playtube.ui.theme.LiquidIconButton
+import com.suvo.playtube.ui.theme.LiquidPillButton
 import com.suvo.playtube.ui.theme.LiquidListItemContainer
 import com.suvo.playtube.ui.theme.LiquidStyle
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
@@ -111,7 +113,9 @@ fun DownloadsScreen(
     onRenamePlaylist: (String, String) -> Unit,
     onRemoveFromPlaylist: (String, String) -> Unit,
     onDeletePlaylist: (String) -> Unit,
-    onDeleteDownload: (String) -> Unit
+    onDeleteDownload: (String) -> Unit,
+    spotifyImportStatus: String? = null,
+    onImportSpotify: (String) -> Unit = {}
 ) {
     val palette = LocalDynamicPalette.current
     val overlayHost = LocalOverlayHost.current
@@ -232,8 +236,57 @@ fun DownloadsScreen(
                             style = MaterialTheme.typography.headlineSmall,
                             color = MaterialTheme.colorScheme.onBackground
                         )
-                        LiquidIconButton(onClick = { openCreateDialog() }) {
-                            Icon(Icons.Rounded.Add, contentDescription = "New Playlist", tint = palette.primary)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            LiquidPillButton(
+                                label = "Spotify",
+                                icon = Icons.Rounded.LibraryMusic,
+                                active = spotifyImportStatus != null,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                onClick = {
+                                    overlayHost.showInputDialog(
+                                        title = "Import from Spotify",
+                                        placeholder = "Paste Spotify playlist, album, or track link",
+                                        confirmLabel = "Import",
+                                        onConfirm = { link -> onImportSpotify(link) }
+                                    )
+                                }
+                            )
+                            LiquidIconButton(onClick = { openCreateDialog() }) {
+                                Icon(Icons.Rounded.Add, contentDescription = "New Playlist", tint = palette.primary)
+                            }
+                        }
+                    }
+                }
+                if (!spotifyImportStatus.isNullOrBlank()) {
+                    item(key = "spotify_import_banner") {
+                        LiquidListItemContainer(
+                            cornerRadius = 18.dp,
+                            elevated = true,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = spotifyImportStatus,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.primary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (spotifyImportStatus.startsWith("Reading") || spotifyImportStatus.startsWith("Importing")) {
+                                    LinearProgressIndicator(
+                                        color = palette.primary,
+                                        modifier = Modifier.fillMaxWidth().height(3.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

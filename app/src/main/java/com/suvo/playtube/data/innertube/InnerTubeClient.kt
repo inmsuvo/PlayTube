@@ -573,6 +573,110 @@ class InnerTubeClient(
         includeAuth = false
     )
 
+    suspend fun playerAndroidVr(videoId: String): JsonObject = postInnerTube(
+        endpoint = "player",
+        payload = buildJsonObject {
+            putJsonObject("context") {
+                putJsonObject("client") {
+                    put("clientName", "ANDROID_VR")
+                    put("clientVersion", "1.60.19")
+                    put("deviceMake", "Oculus")
+                    put("deviceModel", "Quest 3")
+                    put("osName", "Android")
+                    put("osVersion", "12L")
+                    put("androidSdkVersion", 32)
+                    put("hl", Locale.getDefault().language.ifBlank { "en" })
+                    put("gl", Locale.getDefault().country.ifBlank { "IN" })
+                }
+            }
+            put("videoId", videoId)
+            put("contentCheckOk", true)
+            put("racyCheckOk", true)
+        },
+        userAgent = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+        extraHeaders = mapOf(
+            "X-YouTube-Client-Name" to "28",
+            "X-YouTube-Client-Version" to "1.60.19"
+        ),
+        includeAuth = false
+    )
+
+    suspend fun playerTvEmbedded(videoId: String): JsonObject = postInnerTube(
+        endpoint = "player",
+        payload = buildJsonObject {
+            putJsonObject("context") {
+                putJsonObject("client") {
+                    put("clientName", "TVHTML5_SIMPLY_EMBEDDED_PLAYER")
+                    put("clientVersion", "2.0")
+                    put("hl", Locale.getDefault().language.ifBlank { "en" })
+                    put("gl", Locale.getDefault().country.ifBlank { "IN" })
+                }
+                putJsonObject("thirdParty") {
+                    put("embedUrl", "https://www.youtube.com/")
+                }
+            }
+            put("videoId", videoId)
+            put("contentCheckOk", true)
+            put("racyCheckOk", true)
+        },
+        userAgent = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
+        extraHeaders = mapOf(
+            "X-YouTube-Client-Name" to "85",
+            "X-YouTube-Client-Version" to "2.0"
+        ),
+        includeAuth = false
+    )
+
+    suspend fun playerAndroidMusic(videoId: String): JsonObject = postInnerTube(
+        endpoint = "player",
+        payload = buildJsonObject {
+            putJsonObject("context") {
+                putJsonObject("client") {
+                    put("clientName", "ANDROID_MUSIC")
+                    put("clientVersion", "7.27.52")
+                    put("androidSdkVersion", 34)
+                    put("hl", Locale.getDefault().language.ifBlank { "en" })
+                    put("gl", Locale.getDefault().country.ifBlank { "IN" })
+                }
+            }
+            put("videoId", videoId)
+            put("contentCheckOk", true)
+            put("racyCheckOk", true)
+        },
+        userAgent = "com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 14) gzip",
+        extraHeaders = mapOf(
+            "X-YouTube-Client-Name" to "21",
+            "X-YouTube-Client-Version" to "7.27.52"
+        ),
+        includeAuth = false
+    )
+
+    suspend fun playerWebEmbedded(videoId: String): JsonObject = postInnerTube(
+        endpoint = "player",
+        payload = buildJsonObject {
+            putJsonObject("context") {
+                putJsonObject("client") {
+                    put("clientName", "WEB_EMBEDDED_PLAYER")
+                    put("clientVersion", "1.20250101.01.00")
+                    put("hl", Locale.getDefault().language.ifBlank { "en" })
+                    put("gl", Locale.getDefault().country.ifBlank { "IN" })
+                }
+                putJsonObject("thirdParty") {
+                    put("embedUrl", "https://www.youtube.com/")
+                }
+            }
+            put("videoId", videoId)
+            put("contentCheckOk", true)
+            put("racyCheckOk", true)
+        },
+        userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        extraHeaders = mapOf(
+            "X-YouTube-Client-Name" to "56",
+            "X-YouTube-Client-Version" to "1.20250101.01.00"
+        ),
+        includeAuth = false
+    )
+
     private suspend fun postInnerTube(
         endpoint: String,
         payload: JsonObject,

@@ -16,9 +16,10 @@ An Android YouTube video and music player built with **Jetpack Compose**, **Medi
 
 ### Playback & Streaming
 - **Media3 ExoPlayer Engine**: Adaptive HLS and DASH playback with fast-start buffering, `MediaLibraryService` (`PlaybackService`) integration, and continuous foreground media notifications across background track transitions.
-- **Direct Stream & Metadata Resolution**: Uses `NewPipeExtractor` (`v0.27.1`) alongside a custom InnerTube layer (`InnerTubeClient`, `StreamResolver`, `YouTubeParser`, `CommentsParser`) for search, feeds, video streams, related Up Next queues, and comment threads.
+- **Dual Stream Extraction Engine (Switchable in Settings)**: Choose between **Standard** (`NewPipeExtractor` + InnerTube fallbacks) and **Multi-Client Ring** (6-client sequential InnerTube ring: `ANDROID_VR`, `TV_EMBEDDED`, `IOS`, `ANDROID_MUSIC`, `ANDROID`, `WEB_EMBEDDED` with HD adaptive pairing) inside `StreamResolver`.
+- **SponsorBlock, Return YouTube Dislike & Synced Lyrics**: Built-in `SuvoExtrasClient` auto-skips Sponsor/Intro/Outro/Self-Promo segments, displays community dislike counts on the player Dislike button, and opens a live tap-to-seek Synced Lyrics sheet (`LRCLIB`).
 - **Reliable Up Next Queue**: Deduplicated, song-synchronized Up Next queue that refreshes immediately on every track change and clears stale playlist queues when starting a new video directly.
-- **Background Play, Fullscreen Frame Modes & Picture-in-Picture**: Seamless background audio playback, fullscreen video aspect-ratio cycling (`Fit`, `Crop`, `Fill`, `Fit Width`, `Fit Height`), auto-PiP on leaving the player, and custom PiP controls.
+- **Full Player Controls & Gestures**: Fullscreen left-edge brightness & right-edge volume swipe HUD, double-tap ±10s seek, hold-to-2x speed, fullscreen frame cycling (`Fit`, `Crop`, `Fill`, `Fit Width`, `Fit Height`), auto-PiP, and custom PiP controls.
 - **Deep Links & Share Sheet**: Handles `youtube.com`, `m.youtube.com`, `music.youtube.com`, and `youtu.be` links directly as well as shared URLs via the Android Share Sheet.
 - **Sleep Timer**: Countdown timer with a smooth 3-second volume fade-out or a **Stop at end of video** option (`SleepTimerManager`).
 
@@ -43,7 +44,8 @@ An Android YouTube video and music player built with **Jetpack Compose**, **Medi
 
 ### Library & Offline Downloads
 - **Offline Downloads**: Foreground Media3 `PlayTubeDownloadService` with progress tracking and management in `DownloadsScreen`.
-- **Local Library**: Persistent Favorites, custom Local Playlists, and Watch History stored in Jetpack DataStore (`PlayTubePreferences.kt`).
+- **Local Library & Spotify Import**: Persistent Favorites, custom Local Playlists, Watch History, and one-tap **Spotify Playlist / Album / Track Import** (`SuvoSpotifyImporter`) that resolves public Spotify links directly into playable PlayTube playlists.
+- **Chrome Custom Tabs & Web Sign-In**: Sign in to YouTube via **Chrome Custom Tabs** (`androidx.browser`) or in-app WebView session sync (`WebSignInScreen`).
 
 ---
 

@@ -1,6 +1,7 @@
 package com.suvo.playtube.data.innertube
 
 import com.suvo.playtube.data.model.ResolvedStream
+import com.suvo.playtube.data.model.StreamEngine
 import com.suvo.playtube.data.model.StreamOption
 import com.suvo.playtube.data.model.VideoItem
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,17 @@ class StreamResolver(
 ) {
     private val cache = ConcurrentHashMap<String, ResolvedStream>()
 
+    @Volatile
+    var activeEngine: StreamEngine = StreamEngine.STANDARD
+        private set
+
+    fun setEngine(engine: StreamEngine) {
+        if (activeEngine != engine) {
+            activeEngine = engine
+            cache.clear()
+        }
+    }
+
     init {
         ensureNewPipeInitialized()
     }
@@ -51,13 +63,120 @@ class StreamResolver(
                 return it
             }
         }
-        val resolved = runCatching { retryOnDns { resolveViaNewPipe(videoId) } }
-            .recoverCatching { resolveViaInnerTubeIos(videoId) }
-            .recoverCatching { resolveViaInnerTubeAndroid(videoId) }
-            .getOrThrow()
+        val resolved = when (activeEngine) {
+            StreamEngine.STANDARD -> {
+                runCatching { retryOnDns { resolveViaNewPipe(videoId) } }
+                    .recoverCatching { resolveViaInnerTubeIos(videoId) }
+                    .recoverCatching { resolveViaInnerTubeAndroid(videoId) }
+                    .recoverCatching { resolveViaMultiClientRing(videoId) }
+                    .getOrThrow()
+            }
+            StreamEngine.MULTI_CLIENT_RING -> {
+                runCatching { retryOnDns { resolveViaMultiClientRing(videoId) } }
+                    .recoverCatching { resolveViaNewPipe(videoId) }
+                    .getOrThrow()
+            }
+        }
 
         cache[videoId] = resolved
         return resolved
+    }
+
+    /**
+     * Suvo Multi-Client Ring: cycles sequentially across multiple InnerTube client profiles
+     * (ANDROID_VR -> TV_EMBEDDED -> IOS -> ANDROID_MUSIC -> ANDROID -> WEB_EMBEDDED) and extracts
+     * both muxed and adaptive HD/4K video+audio streams.
+     */
+    private suspend fun resolveViaMultiClientRing(videoId: String): ResolvedStream {
+        val ring: List<Pair<String, suspend () -> JsonObject>> = listOf(
+            "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L) gzip" to { innerTubeClient.playerAndroidVr(videoId) },
+            "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version" to { innerTubeClient.playerTvEmbedded(videoId) },
+            InnerTubeClient.IOS_USER_AGENT to { innerTubeClient.playerIos(videoId) },
+            "com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 14) gzip" to { innerTubeClient.playerAndroidMusic(videoId) },
+            InnerTubeClient.ANDROID_USER_AGENT to { innerTubeClient.playerAndroid(videoId) },
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36" to { innerTubeClient.playerWebEmbedded(videoId) }
+        )
+        var lastError: Throwable? = null
+        for ((ua, call) in ring) {
+            val attempt = runCatching { parseInnerTubePlayerResponse(videoId, call(), ua) }
+            if (attempt.isSuccess) return attempt.getOrThrow()
+            lastError = attempt.exceptionOrNull()
+        }
+        throw (lastError ?: IllegalStateException("Multi-Client Ring could not extract streams for $videoId"))
+    }
+
+    private fun parseInnerTubePlayerResponse(videoId: String, root: JsonObject, ua: String): ResolvedStream {
+        val details = root["videoDetails"]?.jsonObject
+        val streamingData = root["streamingData"]?.jsonObject
+            ?: throw IllegalStateException("Client returned no streamingData")
+
+        val hls = streamingData["hlsManifestUrl"]?.jsonPrimitive?.contentOrNull
+        val formats = (streamingData["formats"] as? JsonArray).orEmpty()
+        val adaptive = (streamingData["adaptiveFormats"] as? JsonArray).orEmpty()
+
+        val bestAudio = adaptive
+            .mapNotNull { it as? JsonObject }
+            .filter {
+                val mime = it["mimeType"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                mime.startsWith("audio/") && !it["url"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()
+            }
+            .maxByOrNull { it["bitrate"]?.jsonPrimitive?.intOrNull ?: 0 }
+            ?.get("url")?.jsonPrimitive?.contentOrNull
+
+        val options = mutableListOf<StreamOption>()
+        formats.mapNotNull { it as? JsonObject }.forEach { item ->
+            val u = item["url"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+            val h = item["height"]?.jsonPrimitive?.intOrNull ?: 360
+            options += StreamOption(
+                label = item["qualityLabel"]?.jsonPrimitive?.contentOrNull ?: "${h}p",
+                height = h,
+                videoUrl = u,
+                audioUrl = null,
+                mimeType = item["mimeType"]?.jsonPrimitive?.contentOrNull?.substringBefore(";") ?: "video/mp4",
+                isMuxed = true,
+                userAgent = ua
+            )
+        }
+        if (bestAudio != null) {
+            adaptive.mapNotNull { it as? JsonObject }.forEach { item ->
+                val mime = item["mimeType"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (!mime.startsWith("video/")) return@forEach
+                val u = item["url"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                val h = item["height"]?.jsonPrimitive?.intOrNull ?: return@forEach
+                val qLabel = item["qualityLabel"]?.jsonPrimitive?.contentOrNull ?: "${h}p"
+                options += StreamOption(
+                    label = "$qLabel HD",
+                    height = h,
+                    videoUrl = u,
+                    audioUrl = bestAudio,
+                    mimeType = mime.substringBefore(";"),
+                    isMuxed = false,
+                    userAgent = ua
+                )
+            }
+        }
+
+        val sorted = options
+            .sortedWith(compareByDescending<StreamOption> { it.isMuxed }.thenByDescending { it.height })
+            .distinctBy { it.height }
+            .sortedByDescending { it.height }
+
+        if (sorted.isEmpty() && hls.isNullOrBlank() && bestAudio.isNullOrBlank()) {
+            throw IllegalStateException("Client returned no playable URLs")
+        }
+
+        return ResolvedStream(
+            videoId = videoId,
+            title = details?.get("title")?.jsonPrimitive?.contentOrNull.orEmpty(),
+            channelName = details?.get("author")?.jsonPrimitive?.contentOrNull.orEmpty(),
+            channelId = details?.get("channelId")?.jsonPrimitive?.contentOrNull.orEmpty(),
+            thumbnailUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+            audioOnlyUrl = bestAudio,
+            hlsUrl = hls,
+            videoOptions = sorted,
+            userAgent = ua,
+            isLive = details?.get("isLiveContent")?.jsonPrimitive?.contentOrNull == "true"
+        )
     }
 
     private suspend fun <T> retryOnDns(block: suspend () -> T): T {

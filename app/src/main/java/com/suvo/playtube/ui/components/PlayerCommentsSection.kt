@@ -447,25 +447,38 @@ private fun CommentRowItem(
     }
 
     LiquidListItemContainer(
-        cornerRadius = 18.dp,
+        cornerRadius = 20.dp,
+        elevated = false,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top
             ) {
-                CommentAvatar(
-                    avatarUrl = comment.authorAvatarUrl,
-                    authorName = comment.authorName,
-                    sizeDp = 34
-                )
-                Spacer(modifier = Modifier.width(10.dp))
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .border(
+                            width = 1.dp,
+                            color = palette.primary.copy(alpha = 0.35f),
+                            shape = CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CommentAvatar(
+                        avatarUrl = comment.authorAvatarUrl,
+                        authorName = comment.authorName,
+                        sizeDp = 34
+                    )
+                }
+                Spacer(modifier = Modifier.width(11.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

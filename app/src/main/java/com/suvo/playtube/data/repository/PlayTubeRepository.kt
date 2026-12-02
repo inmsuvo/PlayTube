@@ -12,6 +12,7 @@ import com.suvo.playtube.data.model.HomeFeedResult
 import com.suvo.playtube.data.model.PlaylistSummary
 import com.suvo.playtube.data.model.SubscribedChannel
 import com.suvo.playtube.data.model.ResolvedStream
+import com.suvo.playtube.data.model.StreamEngine
 import com.suvo.playtube.data.model.VideoItem
 
 class PlayTubeRepository(
@@ -206,6 +207,10 @@ class PlayTubeRepository(
         innerTubeClient.performCommentAction(actionParams)
         true
     }.getOrDefault(false)
+
+    fun setStreamEngine(engine: StreamEngine) {
+        streamResolver.setEngine(engine)
+    }
 
     suspend fun resolveStream(videoId: String, forceRefresh: Boolean = false): ResolvedStream {
         return streamResolver.resolve(videoId, forceRefresh)

@@ -213,6 +213,7 @@ class MainActivity : ComponentActivity() {
             val commentsState by viewModel.commentsState.collectAsState()
             val playerExpanded by viewModel.isPlayerExpanded.collectAsState()
             val showWebSignIn by viewModel.showWebSignIn.collectAsState()
+            val spotifyImportStatus by viewModel.spotifyImportStatus.collectAsState()
 
             var isFullscreen by remember { mutableStateOf(false) }
             var selectedTab by remember { mutableIntStateOf(0) }
@@ -365,7 +366,9 @@ class MainActivity : ComponentActivity() {
                                         onRenamePlaylist = viewModel::renamePlaylist,
                                         onRemoveFromPlaylist = viewModel::removeVideoFromPlaylist,
                                         onDeletePlaylist = viewModel::deletePlaylist,
-                                        onDeleteDownload = viewModel::removeDownload
+                                        onDeleteDownload = viewModel::removeDownload,
+                                        spotifyImportStatus = spotifyImportStatus,
+                                        onImportSpotify = viewModel::importSpotifyLink
                                     )
                                     else -> SettingsScreen(
                                         settings = settings,
@@ -388,7 +391,10 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onToggleBackgroundPlay = viewModel::setBackgroundPlay,
                                         onToggleAutoPip = viewModel::setAutoPip,
-                                        onSelectQuality = viewModel::setPreferredQuality
+                                        onSelectQuality = viewModel::setPreferredQuality,
+                                        onSelectStreamEngine = viewModel::setStreamEngine,
+                                        onToggleSponsorBlock = viewModel::setSponsorBlock,
+                                        onToggleReturnYouTubeDislike = viewModel::setReturnYouTubeDislike
                                     )
                                 }
                             }
@@ -462,6 +468,8 @@ class MainActivity : ComponentActivity() {
                                         onToggleCommentReplies = viewModel::toggleCommentReplies,
                                         onToggleLikeComment = viewModel::toggleLikeComment,
                                         onPostComment = viewModel::postComment,
+                                        onLoadLyrics = { viewModel.playerController.loadLyricsForCurrent() },
+                                        onClearSponsorToast = { viewModel.playerController.clearSponsorSkipToast() },
                                         onPlayRelated = { viewModel.playVideo(it, expandPlayer = true) }
                                     )
                                 }

@@ -26,6 +26,9 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.suvo.playtube.data.model.ResolvedStream
 import com.suvo.playtube.data.model.StreamOption
+import com.suvo.playtube.data.extras.LyricsResult
+import com.suvo.playtube.data.extras.SponsorSegment
+import com.suvo.playtube.data.extras.SuvoExtrasClient
 import com.suvo.playtube.data.model.VideoItem
 import com.suvo.playtube.data.repository.PlayTubeRepository
 import kotlinx.coroutines.CoroutineScope
@@ -54,6 +57,11 @@ data class PlaybackUiState(
     val durationMs: Long = 0L,
     val playbackSpeed: Float = 1f,
     val cacheBytesUsed: Long = 0L,
+    val dislikeCount: Long = -1L,
+    val sponsorSegments: List<SponsorSegment> = emptyList(),
+    val lastSkippedSponsorLabel: String? = null,
+    val lyricsResult: LyricsResult? = null,
+    val isLyricsLoading: Boolean = false,
     val errorMessage: String? = null
 )
 
@@ -75,6 +83,10 @@ class PlayTubePlayerController(
 
     val equalizerController = EqualizerController(appContext)
     val beatAnalyzer = BeatAnalyzer()
+    val extrasClient = SuvoExtrasClient()
+    @Volatile var sponsorBlockEnabled: Boolean = true
+    @Volatile var returnYouTubeDislikeEnabled: Boolean = true
+    private val skippedSegmentKeys = HashSet<String>()
     var onWatchProgress: ((VideoItem, Long, Long) -> Unit)? = null
     var onPlaybackNotificationRefresh: ((forceForeground: Boolean) -> Unit)? = null
     private var telemetryTickCount = 0
@@ -188,6 +200,19 @@ class PlayTubePlayerController(
                         cacheBytesUsed = 0L
                     )
                     telemetryTickCount++
+                    if (sponsorBlockEnabled && exoPlayer.isPlaying) {
+                        val segments = _uiState.value.sponsorSegments
+                        val hit = segments.firstOrNull { seg ->
+                            val key = "${_uiState.value.currentVideo?.videoId}_${seg.startMs}_${seg.endMs}"
+                            key !in skippedSegmentKeys && posMs >= seg.startMs && posMs < (seg.endMs - 400L)
+                        }
+                        if (hit != null) {
+                            val key = "${_uiState.value.currentVideo?.videoId}_${hit.startMs}_${hit.endMs}"
+                            skippedSegmentKeys.add(key)
+                            seekTo(hit.endMs)
+                            _uiState.value = _uiState.value.copy(lastSkippedSponsorLabel = "Skipped ${hit.displayLabel}")
+                        }
+                    }
                     if (exoPlayer.isPlaying && telemetryTickCount % 12 == 0) {
                         _uiState.value.currentVideo?.let { cur ->
                             onWatchProgress?.invoke(cur, durMs / 1000L, posMs / 1000L)
@@ -246,6 +271,7 @@ class PlayTubePlayerController(
             exoPlayer.pause()
         }
 
+        skippedSegmentKeys.clear()
         val initialUpNext = if (manualQueue.isNotEmpty()) manualQueue.toList() else emptyList()
         _uiState.value = _uiState.value.copy(
             currentVideo = video,
@@ -257,8 +283,31 @@ class PlayTubePlayerController(
             positionMs = 0L,
             bufferedMs = 0L,
             durationMs = 0L,
+            dislikeCount = -1L,
+            sponsorSegments = emptyList(),
+            lastSkippedSponsorLabel = null,
+            lyricsResult = null,
+            isLyricsLoading = false,
             errorMessage = null
         )
+
+        // Lazily fetch SponsorBlock segments & Return YouTube Dislike count in parallel
+        scope.launch {
+            if (sponsorBlockEnabled) {
+                val segs = extrasClient.fetchSponsorSegments(video.videoId)
+                if (reqId == playbackRequestSeq) {
+                    _uiState.value = _uiState.value.copy(sponsorSegments = segs)
+                }
+            }
+        }
+        scope.launch {
+            if (returnYouTubeDislikeEnabled) {
+                val dislikes = extrasClient.fetchDislikeCount(video.videoId)
+                if (reqId == playbackRequestSeq && dislikes >= 0L) {
+                    _uiState.value = _uiState.value.copy(dislikeCount = dislikes)
+                }
+            }
+        }
         onPlaybackNotificationRefresh?.invoke(true)
 
         playJob = scope.launch {
@@ -304,6 +353,24 @@ class PlayTubePlayerController(
                 }
             } else {
                 _uiState.value = _uiState.value.copy(isRelatedLoading = false)
+            }
+        }
+    }
+
+    fun clearSponsorSkipToast() {
+        _uiState.value = _uiState.value.copy(lastSkippedSponsorLabel = null)
+    }
+
+    fun loadLyricsForCurrent() {
+        val cur = _uiState.value.currentVideo ?: return
+        if (_uiState.value.lyricsResult != null || _uiState.value.isLyricsLoading) return
+        val reqId = playbackRequestSeq
+        _uiState.value = _uiState.value.copy(isLyricsLoading = true)
+        scope.launch {
+            val durSec = exoPlayer.duration.coerceAtLeast(0L) / 1000L
+            val res = extrasClient.fetchLyrics(cur.videoId, cur.title, cur.channelName, durSec)
+            if (reqId == playbackRequestSeq) {
+                _uiState.value = _uiState.value.copy(lyricsResult = res, isLyricsLoading = false)
             }
         }
     }

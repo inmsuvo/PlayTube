@@ -24,6 +24,10 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
@@ -48,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.suvo.playtube.data.model.AppSettings
+import com.suvo.playtube.data.model.StreamEngine
 import com.suvo.playtube.data.model.UiThemeStyle
 import com.suvo.playtube.ui.theme.G2SquircleShape
 import com.suvo.playtube.ui.theme.LiquidChip
@@ -71,7 +76,10 @@ fun SettingsScreen(
     onToggleBeatSync: (Boolean) -> Unit,
     onToggleBackgroundPlay: (Boolean) -> Unit,
     onToggleAutoPip: (Boolean) -> Unit,
-    onSelectQuality: (Int) -> Unit
+    onSelectQuality: (Int) -> Unit,
+    onSelectStreamEngine: (StreamEngine) -> Unit = {},
+    onToggleSponsorBlock: (Boolean) -> Unit = {},
+    onToggleReturnYouTubeDislike: (Boolean) -> Unit = {}
 ) {
     val palette = LocalDynamicPalette.current
     val context = LocalContext.current
@@ -280,6 +288,70 @@ fun SettingsScreen(
                         checked = settings.autoPipOnLeave,
                         onCheckedChange = onToggleAutoPip
                     )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    ModernToggleRow(
+                        icon = Icons.Rounded.FastForward,
+                        iconBg = Color(0xFF10B981),
+                        title = "SponsorBlock Auto-Skip",
+                        subtitle = "Skip sponsors, intros, outros & promos automatically",
+                        checked = settings.sponsorBlockEnabled,
+                        onCheckedChange = onToggleSponsorBlock
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    ModernToggleRow(
+                        icon = Icons.Rounded.ThumbDown,
+                        iconBg = Color(0xFFEF4444),
+                        title = "Return YouTube Dislike",
+                        subtitle = "Show community dislike counts in the player",
+                        checked = settings.returnYouTubeDislikeEnabled,
+                        onCheckedChange = onToggleReturnYouTubeDislike
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Text(
+                        text = "Stream Extraction Engine",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Switch between Standard extractor and Multi-Client InnerTube Ring",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ThemeStyleCard(
+                            icon = Icons.Rounded.Bolt,
+                            title = "Standard",
+                            subtitle = "NewPipe + InnerTube",
+                            selected = settings.streamEngine == StreamEngine.STANDARD,
+                            onClick = { onSelectStreamEngine(StreamEngine.STANDARD) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ThemeStyleCard(
+                            icon = Icons.Rounded.Hub,
+                            title = "Multi-Client Ring",
+                            subtitle = "6-client HD fallback",
+                            selected = settings.streamEngine == StreamEngine.MULTI_CLIENT_RING,
+                            onClick = { onSelectStreamEngine(StreamEngine.MULTI_CLIENT_RING) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(14.dp))
                     HorizontalDivider(color = Color.White.copy(alpha = 0.08f))

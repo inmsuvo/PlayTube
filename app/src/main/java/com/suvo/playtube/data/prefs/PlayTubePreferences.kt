@@ -10,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.suvo.playtube.data.model.AppSettings
 import com.suvo.playtube.data.model.FeedLayoutMode
 import com.suvo.playtube.data.model.LocalPlaylist
+import com.suvo.playtube.data.model.StreamEngine
 import com.suvo.playtube.data.model.UiThemeStyle
 import com.suvo.playtube.data.model.VideoItem
 import java.util.TimeZone
@@ -51,6 +52,9 @@ class PlayTubePreferences(private val context: Context) {
         val BG_PLAY = booleanPreferencesKey("background_play_enabled")
         val AUTO_PIP = booleanPreferencesKey("auto_pip_on_leave")
         val QUALITY = intPreferencesKey("preferred_quality_height")
+        val STREAM_ENGINE = stringPreferencesKey("stream_engine")
+        val SPONSOR_BLOCK = booleanPreferencesKey("sponsor_block_enabled")
+        val RETURN_YT_DISLIKE = booleanPreferencesKey("return_yt_dislike_enabled")
         val YT_COOKIE = stringPreferencesKey("youtube_cookie")
         val FAVORITES_JSON = stringPreferencesKey("favorites_json")
         val PLAYLISTS_JSON = stringPreferencesKey("local_playlists_json")
@@ -80,6 +84,11 @@ class PlayTubePreferences(private val context: Context) {
             backgroundPlayEnabled = prefs[Keys.BG_PLAY] ?: true,
             autoPipOnLeave = prefs[Keys.AUTO_PIP] ?: true,
             preferredQualityHeight = prefs[Keys.QUALITY] ?: 720,
+            streamEngine = runCatching {
+                StreamEngine.valueOf(prefs[Keys.STREAM_ENGINE] ?: StreamEngine.STANDARD.name)
+            }.getOrDefault(StreamEngine.STANDARD),
+            sponsorBlockEnabled = prefs[Keys.SPONSOR_BLOCK] ?: true,
+            returnYouTubeDislikeEnabled = prefs[Keys.RETURN_YT_DISLIKE] ?: true,
             youtubeCookie = cookie,
             isSignedIn = cookie.contains("SAPISID=") || cookie.contains("__Secure-3PAPISID=")
         )
@@ -304,7 +313,29 @@ class PlayTubePreferences(private val context: Context) {
     suspend fun setBackgroundPlay(enabled: Boolean) { context.dataStore.edit { it[Keys.BG_PLAY] = enabled } }
     suspend fun setAutoPip(enabled: Boolean) { context.dataStore.edit { it[Keys.AUTO_PIP] = enabled } }
     suspend fun setPreferredQuality(height: Int) { context.dataStore.edit { it[Keys.QUALITY] = height } }
+    suspend fun setStreamEngine(engine: StreamEngine) { context.dataStore.edit { it[Keys.STREAM_ENGINE] = engine.name } }
+    suspend fun setSponsorBlock(enabled: Boolean) { context.dataStore.edit { it[Keys.SPONSOR_BLOCK] = enabled } }
+    suspend fun setReturnYouTubeDislike(enabled: Boolean) { context.dataStore.edit { it[Keys.RETURN_YT_DISLIKE] = enabled } }
     suspend fun setYoutubeCookie(cookie: String) { context.dataStore.edit { it[Keys.YT_COOKIE] = cookie } }
+
+    suspend fun createPlaylistWithVideos(name: String, videos: List<VideoItem>) {
+        val clean = name.trim().ifBlank { "Spotify Import" }
+        context.dataStore.edit { prefs ->
+            val current = runCatching {
+                val raw = prefs[Keys.PLAYLISTS_JSON].orEmpty()
+                if (raw.isBlank()) emptyList() else json.decodeFromString<List<LocalPlaylist>>(raw)
+            }.getOrDefault(emptyList()).toMutableList()
+            current.add(
+                0,
+                LocalPlaylist(
+                    id = UUID.randomUUID().toString(),
+                    name = clean,
+                    videos = videos.distinctBy { it.videoId }
+                )
+            )
+            prefs[Keys.PLAYLISTS_JSON] = json.encodeToString(current)
+        }
+    }
 }
 
 data class ForYouDiskCache(
