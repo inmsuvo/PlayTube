@@ -233,7 +233,6 @@ internal fun HomeMainWindowedFeed(
     onMoreClick: (VideoItem, Offset) -> Unit
 ) {
     val palette = LocalDynamicPalette.current
-    val chipsRowState = rememberWindowedListState(key = "home_chips_row")
     val channelsRowState = rememberWindowedListState(key = "home_channels_row")
     val quickRowState = rememberWindowedListState(key = "home_quick_row")
     val forYouRowState = rememberWindowedListState(key = "home_foryou_row")
@@ -242,14 +241,12 @@ internal fun HomeMainWindowedFeed(
     val quickRail = if (hasVideos) state.videos.take(8) else emptyList()
     val restVideos = if (hasVideos) state.videos.drop(8).ifEmpty { state.videos } else emptyList()
 
-    val showChips = state.chips.isNotEmpty()
     val showFollowing = isSignedIn && state.subscribedChannels.isNotEmpty()
     val showFollowingCarousel = showFollowing && (state.followingVideos.isNotEmpty() || state.isFollowingVideosLoading)
     val showForYouSkeleton = state.isForYouLoading && state.recommendedVideos.isEmpty()
     val showForYouContent = state.recommendedVideos.isNotEmpty()
 
     var headerCount = 0
-    if (showChips) headerCount += 1
     if (showFollowing) {
         headerCount += 2
         if (showFollowingCarousel) headerCount += 1
@@ -283,28 +280,6 @@ internal fun HomeMainWindowedFeed(
         contentPadding = PaddingValues(top = statusTop + 76.dp, bottom = 168.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         headerContent = {
-            if (showChips) {
-                item(key = "chips_row") {
-                    WindowedLazyRow(
-                        items = state.chips,
-                        itemKey = { "chip_${it.title}" },
-                        state = chipsRowState,
-                        estimatedItemWidthDp = 96,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalFadingEdge(startFade = 14.dp, endFade = 24.dp),
-                        contentPadding = PaddingValues(horizontal = PlayTubeTokens.HorizontalPadding, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) { chip ->
-                        LiquidChip(
-                            label = chip.title,
-                            selected = chip.title == state.selectedChipTitle,
-                            onClick = { onSelectChip(chip) }
-                        )
-                    }
-                }
-            }
-
             if (showFollowing) {
                 item(key = "subs_header") {
                     Row(

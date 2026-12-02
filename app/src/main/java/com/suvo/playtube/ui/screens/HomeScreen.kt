@@ -2,11 +2,15 @@ package com.suvo.playtube.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,6 +54,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ViewAgenda
@@ -76,6 +81,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -335,6 +341,11 @@ fun HomeScreen(
     )
 
     var voiceErrorMessage by remember { mutableStateOf<String?>(null) }
+    var showFilterBar by remember { mutableStateOf(false) }
+    val headerChipsRowState = rememberWindowedListState(key = "home_header_chips_row")
+    LaunchedEffect(state.isSearchActive) {
+        if (state.isSearchActive) showFilterBar = false
+    }
 
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
@@ -424,6 +435,15 @@ fun HomeScreen(
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 if (!state.isSearchActive) {
+                    val hasChips = state.chips.isNotEmpty()
+                    val chevronRotation by animateFloatAsState(
+                        targetValue = if (showFilterBar) 180f else 0f,
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
+                        label = "filterChevron"
+                    )
+                    val activeFilterLabel = state.selectedChipTitle
+                        .takeIf { it.isNotBlank() && !it.equals("All", ignoreCase = true) }
+
                     Row(
                         modifier = Modifier.fillMaxWidth().height(52.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -445,9 +465,95 @@ fun HomeScreen(
                                 )
                             }
                         }
-                        Text("PlayTube", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
-                        LiquidIconButton(onClick = { onToggleSearch(true) }, useLiveBackdrop = true) {
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .clip(G2SquircleShape(18.dp))
+                                .clickable(
+                                    enabled = hasChips,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    showFilterBar = !showFilterBar
+                                }
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "PlayTube",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = MaterialTheme.colorScheme.onBackground
+                                )
+                                if (hasChips) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = "Toggle filters",
+                                        tint = if (showFilterBar || activeFilterLabel != null) palette.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .graphicsLayer { rotationZ = chevronRotation }
+                                    )
+                                }
+                            }
+                            if (activeFilterLabel != null) {
+                                Text(
+                                    text = activeFilterLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.primary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        LiquidIconButton(
+                            onClick = {
+                                showFilterBar = false
+                                onToggleSearch(true)
+                            },
+                            useLiveBackdrop = true
+                        ) {
                             Icon(Icons.Rounded.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showFilterBar && hasChips,
+                        enter = expandVertically(
+                            animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+                            expandFrom = Alignment.Top
+                        ) + slideInVertically(
+                            animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f)
+                        ) { -it / 2 } + fadeIn(tween(200)),
+                        exit = shrinkVertically(
+                            animationSpec = tween(220),
+                            shrinkTowards = Alignment.Top
+                        ) + slideOutVertically(tween(200)) { -it / 2 } + fadeOut(tween(160))
+                    ) {
+                        WindowedLazyRow(
+                            items = state.chips,
+                            itemKey = { "header_chip_${it.title}" },
+                            state = headerChipsRowState,
+                            estimatedItemWidthDp = 96,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp, bottom = 2.dp)
+                                .horizontalFadingEdge(startFade = 12.dp, endFade = 20.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) { chip ->
+                            LiquidChip(
+                                label = chip.title,
+                                selected = chip.title == state.selectedChipTitle,
+                                useLiveBackdrop = true,
+                                onClick = {
+                                    onSelectChip(chip)
+                                    showFilterBar = false
+                                }
+                            )
                         }
                     }
                 } else {

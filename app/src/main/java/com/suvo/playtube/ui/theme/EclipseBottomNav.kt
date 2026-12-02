@@ -22,20 +22,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -339,6 +343,7 @@ fun EclipseGlassNavBar(
     scrollState: EclipseNavScrollState? = null
 ) {
     val style = LocalUiThemeStyle.current
+    val isMaterialMode = style == UiThemeStyle.MATERIAL_COMPOSE
     val palette = LocalDynamicPalette.current
     val backdrop = LocalScreenBackdrop.current
     val glassBlurEnabled = LocalLiquidGlassBlur.current
@@ -347,28 +352,8 @@ fun EclipseGlassNavBar(
     val densityObj = LocalDensity.current
     val density = densityObj.density
 
-    if (style == UiThemeStyle.MATERIAL_COMPOSE) {
-        NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-            tabs.forEachIndexed { idx, tab ->
-                val animIcon = remember(tab.iconKind) { EclipseAnimatedNavIcon(tab.iconKind) }
-                NavigationBarItem(
-                    selected = idx == selectedIndex,
-                    onClick = { onSelect(idx, Offset.Unspecified) },
-                    icon = {
-                        val iconTint = if (idx == selectedIndex) palette.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        Canvas(modifier = Modifier.height(24.dp).fillMaxWidth()) {
-                            drawIntoCanvas { c ->
-                                val s = 24.dp.toPx()
-                                animIcon.draw(c.nativeCanvas, (size.width - s) / 2f, (size.height - s) / 2f, s, iconTint.toArgb())
-                            }
-                        }
-                    },
-                    label = { Text(tab.label) }
-                )
-            }
-        }
-        return
-    }
+    val currentSelectedIndex by rememberUpdatedState(selectedIndex)
+    val currentOnSelect by rememberUpdatedState(onSelect)
 
     // Exact constants from Eclipse-2 GlassNavPill.java
     val barHeightDp = 66f
@@ -396,7 +381,7 @@ fun EclipseGlassNavBar(
     val shiftY = remember { EclipseSpring(260.0, 18.0) }
     val compact = remember { EclipseSpring(220.0, 28.0) }
 
-    var stretch by remember { mutableStateOf(0.0) }
+    var stretch by remember { mutableDoubleStateOf(0.0) }
     var tracking by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     var touchPos by remember { mutableStateOf(Offset.Unspecified) }
@@ -404,34 +389,38 @@ fun EclipseGlassNavBar(
     var barWidthPx by remember { mutableFloatStateOf(0f) }
     var barHeightPx by remember { mutableFloatStateOf(barHeightDp * density) }
 
-    var animActive by remember { mutableStateOf(false) }
+    // Monotonic kick counter so rapid taps never race with loop termination
+    var kickVersion by remember { mutableIntStateOf(0) }
     var frameTick by remember { mutableLongStateOf(0L) }
-    var lastSelected by remember { mutableIntStateOf(selectedIndex) }
+    var initializedSelection by remember { mutableStateOf(false) }
 
     fun kick() {
-        animActive = true
+        kickVersion++
     }
 
-    // Respond to external selectedIndex changes (e.g., Back button returning to Home)
+    // Always keep pill target synchronized with selectedIndex (both tap and external/back-press)
     LaunchedEffect(selectedIndex) {
-        if (selectedIndex != lastSelected) {
-            lastSelected = selectedIndex
-            scrollState?.expand()
-            if (ValueAnimator.areAnimatorsEnabled()) {
-                icons.getOrNull(selectedIndex)?.play()
-                compact.target = 0.0
-                travel.target = selectedIndex.toDouble()
-                liftH.target = 1.0
-                liftV.target = 1.0
-                kick()
-            } else {
-                travel.reset(selectedIndex.toDouble())
-                liftH.reset(0.0)
-                liftV.reset(0.0)
-                compact.reset(0.0)
-                stretch = 0.0
-                frameTick++
-            }
+        if (!initializedSelection) {
+            initializedSelection = true
+            travel.reset(selectedIndex.toDouble())
+            frameTick++
+            return@LaunchedEffect
+        }
+        scrollState?.expand()
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            icons.getOrNull(selectedIndex)?.play()
+            compact.target = 0.0
+            travel.target = selectedIndex.toDouble()
+            liftH.target = 1.0
+            liftV.target = 1.0
+            kick()
+        } else {
+            travel.reset(selectedIndex.toDouble())
+            liftH.reset(0.0)
+            liftV.reset(0.0)
+            compact.reset(0.0)
+            stretch = 0.0
+            frameTick++
         }
     }
 
@@ -448,11 +437,11 @@ fun EclipseGlassNavBar(
         }
     }
 
-    // Single frame physics loop (zero cost when idle)
-    LaunchedEffect(animActive) {
-        if (!animActive) return@LaunchedEffect
+    // Single frame physics loop (zero cost when at rest; restarts cleanly on every kickVersion)
+    LaunchedEffect(kickVersion) {
+        if (kickVersion == 0) return@LaunchedEffect
         var lastNanos = 0L
-        while (animActive) {
+        while (true) {
             val now = withFrameNanos { it }
             val dt = if (lastNanos == 0L) 1.0 / 60.0 else ((now - lastNanos) / 1e9).coerceIn(0.001, 0.05)
             lastNanos = now
@@ -462,6 +451,8 @@ fun EclipseGlassNavBar(
                 travel.value += (travel.target - travel.value) * (1.0 - exp(-dt / 0.04))
                 travel.velocity = if (dt > 0.0) (travel.value - before) / dt else 0.0
             } else {
+                // Safety: always converge toward the actual selectedIndex when not actively dragging
+                travel.target = currentSelectedIndex.toDouble()
                 travel.step(dt)
                 if (abs(travel.target - travel.value) < 0.12) {
                     liftH.target = 0.0
@@ -492,11 +483,11 @@ fun EclipseGlassNavBar(
                 travel.reset(travel.target)
                 stretch = 0.0
             }
-            val barRest = press.atRest() && shiftX.atRest() && shiftY.atRest() && compact.atRest()
+            val barRest = !tracking && press.atRest() && shiftX.atRest() && shiftY.atRest() && compact.atRest()
 
             frameTick = now
             if (pillRest && barRest && !iconActive) {
-                animActive = false
+                break
             }
         }
     }
@@ -515,15 +506,44 @@ fun EclipseGlassNavBar(
     val scaleY = factor * (1f + pressScale * p + stY - 0.25f * stX)
     val drop = barHeightPx * (1f - factor) / 2f + compactDropDp * density * c
 
-    val activeColor = palette.primary
+    val activeColor = if (isMaterialMode) MaterialTheme.colorScheme.onPrimaryContainer else palette.primary
     val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
-    val pillColor = activeColor.copy(alpha = 0.20f)
+    val pillColor = if (isMaterialMode) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f)
+    } else {
+        palette.primary.copy(alpha = 0.20f)
+    }
     val labelPaint = remember(density) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
             textSize = 11f * density
             isFakeBoldText = true
         }
+    }
+
+    val surfaceMod = if (isMaterialMode) {
+        Modifier
+            .shadow(12.dp, CircleShape, clip = false)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.96f))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape)
+    } else {
+        Modifier.eclipseLiquidGlass(
+            backdrop = backdrop,
+            cornerRadius = (barHeightDp / 2f).dp,
+            blurRadius = if (glassBlurEnabled) 14.dp else EclipseGlassTokens.BACKDROP_BLUR_DP.dp,
+            lensHeight = EclipseGlassTokens.LENS_DP.dp,
+            lensAmount = EclipseGlassTokens.LENS_DP.dp,
+            depthEffect = true,
+            chromaticAberration = true,
+            tintColor = if (glassBlurEnabled) Color(0x88121212) else EclipseGlassTokens.CAPSULE_TINT,
+            flatFallbackColor = EclipseGlassTokens.FLAT_CAPSULE,
+            edgeAlpha = EclipseGlassTokens.EDGE_ALPHA,
+            rimAlpha = EclipseGlassTokens.RIM_ALPHA,
+            saturation = EclipseGlassTokens.SATURATION,
+            touchGlowPos = touchPos,
+            touchGlowStrength = p
+        )
     }
 
     Box(
@@ -542,36 +562,22 @@ fun EclipseGlassNavBar(
                 translationX = sx
                 translationY = sy + drop
             }
-            .eclipseLiquidGlass(
-                backdrop = backdrop,
-                cornerRadius = (barHeightDp / 2f).dp,
-                blurRadius = if (glassBlurEnabled) 14.dp else EclipseGlassTokens.BACKDROP_BLUR_DP.dp,
-                lensHeight = EclipseGlassTokens.LENS_DP.dp,
-                lensAmount = EclipseGlassTokens.LENS_DP.dp,
-                depthEffect = true,
-                chromaticAberration = true,
-                tintColor = if (glassBlurEnabled) Color(0x88121212) else EclipseGlassTokens.CAPSULE_TINT,
-                flatFallbackColor = EclipseGlassTokens.FLAT_CAPSULE,
-                edgeAlpha = EclipseGlassTokens.EDGE_ALPHA,
-                rimAlpha = EclipseGlassTokens.RIM_ALPHA,
-                saturation = EclipseGlassTokens.SATURATION,
-                touchGlowPos = touchPos,
-                touchGlowStrength = p
-            )
-            .pointerInput(tabs.size, selectedIndex) {
+            .then(surfaceMod)
+            .pointerInput(tabs.size) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val w = size.width.toFloat()
                     if (w <= 0f || tabs.isEmpty()) return@awaitEachGesture
                     val segment = w / tabs.size
                     val animate = ValueAnimator.areAnimatorsEnabled()
+                    val selAtDown = currentSelectedIndex
 
                     tracking = true
                     dragging = false
                     val downX = down.position.x
                     val downY = down.position.y
-                    var startIndex = selectedIndex
-                    var lastHaptic = selectedIndex
+                    var startIndex = selAtDown
+                    var lastHaptic = selAtDown
                     touchPos = down.position
                     scrollState?.expand()
 
@@ -588,60 +594,67 @@ fun EclipseGlassNavBar(
                     }
 
                     var lastPos = down.position
-                    val cancelled = false
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id }
-                        if (change == null || !change.pressed) {
-                            if (change != null) lastPos = change.position
-                            break
-                        }
-                        lastPos = change.position
-                        touchPos = lastPos
-                        val dx = lastPos.x - downX
-                        val dy = lastPos.y - downY
-
-                        if (animate) {
-                            shiftX.target = EclipseMotion.rubber(dx, shiftXDp * density).toDouble()
-                            shiftY.target = EclipseMotion.rubber(dy, shiftYDp * density).toDouble()
-                        }
-
-                        if (!dragging && abs(dx) > touchSlop && abs(dx) > abs(dy) && tabs.size > 1) {
-                            dragging = true
-                            startIndex = selectedIndex
-                            lastHaptic = selectedIndex
-                            travel.target = travel.value
-                            travel.velocity = 0.0
-                            liftH.target = 1.0
-                            liftV.target = 1.0
-                        }
-
-                        if (dragging) {
-                            change.consume()
-                            var resistedDx = dx
-                            if ((dx > 0f && startIndex == tabs.size - 1) || (dx < 0f && startIndex == 0)) {
-                                resistedDx *= 0.33f
+                    var wasDrag = false
+                    var completedNormally = false
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null || !change.pressed) {
+                                if (change != null) lastPos = change.position
+                                completedNormally = true
+                                break
                             }
-                            val pos = (startIndex + resistedDx / segment).coerceIn(0f, tabs.size - 1f)
-                            travel.target = pos.toDouble()
-                            val near = pos.roundToInt().coerceIn(0, tabs.size - 1)
-                            if (near != lastHaptic) {
-                                EclipseMotion.selectionTick(view)
-                                lastHaptic = near
+                            lastPos = change.position
+                            touchPos = lastPos
+                            val dx = lastPos.x - downX
+                            val dy = lastPos.y - downY
+
+                            if (animate) {
+                                shiftX.target = EclipseMotion.rubber(dx, shiftXDp * density).toDouble()
+                                shiftY.target = EclipseMotion.rubber(dy, shiftYDp * density).toDouble()
                             }
-                            if (!animate) travel.reset(pos.toDouble())
+
+                            if (!dragging && abs(dx) > touchSlop && abs(dx) > abs(dy) && tabs.size > 1) {
+                                dragging = true
+                                wasDrag = true
+                                startIndex = currentSelectedIndex
+                                lastHaptic = startIndex
+                                travel.target = travel.value
+                                travel.velocity = 0.0
+                                liftH.target = 1.0
+                                liftV.target = 1.0
+                            }
+
+                            if (dragging) {
+                                change.consume()
+                                var resistedDx = dx
+                                if ((dx > 0f && startIndex == tabs.size - 1) || (dx < 0f && startIndex == 0)) {
+                                    resistedDx *= 0.33f
+                                }
+                                val pos = (startIndex + resistedDx / segment).coerceIn(0f, tabs.size - 1f)
+                                travel.target = pos.toDouble()
+                                val near = pos.roundToInt().coerceIn(0, tabs.size - 1)
+                                if (near != lastHaptic) {
+                                    EclipseMotion.selectionTick(view)
+                                    lastHaptic = near
+                                }
+                                if (!animate) travel.reset(pos.toDouble())
+                            }
+                            kick()
                         }
-                        kick()
+                    } finally {
+                        tracking = false
+                        dragging = false
+                        press.target = 0.0
+                        shiftX.target = 0.0
+                        shiftY.target = 0.0
                     }
 
-                    tracking = false
-                    press.target = 0.0
-                    shiftX.target = 0.0
-                    shiftY.target = 0.0
-
-                    val targetIndex = if (cancelled) {
-                        selectedIndex
-                    } else if (dragging) {
+                    val activeSel = currentSelectedIndex
+                    val targetIndex = if (!completedNormally) {
+                        activeSel
+                    } else if (wasDrag) {
                         val steps = (lastPos.x - downX) / segment
                         val jump = when {
                             steps > 0.3f -> max(1, steps.roundToInt())
@@ -653,19 +666,15 @@ fun EclipseGlassNavBar(
                         (lastPos.x / segment).toInt().coerceIn(0, tabs.size - 1)
                     }
 
-                    val wasDrag = dragging
-                    dragging = false
-
                     val tabCenterInWindow = Offset(
                         x = barPosInWindow.x + (targetIndex + 0.5f) * segment,
                         y = barPosInWindow.y + size.height / 2f
                     )
 
-                    if (!cancelled && targetIndex != selectedIndex) {
+                    if (completedNormally && targetIndex != activeSel) {
                         if (!wasDrag) {
                             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         }
-                        lastSelected = targetIndex
                         if (animate) {
                             icons.getOrNull(targetIndex)?.play()
                             compact.target = 0.0
@@ -680,21 +689,20 @@ fun EclipseGlassNavBar(
                             compact.reset(0.0)
                             stretch = 0.0
                         }
-                        onSelect(targetIndex, tabCenterInWindow)
+                        currentOnSelect(targetIndex, tabCenterInWindow)
                     } else {
-                        if (wasDrag) {
-                            travel.target = selectedIndex.toDouble()
-                            liftH.target = 0.0
-                            liftV.target = 0.0
-                        } else if (!cancelled && targetIndex == selectedIndex && animate) {
-                            icons.getOrNull(selectedIndex)?.play()
+                        travel.target = activeSel.toDouble()
+                        liftH.target = 0.0
+                        liftV.target = 0.0
+                        if (completedNormally && !wasDrag && targetIndex == activeSel && animate) {
+                            icons.getOrNull(activeSel)?.play()
                             EclipseMotion.selectionTick(view)
                         }
                         if (!animate) {
                             press.reset(0.0)
                             shiftX.reset(0.0)
                             shiftY.reset(0.0)
-                            travel.reset(selectedIndex.toDouble())
+                            travel.reset(activeSel.toDouble())
                             frameTick++
                         } else {
                             kick()
