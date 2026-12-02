@@ -72,8 +72,8 @@ import com.suvo.playtube.ui.theme.verticalFadingEdge
 import com.suvo.playtube.ui.theme.horizontalFadingEdge
 import com.suvo.playtube.ui.theme.LocalScreenBackdrop
 import com.suvo.playtube.ui.theme.LocalAmbientBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
+import com.suvo.playtube.ui.theme.eclipseBackdropSource
+import com.suvo.playtube.ui.theme.rememberEclipseBackdrop
 import androidx.compose.runtime.CompositionLocalProvider
 import com.suvo.playtube.ui.theme.GlassPopupAction
 import androidx.compose.ui.layout.positionInWindow
@@ -259,11 +259,8 @@ fun PlayerScreen(
             .clip(RoundedCornerShape(topStart = dragCorner, topEnd = dragCorner))
             .background(palette.background)
     ) {
-        val playerAmbientBackdrop = rememberLayerBackdrop {
-            drawRect(palette.background)
-            drawContent()
-        }
-        Box(modifier = Modifier.fillMaxSize().layerBackdrop(playerAmbientBackdrop)) {
+        val playerAmbientBackdrop = rememberEclipseBackdrop(backgroundColor = palette.background)
+        Box(modifier = Modifier.fillMaxSize().eclipseBackdropSource(playerAmbientBackdrop)) {
             BlurredArtworkBackdrop(
                 thumbnailUrl = video.thumbnailUrl,
                 enabled = dynamicThumbnailUi
@@ -340,11 +337,8 @@ fun PlayerScreen(
                         )
                     }
             ) {
-                val videoBackdrop = rememberLayerBackdrop {
-                    drawRect(Color.Black)
-                    drawContent()
-                }
-                Box(modifier = Modifier.fillMaxSize().layerBackdrop(videoBackdrop)) {
+                val videoBackdrop = rememberEclipseBackdrop(backgroundColor = Color.Black)
+                Box(modifier = Modifier.fillMaxSize().eclipseBackdropSource(videoBackdrop)) {
                     if (playback.isAudioOnlyMode) {
                         AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         Box(modifier = Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {

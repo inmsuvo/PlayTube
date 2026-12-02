@@ -15,4 +15,3 @@
 -dontwarn org.jsoup.**
 -keep class org.mozilla.javascript.** { *; }
 -keep class org.schabi.newpipe.extractor.** { *; }
--keep class com.kyant.backdrop.** { *; }

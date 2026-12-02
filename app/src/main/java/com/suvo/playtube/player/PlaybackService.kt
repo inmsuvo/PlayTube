@@ -16,6 +16,7 @@ import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
@@ -125,15 +126,60 @@ class PlaybackService : MediaLibraryService() {
             .setCustomLayout(ImmutableList.of(buildHeartButton(false)))
             .build()
 
-        setMediaNotificationProvider(DefaultMediaNotificationProvider(this))
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider.Builder(this).build().apply {
+                setSmallIcon(R.drawable.ic_launcher_foreground)
+            }
+        )
+
+        setListener(object : MediaSessionService.Listener {
+            override fun onForegroundServiceStartNotAllowedException() {
+                // Gracefully post/update media notification without crashing if system restricts FGS start
+                mediaLibrarySession?.let { session ->
+                    runCatching { super@PlaybackService.onUpdateNotification(session, false) }
+                }
+            }
+        })
+
+        controller.onPlaybackNotificationRefresh = { forceForeground ->
+            mediaLibrarySession?.let { session ->
+                serviceScope.launch {
+                    runCatching {
+                        onUpdateNotification(session, forceForeground || controller.hasActiveOrTransitioningPlayback())
+                    }
+                }
+            }
+        }
 
         serviceScope.launch {
+            var lastVideoId: String? = null
+            var lastPlaying = false
             combine(controller.uiState, app.preferences.favoritesFlow) { playback, favs ->
-                val curId = playback.currentVideo?.videoId
-                curId != null && favs.any { it.videoId == curId }
-            }.collect { isFav ->
-                mediaLibrarySession?.setCustomLayout(ImmutableList.of(buildHeartButton(isFav)))
+                Triple(playback.currentVideo?.videoId, playback.isPlaying, playback.currentVideo?.videoId != null && favs.any { it.videoId == playback.currentVideo.videoId })
+            }.collect { (curId, isPlaying, isFav) ->
+                val session = mediaLibrarySession ?: return@collect
+                session.setCustomLayout(ImmutableList.of(buildHeartButton(isFav)))
+                if (curId != null && (curId != lastVideoId || (isPlaying && !lastPlaying))) {
+                    lastVideoId = curId
+                    lastPlaying = isPlaying
+                    runCatching {
+                        onUpdateNotification(session, isPlaying || controller.hasActiveOrTransitioningPlayback())
+                    }
+                } else {
+                    lastPlaying = isPlaying
+                }
             }
+        }
+    }
+
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        val controller = PlayTubeApp.instance.playerController
+        val keepForeground = startInForegroundRequired || controller.hasActiveOrTransitioningPlayback()
+        runCatching {
+            super.onUpdateNotification(session, keepForeground)
+        }.onFailure {
+            // Fallback to non-foreground notification update if background FGS restriction fires
+            runCatching { super.onUpdateNotification(session, false) }
         }
     }
 
@@ -160,6 +206,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        PlayTubeApp.instance.playerController.onPlaybackNotificationRefresh = null
         serviceScope.cancel()
         mediaLibrarySession?.release()
         mediaLibrarySession = null

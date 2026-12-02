@@ -130,11 +130,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp as floatLerp
 import coil.compose.AsyncImage
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
 import com.suvo.playtube.data.model.UiThemeStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -294,8 +289,8 @@ class OverlayHostState {
 
 val LocalUiThemeStyle = staticCompositionLocalOf { UiThemeStyle.LIQUID_GLASS }
 val LocalDynamicPalette = staticCompositionLocalOf { DynamicPaletteColors() }
-val LocalScreenBackdrop = staticCompositionLocalOf<Backdrop?> { null }
-val LocalAmbientBackdrop = staticCompositionLocalOf<Backdrop?> { null }
+val LocalScreenBackdrop = staticCompositionLocalOf<EclipseBackdrop?> { null }
+val LocalAmbientBackdrop = staticCompositionLocalOf<EclipseBackdrop?> { null }
 val LocalLiquidGlassBlur = staticCompositionLocalOf { false }
 val LocalOverlayHost = staticCompositionLocalOf<OverlayHostState> { error("No OverlayHostState provided") }
 val LocalInsideGlass = compositionLocalOf { false }
@@ -683,29 +678,29 @@ fun SuvoGlassSurface(
             }
         }
 
+        val eclipseBlur = if (glassBlurEnabled) {
+            effBlur
+        } else if (isItem) {
+            2.dp
+        } else {
+            EclipseGlassTokens.BACKDROP_BLUR_DP.dp
+        }
+        val eclipseTint = Color(0xFF121212).copy(alpha = if (isItem) tintAlpha + 0.14f else tintAlpha + 0.22f)
         Box(
             modifier = modifier
                 .then(pressMod)
-                .drawBackdrop(
+                .eclipseLiquidGlass(
                     backdrop = backdrop,
-                    shape = { backdropShape },
-                    effects = {
-                        if (!isItem) {
-                            vibrancy()
-                        }
-                        if (glassBlurEnabled) {
-                            blur(effBlur.toPx())
-                        }
-                        lens(
-                            refractionHeight = effLensH.toPx(),
-                            refractionAmount = effLensA.toPx(),
-                            depthEffect = effDepth,
-                            chromaticAberration = effChromatic
-                        )
-                    },
-                    onDrawSurface = {
-                        drawRect(Color.Black.copy(alpha = tintAlpha))
-                    }
+                    cornerRadius = cornerRadius,
+                    blurRadius = eclipseBlur,
+                    lensHeight = effLensH,
+                    lensAmount = effLensA,
+                    depthEffect = effDepth,
+                    chromaticAberration = effChromatic,
+                    tintColor = eclipseTint,
+                    edgeAlpha = if (isItem) 0.10f else EclipseGlassTokens.EDGE_ALPHA,
+                    rimAlpha = if (isItem) 0.28f else EclipseGlassTokens.RIM_ALPHA,
+                    saturation = if (isItem) 1.25f else EclipseGlassTokens.SATURATION
                 )
                 .then(if (liquidStyle != null && hl != null) Modifier.clip(backdropShape).then(hl.glowModifier(liquidStyle.glow)) else Modifier)
                 .then(clickMod)
@@ -1262,22 +1257,18 @@ private fun LiquidGlassDialogOverlay(
                     scaleY = scale
                     this.alpha = alpha
                 }
-                .drawBackdrop(
+                .eclipseLiquidGlass(
                     backdrop = backdrop,
-                    shape = { dialogShape },
-                    effects = {
-                        vibrancy()
-                        blur(18.dp.toPx())
-                        lens(
-                            refractionHeight = 20.dp.toPx(),
-                            refractionAmount = 36.dp.toPx(),
-                            depthEffect = true,
-                            chromaticAberration = true
-                        )
-                    },
-                    onDrawSurface = {
-                        drawRect(Color(0xFF14181F).copy(alpha = 0.56f))
-                    }
+                    cornerRadius = 28.dp,
+                    blurRadius = 18.dp,
+                    lensHeight = 24.dp,
+                    lensAmount = 28.dp,
+                    depthEffect = true,
+                    chromaticAberration = true,
+                    tintColor = Color(0xFF121212).copy(alpha = 0.56f),
+                    edgeAlpha = EclipseGlassTokens.EDGE_ALPHA,
+                    rimAlpha = EclipseGlassTokens.RIM_ALPHA,
+                    saturation = EclipseGlassTokens.SATURATION
                 )
                 .clip(dialogShape)
                 .border(
@@ -1411,24 +1402,18 @@ private fun AnchoredLiquidPopupOverlay(
                     scaleY = scale
                     this.alpha = alpha
                 }
-                .drawBackdrop(
+                .eclipseLiquidGlass(
                     backdrop = backdrop,
-                    shape = { popupShape },
-                    effects = {
-                        vibrancy()
-                        if (glassBlurEnabled) {
-                            blur(12.dp.toPx())
-                        }
-                        lens(
-                            refractionHeight = 16.dp.toPx(),
-                            refractionAmount = 32.dp.toPx(),
-                            depthEffect = true,
-                            chromaticAberration = true
-                        )
-                    },
-                    onDrawSurface = {
-                        drawRect(Color(0xFF0E0E13).copy(alpha = if (glassBlurEnabled) 0.40f else 0.24f))
-                    }
+                    cornerRadius = 22.dp,
+                    blurRadius = if (glassBlurEnabled) 12.dp else EclipseGlassTokens.BACKDROP_BLUR_DP.dp,
+                    lensHeight = 20.dp,
+                    lensAmount = 26.dp,
+                    depthEffect = true,
+                    chromaticAberration = true,
+                    tintColor = Color(0xFF121212).copy(alpha = if (glassBlurEnabled) 0.48f else 0.36f),
+                    edgeAlpha = EclipseGlassTokens.EDGE_ALPHA,
+                    rimAlpha = EclipseGlassTokens.RIM_ALPHA,
+                    saturation = EclipseGlassTokens.SATURATION
                 )
                 .clip(popupShape)
         } else {
@@ -1529,24 +1514,19 @@ private fun DraggableLiquidBottomSheet(
             Modifier
                 .fillMaxWidth()
                 .offset { IntOffset(0, animatedOffsetY.roundToInt().coerceAtLeast(0)) }
-                .drawBackdrop(
+                .eclipseLiquidGlass(
                     backdrop = backdrop,
-                    shape = { shape },
-                    effects = {
-                        vibrancy()
-                        if (glassBlurEnabled) {
-                            blur(14.dp.toPx())
-                        }
-                        lens(
-                            refractionHeight = 20.dp.toPx(),
-                            refractionAmount = 40.dp.toPx(),
-                            depthEffect = true,
-                            chromaticAberration = true
-                        )
-                    },
-                    onDrawSurface = {
-                        drawRect(Color(0xFF0E0E13).copy(alpha = if (glassBlurEnabled) 0.46f else 0.28f))
-                    }
+                    cornerRadius = PlayTubeTokens.SheetRadius,
+                    blurRadius = if (glassBlurEnabled) 14.dp else EclipseGlassTokens.BACKDROP_BLUR_DP.dp,
+                    lensHeight = 24.dp,
+                    lensAmount = 28.dp,
+                    depthEffect = true,
+                    chromaticAberration = true,
+                    tintColor = Color(0xFF121212).copy(alpha = if (glassBlurEnabled) 0.52f else 0.38f),
+                    edgeAlpha = EclipseGlassTokens.EDGE_ALPHA,
+                    rimAlpha = EclipseGlassTokens.RIM_ALPHA,
+                    saturation = EclipseGlassTokens.SATURATION,
+                    topCornersOnly = true
                 )
                 .clip(shape)
         } else {

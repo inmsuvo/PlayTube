@@ -84,17 +84,28 @@ class PlayTubeRepository(
     }
 
     suspend fun loadRelatedVideos(video: VideoItem, fromStream: List<VideoItem>): List<VideoItem> {
-        if (fromStream.isNotEmpty()) return fromStream
+        val cleanedStream = fromStream
+            .filter { it.videoId.isNotBlank() && it.videoId != video.videoId }
+            .distinctBy { it.videoId }
+        if (cleanedStream.size >= 3) return cleanedStream
+
         val nextParsed = runCatching {
             val response = innerTubeClient.getRelatedNext(video.videoId)
-            YouTubeParser.parseRelatedVideos(response).filter { it.videoId != video.videoId }
+            YouTubeParser.parseRelatedVideos(response)
+                .filter { it.videoId.isNotBlank() && it.videoId != video.videoId }
+                .distinctBy { it.videoId }
         }.getOrDefault(emptyList())
-        if (nextParsed.isNotEmpty()) return nextParsed
+        if (nextParsed.isNotEmpty()) {
+            return (cleanedStream + nextParsed).distinctBy { it.videoId }
+        }
 
         val seedQuery = "${video.channelName} ${video.title.split(" ").take(3).joinToString(" ")}".trim()
-        return runCatching {
-            searchVideos(seedQuery).videos.filter { it.videoId != video.videoId }
+        val searchFallback = runCatching {
+            searchVideos(seedQuery).videos
+                .filter { it.videoId.isNotBlank() && it.videoId != video.videoId }
+                .distinctBy { it.videoId }
         }.getOrDefault(emptyList())
+        return (cleanedStream + searchFallback).distinctBy { it.videoId }
     }
 
     suspend fun loadSubscribedChannels(): List<SubscribedChannel> {

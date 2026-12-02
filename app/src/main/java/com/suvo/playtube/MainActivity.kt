@@ -80,8 +80,17 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import com.suvo.playtube.ui.theme.EclipseGlassNavBar
+import com.suvo.playtube.ui.theme.EclipseNavIconKind
+import com.suvo.playtube.ui.theme.EclipseNavScrollState
+import com.suvo.playtube.ui.theme.EclipseNavTabItem
+import com.suvo.playtube.ui.theme.EclipseTabRevealHost
+import com.suvo.playtube.ui.theme.LocalEclipseNavScroll
+import com.suvo.playtube.ui.theme.eclipseBackdropSource
+import com.suvo.playtube.ui.theme.rememberEclipseBackdrop
 import com.suvo.playtube.data.model.FeedLayoutMode
 import com.suvo.playtube.data.model.UiThemeStyle
 import com.suvo.playtube.data.model.VideoItem
@@ -207,6 +216,16 @@ class MainActivity : ComponentActivity() {
 
             var isFullscreen by remember { mutableStateOf(false) }
             var selectedTab by remember { mutableIntStateOf(0) }
+            var tabRevealOrigin by remember { mutableStateOf(Offset.Unspecified) }
+            val currentDensity = LocalDensity.current.density
+            val navScrollState = remember(currentDensity) { EclipseNavScrollState(currentDensity) }
+            val navTabs = remember {
+                listOf(
+                    EclipseNavTabItem("Home", EclipseNavIconKind.HOME),
+                    EclipseNavTabItem("Library", EclipseNavIconKind.LIBRARY),
+                    EclipseNavTabItem("Settings", EclipseNavIconKind.SETTINGS)
+                )
+            }
             val favoriteIds = remember(favorites) { favorites.map { it.videoId }.toSet() }
             LaunchedEffect(playback.isPlaying, playback.currentVideo?.videoId, favoriteIds) {
                 updatePipParamsIfInPip()
@@ -222,10 +241,7 @@ class MainActivity : ComponentActivity() {
                 beatAnalyzer = viewModel.playerController.beatAnalyzer,
                 onPermissionMissing = { viewModel.setBeatSync(false) }
             )
-            val screenBackdrop = rememberLayerBackdrop {
-                drawRect(Color(0xFF0A0A0D))
-                drawContent()
-            }
+            val screenBackdrop = rememberEclipseBackdrop(backgroundColor = Color(0xFF0A0A0D))
 
             // Proper Back Press Handling — NEVER closes app while sheet/signin/fullscreen/player/search/other-tab is open!
             val canHandleBack = overlayHost.isShowing ||
@@ -245,7 +261,10 @@ class MainActivity : ComponentActivity() {
                     }
                     playerExpanded && playback.currentVideo != null -> viewModel.setPlayerExpanded(false)
                     homeState.isSearchActive -> viewModel.toggleInlineSearch(false)
-                    selectedTab != 0 -> selectedTab = 0
+                    selectedTab != 0 -> {
+                        tabRevealOrigin = Offset.Unspecified
+                        selectedTab = 0
+                    }
                 }
             }
 
@@ -265,20 +284,18 @@ class MainActivity : ComponentActivity() {
                     LocalScreenBackdrop provides screenBackdrop,
                     LocalLiquidGlassBlur provides settings.liquidGlassBlur,
                     LocalOverlayHost provides overlayHost,
-                    LocalBeatGlow provides beatGlow
+                    LocalBeatGlow provides beatGlow,
+                    LocalEclipseNavScroll provides navScrollState
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         // z0: Captured Backdrop Content Layer (all floating Liquid Glass surfaces are SIBLINGS of this Box!)
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .layerBackdrop(screenBackdrop)
+                                .eclipseBackdropSource(screenBackdrop)
                         ) {
-                            val mainAmbientBackdrop = rememberLayerBackdrop {
-                                drawRect(Color(0xFF0A0A0D))
-                                drawContent()
-                            }
-                            Box(modifier = Modifier.fillMaxSize().layerBackdrop(mainAmbientBackdrop)) {
+                            val mainAmbientBackdrop = rememberEclipseBackdrop(backgroundColor = Color(0xFF0A0A0D))
+                            Box(modifier = Modifier.fillMaxSize().eclipseBackdropSource(mainAmbientBackdrop)) {
                                 BlurredArtworkBackdrop(
                                     thumbnailUrl = activeThumbnail,
                                     enabled = settings.dynamicThumbnailUi
@@ -288,15 +305,14 @@ class MainActivity : ComponentActivity() {
                             }
 
                             CompositionLocalProvider(LocalAmbientBackdrop provides mainAmbientBackdrop) {
-                            AnimatedContent(
-                                targetState = selectedTab,
-                                transitionSpec = {
-                                    val dir = if (targetState > initialState) 1 else -1
-                                    (slideInHorizontally(tween(300)) { dir * it / 5 } + fadeIn(tween(260))) togetherWith
-                                        (slideOutHorizontally(tween(240)) { -dir * it / 5 } + fadeOut(tween(200)))
-                                },
-                                label = "tabTransition",
-                                modifier = Modifier.fillMaxSize()
+                            EclipseTabRevealHost(
+                                targetTab = selectedTab,
+                                revealOriginInWindow = tabRevealOrigin,
+                                tabCount = navTabs.size,
+                                accentColor = LocalDynamicPalette.current.primary,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .nestedScroll(navScrollState.nestedScrollConnection)
                             ) { tab ->
                                 when (tab) {
                                     0 -> HomeScreen(
@@ -480,7 +496,15 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
 
-                                PlayTubeBottomNav(selectedIndex = selectedTab, onSelect = { selectedTab = it })
+                                EclipseGlassNavBar(
+                                    tabs = navTabs,
+                                    selectedIndex = selectedTab,
+                                    scrollState = navScrollState,
+                                    onSelect = { idx, origin ->
+                                        tabRevealOrigin = origin
+                                        selectedTab = idx
+                                    }
+                                )
                             }
                         }
 
@@ -624,67 +648,5 @@ class MainActivity : ComponentActivity() {
         private const val ACTION_PIP_AUDIO = "com.suvo.playtube.PIP_AUDIO"
         private const val ACTION_PIP_PLAY_PAUSE = "com.suvo.playtube.PIP_PLAY_PAUSE"
         private const val ACTION_PIP_HEART = "com.suvo.playtube.PIP_HEART"
-    }
-}
-
-private data class NavTab(val label: String, val icon: ImageVector)
-
-@Composable
-private fun PlayTubeBottomNav(selectedIndex: Int, onSelect: (Int) -> Unit) {
-    val style = LocalUiThemeStyle.current
-    val palette = LocalDynamicPalette.current
-    val tabs = listOf(
-        NavTab("Home", Icons.Rounded.Home),
-        NavTab("Library", Icons.Rounded.LibraryMusic),
-        NavTab("Settings", Icons.Rounded.Settings)
-    )
-
-    if (style == UiThemeStyle.MATERIAL_COMPOSE) {
-        NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-            tabs.forEachIndexed { idx, tab ->
-                NavigationBarItem(
-                    selected = idx == selectedIndex,
-                    onClick = { onSelect(idx) },
-                    icon = { Icon(tab.icon, contentDescription = tab.label) },
-                    label = { Text(tab.label) }
-                )
-            }
-        }
-    } else {
-        SuvoGlassSurface(
-            cornerRadius = PlayTubeTokens.PillRadius,
-            elevated = true,
-            useLiveBackdrop = true,
-            blurRadius = 16.dp,
-            lensHeight = 8.dp,
-            lensAmount = 24.dp,
-            liquidStyle = LiquidStyle(pressScale = 3.dp, maxDragScale = 3.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
-                .height(PlayTubeTokens.BottomBarHeight)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                tabs.forEachIndexed { idx, tab ->
-                    val selected = idx == selectedIndex
-                    val tint = if (selected) palette.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .clip(G2SquircleShape(PlayTubeTokens.PillRadius))
-                            .background(if (selected) palette.primary.copy(alpha = 0.16f) else Color.Transparent)
-                            .clickable { onSelect(idx) }
-                            .padding(horizontal = 22.dp, vertical = 7.dp)
-                    ) {
-                        Icon(imageVector = tab.icon, contentDescription = tab.label, tint = tint)
-                        Text(text = tab.label, style = MaterialTheme.typography.labelSmall, color = tint)
-                    }
-                }
-            }
-        }
     }
 }

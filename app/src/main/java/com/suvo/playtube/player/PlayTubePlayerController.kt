@@ -65,6 +65,10 @@ class PlayTubePlayerController(
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var playJob: Job? = null
+    private var playbackRequestSeq: Long = 0L
+    @Volatile
+    var isTransitioningTrack: Boolean = false
+        private set
     private var fallbackAttempted = false
     private val historyStack = ArrayDeque<VideoItem>()
     private val manualQueue = ArrayDeque<VideoItem>()
@@ -72,7 +76,13 @@ class PlayTubePlayerController(
     val equalizerController = EqualizerController(appContext)
     val beatAnalyzer = BeatAnalyzer()
     var onWatchProgress: ((VideoItem, Long, Long) -> Unit)? = null
+    var onPlaybackNotificationRefresh: ((forceForeground: Boolean) -> Unit)? = null
     private var telemetryTickCount = 0
+
+    fun hasActiveOrTransitioningPlayback(): Boolean {
+        return isTransitioningTrack || _uiState.value.currentVideo != null &&
+            (exoPlayer.isPlaying || exoPlayer.playWhenReady || _uiState.value.isBuffering)
+    }
 
 
     private val loadControl = DefaultLoadControl.Builder()
@@ -193,14 +203,20 @@ class PlayTubePlayerController(
         if (videos.isEmpty()) return
         manualQueue.clear()
         videos.drop(startIndex + 1).forEach { manualQueue.addLast(it) }
-        playVideo(videos[startIndex.coerceIn(videos.indices)], preferredQualityHeight)
+        playVideo(
+            video = videos[startIndex.coerceIn(videos.indices)],
+            preferredQualityHeight = preferredQualityHeight,
+            clearManualQueue = false
+        )
     }
 
     fun playVideo(
         video: VideoItem,
         preferredQualityHeight: Int = 720,
         forceRefresh: Boolean = false,
-        pushHistory: Boolean = true
+        pushHistory: Boolean = true,
+        clearManualQueue: Boolean = true,
+        isAutoTransition: Boolean = false
     ) {
         _uiState.value.currentVideo?.let { prev ->
             val pDur = exoPlayer.duration.coerceAtLeast(0L) / 1000L
@@ -213,26 +229,46 @@ class PlayTubePlayerController(
                 if (historyStack.size > 30) historyStack.removeFirst()
             }
         }
+        if (clearManualQueue) {
+            manualQueue.clear()
+        }
 
+        val reqId = ++playbackRequestSeq
         playJob?.cancel()
         fallbackAttempted = false
-        exoPlayer.stop()
+        isTransitioningTrack = true
+
+        // IMPORTANT: Do NOT call exoPlayer.stop() during track switches!
+        // Entering STATE_IDLE during async stream resolution causes Media3's MediaNotificationManager
+        // to stopForeground and dismiss the media notification while in the background, and Android 12+
+        // then blocks restarting foreground notification when the next song begins playing.
+        if (!isAutoTransition && exoPlayer.isPlaying) {
+            exoPlayer.pause()
+        }
+
+        val initialUpNext = if (manualQueue.isNotEmpty()) manualQueue.toList() else emptyList()
         _uiState.value = _uiState.value.copy(
             currentVideo = video,
+            resolvedStream = null,
+            relatedVideos = initialUpNext,
             isBuffering = true,
-            isRelatedLoading = true,
+            isRelatedLoading = manualQueue.isEmpty(),
             canPlayPrevious = historyStack.isNotEmpty(),
             positionMs = 0L,
             bufferedMs = 0L,
             durationMs = 0L,
             errorMessage = null
         )
+        onPlaybackNotificationRefresh?.invoke(true)
 
         playJob = scope.launch {
             var streamRelated: List<VideoItem> = emptyList()
             runCatching {
                 val stream = repository.resolveStream(video.videoId, forceRefresh = forceRefresh)
+                if (reqId != playbackRequestSeq) return@launch
                 streamRelated = stream.relatedVideos
+                    .filter { it.videoId.isNotBlank() && it.videoId != video.videoId }
+                    .distinctBy { it.videoId }
                 val chosen = stream.videoOptions.firstOrNull { it.height <= preferredQualityHeight }
                     ?: stream.videoOptions.firstOrNull { it.isMuxed }
                     ?: stream.videoOptions.lastOrNull()
@@ -244,20 +280,26 @@ class PlayTubePlayerController(
                 )
                 prepareMediaSource(video, stream, chosen, startPositionMs = 0L)
             }.onFailure { err ->
+                if (reqId != playbackRequestSeq) return@launch
+                isTransitioningTrack = false
                 _uiState.value = _uiState.value.copy(
                     isBuffering = false,
                     errorMessage = err.message ?: "Unable to resolve YouTube stream"
                 )
             }
 
+            if (reqId != playbackRequestSeq) return@launch
+
             if (manualQueue.isEmpty()) {
                 runCatching {
                     val related = repository.loadRelatedVideos(video, streamRelated)
+                    if (reqId != playbackRequestSeq) return@launch
                     _uiState.value = _uiState.value.copy(
                         relatedVideos = related,
                         isRelatedLoading = false
                     )
                 }.onFailure {
+                    if (reqId != playbackRequestSeq) return@launch
                     _uiState.value = _uiState.value.copy(isRelatedLoading = false)
                 }
             } else {
@@ -319,17 +361,31 @@ class PlayTubePlayerController(
             return
         }
         val prev = historyStack.removeLastOrNull() ?: return
-        playVideo(prev, _uiState.value.selectedQuality?.height ?: 720, pushHistory = false)
+        playVideo(
+            video = prev,
+            preferredQualityHeight = _uiState.value.selectedQuality?.height ?: 720,
+            pushHistory = false,
+            clearManualQueue = false,
+            isAutoTransition = true
+        )
     }
 
     fun playNextRelated() {
         val queued = manualQueue.removeFirstOrNull()
         val next = queued ?: _uiState.value.relatedVideos.firstOrNull() ?: return
-        playVideo(next, _uiState.value.selectedQuality?.height ?: 720, pushHistory = true)
+        playVideo(
+            video = next,
+            preferredQualityHeight = _uiState.value.selectedQuality?.height ?: 720,
+            pushHistory = true,
+            clearManualQueue = false,
+            isAutoTransition = true
+        )
     }
 
     fun stopAndClear() {
         flushWatchProgress()
+        playbackRequestSeq++
+        isTransitioningTrack = false
         playJob?.cancel()
         manualQueue.clear()
         exoPlayer.stop()
@@ -358,6 +414,8 @@ class PlayTubePlayerController(
         exoPlayer.setMediaSource(HlsMediaSource.Factory(factory).createMediaSource(item), startPositionMs)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
+        isTransitioningTrack = false
+        onPlaybackNotificationRefresh?.invoke(true)
     }
 
     private fun prepareMediaSource(
@@ -427,6 +485,8 @@ class PlayTubePlayerController(
         exoPlayer.setMediaSource(mediaSource, startPositionMs)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
+        isTransitioningTrack = false
+        onPlaybackNotificationRefresh?.invoke(true)
     }
 
     fun release() {

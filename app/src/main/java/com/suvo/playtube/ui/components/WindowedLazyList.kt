@@ -305,8 +305,8 @@ fun <T> WindowedLazyList(
         map
     }
 
-    // Initialize or clamp window bounds when dataset size or column count changes
-    LaunchedEffect(totalItems, effectiveColumns, params.windowRows) {
+    // Initialize or clamp window bounds when state, dataset size, or column count changes
+    LaunchedEffect(state, totalItems, effectiveColumns, params.windowRows) {
         val bounds = WindowSlideCalculator.initialOrClampedBounds(
             currentStartItem = state.windowStartIndex,
             totalItems = totalItems,
@@ -399,8 +399,16 @@ fun <T> WindowedLazyList(
             }
     }
 
-    val safeStart = state.windowStartIndex.coerceIn(0, totalItems)
-    val safeEnd = state.windowEndIndex.coerceIn(safeStart, totalItems)
+    val fallbackBounds = if (state.windowEndIndex == 0 && totalItems > 0) {
+        WindowSlideCalculator.initialOrClampedBounds(
+            currentStartItem = state.windowStartIndex,
+            totalItems = totalItems,
+            columns = effectiveColumns,
+            windowRows = params.windowRows
+        )
+    } else null
+    val safeStart = (fallbackBounds?.startItemIndex ?: state.windowStartIndex).coerceIn(0, totalItems)
+    val safeEnd = (fallbackBounds?.endItemIndex ?: state.windowEndIndex).coerceIn(safeStart, totalItems)
     val windowedItems = remember(items, safeStart, safeEnd) {
         if (safeStart < safeEnd) items.subList(safeStart, safeEnd) else emptyList()
     }
