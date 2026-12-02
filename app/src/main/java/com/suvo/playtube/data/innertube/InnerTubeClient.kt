@@ -43,34 +43,9 @@ class InnerTubeClient(
     @Volatile
     var oauthAccessToken: String = ""
 
-    @Volatile
-    private var cachedVisitorData: String = ""
-
     private fun randomCpn(): String {
         val chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
         return (1..16).map { chars.random() }.joinToString("")
-    }
-
-    private suspend fun ensureVisitorData(): String {
-        if (cachedVisitorData.isNotBlank()) return cachedVisitorData
-        val fetched = runCatching {
-            val resp = postInnerTube(
-                endpoint = "visitor_id",
-                payload = buildJsonObject {
-                    putJsonObject("context") {
-                        putJsonObject("client") {
-                            put("clientName", "TVHTML5")
-                            put("clientVersion", "7.20260707.07.00")
-                        }
-                    }
-                },
-                userAgent = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
-                includeAuth = false
-            )
-            resp["responseContext"]?.jsonObject?.get("visitorData")?.jsonPrimitive?.contentOrNull.orEmpty()
-        }.getOrDefault("")
-        if (fetched.isNotBlank()) cachedVisitorData = fetched
-        return cachedVisitorData
     }
 
     @Volatile
@@ -607,7 +582,7 @@ class InnerTubeClient(
     )
 
     suspend fun playerVisionOs(videoId: String): JsonObject {
-        val visitor = ensureVisitorData()
+        val visitor = ensureVisitorData().orEmpty()
         return postInnerTube(
             endpoint = "player",
             payload = buildJsonObject {
@@ -656,7 +631,7 @@ class InnerTubeClient(
     }
 
     suspend fun playerAndroidVr(videoId: String): JsonObject {
-        val visitor = ensureVisitorData()
+        val visitor = ensureVisitorData().orEmpty()
         return postInnerTube(
             endpoint = "player",
             payload = buildJsonObject {
@@ -706,7 +681,7 @@ class InnerTubeClient(
     }
 
     suspend fun playerTv(videoId: String): JsonObject {
-        val visitor = ensureVisitorData()
+        val visitor = ensureVisitorData().orEmpty()
         return postInnerTube(
             endpoint = "player",
             payload = buildJsonObject {
@@ -748,7 +723,7 @@ class InnerTubeClient(
     }
 
     suspend fun playerIosModern(videoId: String): JsonObject {
-        val visitor = ensureVisitorData()
+        val visitor = ensureVisitorData().orEmpty()
         return postInnerTube(
             endpoint = "player",
             payload = buildJsonObject {
@@ -789,7 +764,7 @@ class InnerTubeClient(
     }
 
     suspend fun playerWebEmbedded(videoId: String): JsonObject {
-        val visitor = ensureVisitorData()
+        val visitor = ensureVisitorData().orEmpty()
         return postInnerTube(
             endpoint = "player",
             payload = buildJsonObject {
