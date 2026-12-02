@@ -31,6 +31,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -268,28 +269,33 @@ class MainActivity : ComponentActivity() {
                     LocalBeatGlow provides beatGlow
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                        // z0: Captured Backdrop Content Layer — only capture when floating bars or overlays need it
-                        val needsScreenBackdrop = !playerExpanded || overlayHost.isShowing
+                        // z0: Captured Backdrop Content Layer (all floating Liquid Glass surfaces are SIBLINGS of this Box!)
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .then(if (needsScreenBackdrop) Modifier.layerBackdrop(screenBackdrop) else Modifier)
+                                .layerBackdrop(screenBackdrop)
                         ) {
+                            val playerTransitionState = remember { MutableTransitionState(false) }
+                            playerTransitionState.targetState = playerExpanded && playback.currentVideo != null
+                            val isPlayerFullyExpanded = playerTransitionState.isIdle && playerTransitionState.currentState
+
                             val mainAmbientBackdrop = rememberLayerBackdrop {
                                 drawRect(Color(0xFF0A0A0D))
                                 drawContent()
                             }
-                            val homeHiddenByPlayer = playerExpanded && playback.currentVideo != null
                             // Static artwork backdrop sampled by scrolling list items (no per-beat invalidation).
                             Box(modifier = Modifier.fillMaxSize().layerBackdrop(mainAmbientBackdrop)) {
-                                BlurredArtworkBackdrop(
-                                    thumbnailUrl = activeThumbnail,
-                                    enabled = settings.dynamicThumbnailUi,
-                                    paused = homeHiddenByPlayer
-                                )
+                                if (!isPlayerFullyExpanded) {
+                                    BlurredArtworkBackdrop(
+                                        thumbnailUrl = activeThumbnail,
+                                        enabled = settings.dynamicThumbnailUi
+                                    )
+                                }
                             }
                             // Beat glow stays visible behind every screen and inside screenBackdrop for floating glass bars.
-                            BeatGlowLayer(paused = homeHiddenByPlayer)
+                            if (!isPlayerFullyExpanded) {
+                                BeatGlowLayer()
+                            }
 
                             CompositionLocalProvider(LocalAmbientBackdrop provides mainAmbientBackdrop) {
                             AnimatedContent(
@@ -383,7 +389,7 @@ class MainActivity : ComponentActivity() {
                             }
 
                             androidx.compose.animation.AnimatedVisibility(
-                                visible = playerExpanded && playback.currentVideo != null,
+                                visibleState = playerTransitionState,
                                 enter = slideInVertically(tween(340)) { it } + fadeIn(tween(240)),
                                 exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(200))
                             ) {
@@ -394,7 +400,6 @@ class MainActivity : ComponentActivity() {
                                     PlayerScreen(
                                         exoPlayer = viewModel.playerController.exoPlayer,
                                         playback = playback,
-                                        progressFlow = viewModel.playbackProgress,
                                         eqState = eqState,
                                         sleepState = sleepState,
                                         sleepManager = viewModel.playerController.sleepTimerManager,
@@ -477,7 +482,6 @@ class MainActivity : ComponentActivity() {
                                     MiniPlayerBar(
                                         playback = playback,
                                         isFavorite = playback.currentVideo?.videoId in favoriteIds,
-                                        progressFlow = viewModel.playbackProgress,
                                         onExpand = { viewModel.setPlayerExpanded(true) },
                                         onToggleFavorite = viewModel::toggleFavorite,
                                         onTogglePlayPause = { viewModel.playerController.togglePlayPause() },

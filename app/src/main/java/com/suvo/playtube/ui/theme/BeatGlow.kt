@@ -2,10 +2,7 @@ package com.suvo.playtube.ui.theme
 
 import android.Manifest
 import android.content.pm.PackageManager
-import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -145,114 +142,45 @@ private val blobs = listOf(
 )
 
 /**
- * Gemini-style aurora glow: 2 pre-rendered cached blob layers whose radial gradients are built
- * ONCE per palette/size change via drawWithCache, and animated per beat purely in graphicsLayer
- * (alpha, scale, translation) — zero per-frame Brush allocations, zero Canvas re-recording,
- * zero recomposition.
+ * Gemini-style aurora glow: soft overlapping blobs that hang from the top edge, drift slowly and
+ * swell with the bass. Colors come from the current thumbnail palette. Draws nothing (and is not
+ * even composed into draw work) when Beat Sync is off. Never intercepts touches.
  */
 @Composable
-fun BeatGlowLayer(
-    modifier: Modifier = Modifier,
-    paused: Boolean = false
-) {
-    if (paused) return
+fun BeatGlowLayer(modifier: Modifier = Modifier) {
     val state = LocalBeatGlow.current ?: return
     val visible by remember(state) { derivedStateOf { state.intensity > 0.003f } }
     if (!visible) return
 
     val palette = LocalDynamicPalette.current
-    val c0 = palette.glow1
-    val c1 = palette.glow2
-    val c2 = palette.glow3
-    val c3 = palette.glow4
+    val colors = remember(palette.glow1, palette.glow2, palette.glow3, palette.glow4) {
+        listOf(palette.glow1, palette.glow2, palette.glow3, palette.glow4)
+    }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        // Layer A: left + center aurora pair (glow1, glow3)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val bass = state.bass
-                    val ph = state.phase
-                    val master = state.intensity
-                    alpha = (master * (0.36f + 0.60f * bass)).coerceIn(0f, 0.95f)
-                    val sScale = 1f + 0.06f * sin(ph * 1.4f) + 0.18f * bass
-                    scaleX = sScale
-                    scaleY = sScale
-                    translationX = size.width * 0.09f * sin(ph * 1.98f)
-                    translationY = size.height * (0.025f * cos(ph * 1.4f) + 0.040f * bass)
-                }
-                .drawWithCache {
-                    val w = size.width
-                    val h = size.height
-                    val drawSize = Size(w, h * 0.78f)
-                    val b0 = blobs[0]
-                    val b2 = blobs[2]
-                    val brush0 = Brush.radialGradient(
-                        0f to c0.copy(alpha = b0.weight),
-                        0.40f to c0.copy(alpha = b0.weight * 0.55f),
-                        0.75f to c0.copy(alpha = b0.weight * 0.16f),
-                        1f to c0.copy(alpha = 0f),
-                        center = Offset(w * b0.x, h * b0.y),
-                        radius = (w * b0.radius).coerceAtLeast(1f)
-                    )
-                    val brush2 = Brush.radialGradient(
-                        0f to c2.copy(alpha = b2.weight),
-                        0.40f to c2.copy(alpha = b2.weight * 0.55f),
-                        0.75f to c2.copy(alpha = b2.weight * 0.16f),
-                        1f to c2.copy(alpha = 0f),
-                        center = Offset(w * b2.x, h * b2.y),
-                        radius = (w * b2.radius).coerceAtLeast(1f)
-                    )
-                    onDrawBehind {
-                        drawRect(brush = brush0, size = drawSize)
-                        drawRect(brush = brush2, size = drawSize)
-                    }
-                }
-        )
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        val bass = state.bass
+        val ph = state.phase
+        val master = state.intensity
 
-        // Layer B: right + lower-left aurora pair (glow2, glow4)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val bass = state.bass
-                    val ph = state.phase
-                    val master = state.intensity
-                    alpha = (master * (0.32f + 0.62f * bass)).coerceIn(0f, 0.95f)
-                    val sScale = 1f + 0.07f * sin(ph * 1.4f + 1.9f) + 0.20f * bass
-                    scaleX = sScale
-                    scaleY = sScale
-                    translationX = size.width * 0.09f * sin(ph * 1.54f + 1.9f)
-                    translationY = size.height * (0.025f * cos(ph * 1.8f + 3.2f) + 0.045f * bass)
-                }
-                .drawWithCache {
-                    val w = size.width
-                    val h = size.height
-                    val drawSize = Size(w, h * 0.78f)
-                    val b1 = blobs[1]
-                    val b3 = blobs[3]
-                    val brush1 = Brush.radialGradient(
-                        0f to c1.copy(alpha = b1.weight),
-                        0.40f to c1.copy(alpha = b1.weight * 0.55f),
-                        0.75f to c1.copy(alpha = b1.weight * 0.16f),
-                        1f to c1.copy(alpha = 0f),
-                        center = Offset(w * b1.x, h * b1.y),
-                        radius = (w * b1.radius).coerceAtLeast(1f)
-                    )
-                    val brush3 = Brush.radialGradient(
-                        0f to c3.copy(alpha = b3.weight),
-                        0.40f to c3.copy(alpha = b3.weight * 0.55f),
-                        0.75f to c3.copy(alpha = b3.weight * 0.16f),
-                        1f to c3.copy(alpha = 0f),
-                        center = Offset(w * b3.x, h * b3.y),
-                        radius = (w * b3.radius).coerceAtLeast(1f)
-                    )
-                    onDrawBehind {
-                        drawRect(brush = brush1, size = drawSize)
-                        drawRect(brush = brush3, size = drawSize)
-                    }
-                }
-        )
+        blobs.forEach { b ->
+            val cx = w * (b.x + 0.13f * sin(ph * b.speedX * 2.2f + b.offset))
+            val cy = h * (b.y + 0.025f * cos(ph * b.speedY * 2.0f + b.offset * 1.7f) + 0.045f * bass)
+            val r = w * b.radius * (1f + 0.07f * sin(ph * 1.4f + b.offset) + 0.24f * bass)
+            val a = (master * b.weight * (0.30f + 0.58f * bass)).coerceIn(0f, 0.95f)
+            val c = colors[b.colorIndex]
+            drawRect(
+                brush = Brush.radialGradient(
+                    0f to c.copy(alpha = a),
+                    0.40f to c.copy(alpha = a * 0.55f),
+                    0.75f to c.copy(alpha = a * 0.16f),
+                    1f to c.copy(alpha = 0f),
+                    center = Offset(cx, cy),
+                    radius = r
+                ),
+                size = Size(w, h * 0.75f)
+            )
+        }
     }
 }

@@ -70,6 +70,7 @@ import androidx.compose.runtime.derivedStateOf
 import com.suvo.playtube.ui.theme.LocalOverlayHost
 import com.suvo.playtube.ui.theme.verticalFadingEdge
 import com.suvo.playtube.ui.theme.horizontalFadingEdge
+import com.suvo.playtube.ui.theme.LocalScreenBackdrop
 import com.suvo.playtube.ui.theme.LocalAmbientBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -123,11 +124,7 @@ import com.suvo.playtube.data.model.StreamOption
 import com.suvo.playtube.data.model.VideoItem
 import com.suvo.playtube.player.EqualizerController
 import com.suvo.playtube.player.EqualizerUiState
-import androidx.compose.runtime.collectAsState
-import com.suvo.playtube.player.PlaybackProgress
 import com.suvo.playtube.player.PlaybackUiState
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import com.suvo.playtube.player.SleepTimerManager
 import com.suvo.playtube.player.SleepTimerState
 import com.suvo.playtube.ui.theme.G2SquircleShape
@@ -135,7 +132,6 @@ import com.suvo.playtube.ui.theme.LiquidStyle
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
 import com.suvo.playtube.ui.theme.PlayTubeTokens
 import com.suvo.playtube.ui.theme.ShimmerSkeletonBox
-import com.suvo.playtube.ui.theme.LiquidGlassIntensity
 import com.suvo.playtube.ui.theme.LiquidIconButton
 import com.suvo.playtube.ui.theme.LiquidListItemContainer
 import com.suvo.playtube.ui.theme.LiquidPillButton
@@ -151,7 +147,6 @@ import kotlin.math.roundToInt
 fun PlayerScreen(
     exoPlayer: ExoPlayer,
     playback: PlaybackUiState,
-    progressFlow: StateFlow<PlaybackProgress> = remember { MutableStateFlow(PlaybackProgress()) },
     eqState: EqualizerUiState,
     sleepState: SleepTimerState,
     sleepManager: SleepTimerManager,
@@ -345,7 +340,11 @@ fun PlayerScreen(
                         )
                     }
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
+                val videoBackdrop = rememberLayerBackdrop {
+                    drawRect(Color.Black)
+                    drawContent()
+                }
+                Box(modifier = Modifier.fillMaxSize().layerBackdrop(videoBackdrop)) {
                     if (playback.isAudioOnlyMode) {
                         AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         Box(modifier = Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
@@ -385,6 +384,7 @@ fun PlayerScreen(
                     exit = fadeOut(),
                     modifier = Modifier.fillMaxSize()
                 ) {
+                    CompositionLocalProvider(LocalScreenBackdrop provides videoBackdrop) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -448,23 +448,47 @@ fun PlayerScreen(
                                 }
                             }
 
-                            PlayerSeekBarSection(
-                                progressFlow = progressFlow,
-                                isFullscreen = isFullscreen,
-                                isScrubbing = isScrubbing,
-                                scrubPositionMs = scrubPositionMs,
-                                onScrubChange = { newVal ->
-                                    isScrubbing = true
-                                    scrubPositionMs = newVal
-                                },
-                                onScrubFinish = { targetMs ->
-                                    isScrubbing = false
-                                    onSeekTo(targetMs)
-                                },
-                                onToggleFullscreen = onToggleFullscreen,
-                                modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter)
-                            )
+                            Column(modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
+                                val dur = playback.durationMs.coerceAtLeast(1L)
+                                val bufFrac = (playback.bufferedMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+                                val displayedPosMs = if (isScrubbing) scrubPositionMs.toLong() else playback.positionMs
+                                val deltaSec = ((displayedPosMs - playback.positionMs) / 1000L)
+                                val deltaText = if (isScrubbing && deltaSec != 0L) {
+                                    val sign = if (deltaSec > 0) "+" else "-"
+                                    val absSec = kotlin.math.abs(deltaSec)
+                                    " ($sign${absSec / 60}:${"%02d".format(absSec % 60)})"
+                                } else ""
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${formatTimeMs(displayedPosMs)}$deltaText / ${formatTimeMs(playback.durationMs)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isScrubbing) palette.primary else Color.White
+                                    )
+                                    LiquidIconButton(onClick = onToggleFullscreen, size = 32.dp, transparentVideoControl = true) {
+                                        Icon(if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, contentDescription = "Fullscreen", tint = Color.White, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                                SuvoLiquidSlider(
+                                    value = if (isScrubbing) scrubPositionMs else playback.positionMs.toFloat(),
+                                    onValueChange = { newVal ->
+                                        isScrubbing = true
+                                        scrubPositionMs = newVal
+                                    },
+                                    onValueChangeFinished = {
+                                        val targetMs = scrubPositionMs.toLong().coerceIn(0L, dur)
+                                        isScrubbing = false
+                                        onSeekTo(targetMs)
+                                    },
+                                    valueRange = 0f..dur.toFloat(),
+                                    bufferedFraction = bufFrac
+                                )
+                            }
                         }
+                    }
                     }
                 }
 
@@ -518,7 +542,7 @@ fun PlayerScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            LiquidIconButton(onClick = { onToggleFavorite(video) }, intensity = LiquidGlassIntensity.ITEM, modifier = Modifier.size(42.dp)) {
+                            LiquidIconButton(onClick = { onToggleFavorite(video) }, modifier = Modifier.size(42.dp)) {
                                 Icon(
                                     imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                     contentDescription = "Favorite",
@@ -842,7 +866,6 @@ private fun AnchoredActionPill(
         label = label,
         icon = icon,
         active = active,
-        intensity = LiquidGlassIntensity.ITEM,
         onClick = {},
         onAnchoredClick = onClick
     )
@@ -854,7 +877,6 @@ private fun ActionPill(icon: ImageVector, label: String, active: Boolean = false
         label = label,
         icon = icon,
         active = active,
-        intensity = LiquidGlassIntensity.ITEM,
         onClick = onClick
     )
 }
@@ -898,7 +920,6 @@ private fun SleepTimerSheetContent(sleepState: SleepTimerState, manager: SleepTi
 fun MiniPlayerBar(
     playback: PlaybackUiState,
     isFavorite: Boolean,
-    progressFlow: StateFlow<PlaybackProgress> = remember { MutableStateFlow(PlaybackProgress()) },
     onExpand: () -> Unit,
     onToggleFavorite: (VideoItem) -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -907,6 +928,7 @@ fun MiniPlayerBar(
 ) {
     val video = playback.currentVideo ?: return
     val palette = LocalDynamicPalette.current
+    val progress = if (playback.durationMs > 0L) (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 
     SuvoGlassSurface(
         cornerRadius = 24.dp,
@@ -944,7 +966,7 @@ fun MiniPlayerBar(
                     Icon(Icons.Rounded.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
                 }
             }
-            MiniPlayerProgressBar(progressFlow = progressFlow, color = palette.primary)
+            Box(modifier = Modifier.fillMaxWidth(progress).height(2.5.dp).background(palette.primary))
         }
     }
 }
@@ -976,69 +998,3 @@ private fun formatScaledCount(value: Double, suffix: String): String {
     }
 }
 
-@Composable
-private fun PlayerSeekBarSection(
-    progressFlow: StateFlow<PlaybackProgress>,
-    isFullscreen: Boolean,
-    isScrubbing: Boolean,
-    scrubPositionMs: Float,
-    onScrubChange: (Float) -> Unit,
-    onScrubFinish: (Long) -> Unit,
-    onToggleFullscreen: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val palette = LocalDynamicPalette.current
-    val progress by progressFlow.collectAsState()
-    val dur = progress.durationMs.coerceAtLeast(1L)
-    val bufFrac = (progress.bufferedMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
-    val displayedPosMs = if (isScrubbing) scrubPositionMs.toLong() else progress.positionMs
-    val deltaSec = ((displayedPosMs - progress.positionMs) / 1000L)
-    val deltaText = if (isScrubbing && deltaSec != 0L) {
-        val sign = if (deltaSec > 0) "+" else "-"
-        val absSec = kotlin.math.abs(deltaSec)
-        " ($sign${absSec / 60}:${"%02d".format(absSec % 60)})"
-    } else ""
-
-    Column(modifier = modifier) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "${formatTimeMs(displayedPosMs)}$deltaText / ${formatTimeMs(progress.durationMs)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (isScrubbing) palette.primary else Color.White
-            )
-            LiquidIconButton(onClick = onToggleFullscreen, size = 32.dp, transparentVideoControl = true) {
-                Icon(
-                    if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                    contentDescription = "Fullscreen",
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-        SuvoLiquidSlider(
-            value = if (isScrubbing) scrubPositionMs else progress.positionMs.toFloat(),
-            onValueChange = onScrubChange,
-            onValueChangeFinished = {
-                onScrubFinish(scrubPositionMs.toLong().coerceIn(0L, dur))
-            },
-            valueRange = 0f..dur.toFloat(),
-            bufferedFraction = bufFrac
-        )
-    }
-}
-
-@Composable
-private fun MiniPlayerProgressBar(
-    progressFlow: StateFlow<PlaybackProgress>,
-    color: Color
-) {
-    val progressState by progressFlow.collectAsState()
-    val fraction = if (progressState.durationMs > 0L) {
-        (progressState.positionMs.toFloat() / progressState.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
-    Box(modifier = Modifier.fillMaxWidth(fraction).height(2.5.dp).background(color))
-}
