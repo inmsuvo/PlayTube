@@ -214,6 +214,12 @@ fun PlayerScreen(
     val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
     var isHolding2x by remember { mutableStateOf(false) }
     var speedBeforeHold by remember { mutableFloatStateOf(1f) }
+    LaunchedEffect(video.videoId) {
+        onLoadComments(video.videoId)
+    }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var controlsLocked by remember { mutableStateOf(false) }
+    var seekFeedback by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(playback.lastSkippedSponsorLabel) {
         val label = playback.lastSkippedSponsorLabel
         if (!label.isNullOrBlank()) {
@@ -222,12 +228,6 @@ fun PlayerScreen(
             onClearSponsorToast()
         }
     }
-    LaunchedEffect(video.videoId) {
-        onLoadComments(video.videoId)
-    }
-    var controlsVisible by remember { mutableStateOf(true) }
-    var controlsLocked by remember { mutableStateOf(false) }
-    var seekFeedback by remember { mutableStateOf<String?>(null) }
     var videoResizeOption by remember { mutableStateOf(VideoResizeOption.FIT) }
     LaunchedEffect(isFullscreen) {
         if (!isFullscreen) {

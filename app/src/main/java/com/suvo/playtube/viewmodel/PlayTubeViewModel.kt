@@ -1349,7 +1349,7 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
                     _spotifyImportStatus.value = "No matching tracks found on YouTube."
                 } else {
                     preferences.createPlaylistWithVideos(playlistName, videos)
-                    _spotifyImportStatus.value = "Imported ${videos.size} tracks into "$playlistName""
+                    _spotifyImportStatus.value = "Imported ${videos.size} tracks into '$playlistName'"
                 }
             }.onFailure { err ->
                 _spotifyImportStatus.value = err.message ?: "Spotify import failed."
