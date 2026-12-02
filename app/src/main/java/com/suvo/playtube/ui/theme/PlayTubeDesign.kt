@@ -426,8 +426,11 @@ fun PlayTubeTheme(
     )
 
     val colorScheme = if (style == UiThemeStyle.MATERIAL_COMPOSE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        dynamicDarkColorScheme(context).copy(
-            primary = if (dynamicEnabled) primary else dynamicDarkColorScheme(context).primary,
+        val dyn = dynamicDarkColorScheme(context)
+        dyn.copy(
+            primary = if (dynamicEnabled) primary else dyn.primary,
+            primaryContainer = if (dynamicEnabled) primaryContainer else dyn.primaryContainer,
+            onPrimaryContainer = if (dynamicEnabled) Color(0xFFFFF0D4) else dyn.onPrimaryContainer,
             background = background,
             surface = surfaceLow,
             surfaceVariant = surfaceHigh,

@@ -389,38 +389,38 @@ fun SuvoGlassNavBar(
     var barWidthPx by remember { mutableFloatStateOf(0f) }
     var barHeightPx by remember { mutableFloatStateOf(barHeightDp * density) }
 
-    // Monotonic kick counter so rapid taps never race with loop termination
-    var kickVersion by remember { mutableIntStateOf(0) }
+    var animActive by remember { mutableStateOf(false) }
+    val pendingKick = remember { booleanArrayOf(false) }
     var frameTick by remember { mutableLongStateOf(0L) }
-    var initializedSelection by remember { mutableStateOf(false) }
+    var lastSelected by remember { mutableIntStateOf(selectedIndex) }
 
     fun kick() {
-        kickVersion++
+        pendingKick[0] = true
+        if (!animActive) {
+            animActive = true
+        }
     }
 
-    // Always keep pill target synchronized with selectedIndex (both tap and external/back-press)
+    // Respond to external selectedIndex changes (e.g., Back button returning to Home)
     LaunchedEffect(selectedIndex) {
-        if (!initializedSelection) {
-            initializedSelection = true
-            travel.reset(selectedIndex.toDouble())
-            frameTick++
-            return@LaunchedEffect
-        }
-        scrollState?.expand()
-        if (ValueAnimator.areAnimatorsEnabled()) {
-            icons.getOrNull(selectedIndex)?.play()
-            compact.target = 0.0
-            travel.target = selectedIndex.toDouble()
-            liftH.target = 1.0
-            liftV.target = 1.0
-            kick()
-        } else {
-            travel.reset(selectedIndex.toDouble())
-            liftH.reset(0.0)
-            liftV.reset(0.0)
-            compact.reset(0.0)
-            stretch = 0.0
-            frameTick++
+        if (selectedIndex != lastSelected) {
+            lastSelected = selectedIndex
+            scrollState?.expand()
+            if (ValueAnimator.areAnimatorsEnabled()) {
+                icons.getOrNull(selectedIndex)?.play()
+                compact.target = 0.0
+                travel.target = selectedIndex.toDouble()
+                liftH.target = 1.0
+                liftV.target = 1.0
+                kick()
+            } else {
+                travel.reset(selectedIndex.toDouble())
+                liftH.reset(0.0)
+                liftV.reset(0.0)
+                compact.reset(0.0)
+                stretch = 0.0
+                frameTick++
+            }
         }
     }
 
@@ -437,11 +437,12 @@ fun SuvoGlassNavBar(
         }
     }
 
-    // Single frame physics loop (zero cost when at rest; restarts cleanly on every kickVersion)
-    LaunchedEffect(kickVersion) {
-        if (kickVersion == 0) return@LaunchedEffect
+    // Single unbroken frame physics loop (never cancels mid-animation; zero cost when idle)
+    LaunchedEffect(animActive) {
+        if (!animActive) return@LaunchedEffect
         var lastNanos = 0L
-        while (true) {
+        while (animActive) {
+            pendingKick[0] = false
             val now = withFrameNanos { it }
             val dt = if (lastNanos == 0L) 1.0 / 60.0 else ((now - lastNanos) / 1e9).coerceIn(0.001, 0.05)
             lastNanos = now
@@ -451,7 +452,6 @@ fun SuvoGlassNavBar(
                 travel.value += (travel.target - travel.value) * (1.0 - exp(-dt / 0.04))
                 travel.velocity = if (dt > 0.0) (travel.value - before) / dt else 0.0
             } else {
-                // Safety: always converge toward the actual selectedIndex when not actively dragging
                 travel.target = currentSelectedIndex.toDouble()
                 travel.step(dt)
                 if (abs(travel.target - travel.value) < 0.12) {
@@ -486,8 +486,8 @@ fun SuvoGlassNavBar(
             val barRest = !tracking && press.atRest() && shiftX.atRest() && shiftY.atRest() && compact.atRest()
 
             frameTick = now
-            if (pillRest && barRest && !iconActive) {
-                break
+            if (pillRest && barRest && !iconActive && !pendingKick[0]) {
+                animActive = false
             }
         }
     }
@@ -506,10 +506,11 @@ fun SuvoGlassNavBar(
     val scaleY = factor * (1f + pressScale * p + stY - 0.25f * stX)
     val drop = barHeightPx * (1f - factor) / 2f + compactDropDp * density * c
 
-    val activeColor = if (isMaterialMode) MaterialTheme.colorScheme.onPrimaryContainer else palette.primary
+    val dynamicAccent = if (isMaterialMode) MaterialTheme.colorScheme.primary else palette.primary
+    val activeColor = dynamicAccent
     val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
     val pillColor = if (isMaterialMode) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f)
+        dynamicAccent.copy(alpha = 0.22f)
     } else {
         palette.primary.copy(alpha = 0.20f)
     }
@@ -675,6 +676,7 @@ fun SuvoGlassNavBar(
                         if (!wasDrag) {
                             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         }
+                        lastSelected = targetIndex
                         if (animate) {
                             icons.getOrNull(targetIndex)?.play()
                             compact.target = 0.0

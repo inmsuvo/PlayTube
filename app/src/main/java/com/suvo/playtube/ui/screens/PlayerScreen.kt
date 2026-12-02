@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Headphones
@@ -112,6 +113,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.suvo.playtube.ui.theme.BlurredArtworkBackdrop
 import com.suvo.playtube.R
@@ -205,6 +207,12 @@ fun PlayerScreen(
     var controlsVisible by remember { mutableStateOf(true) }
     var controlsLocked by remember { mutableStateOf(false) }
     var seekFeedback by remember { mutableStateOf<String?>(null) }
+    var videoResizeOption by remember { mutableStateOf(VideoResizeOption.FIT) }
+    LaunchedEffect(isFullscreen) {
+        if (!isFullscreen) {
+            videoResizeOption = VideoResizeOption.FIT
+        }
+    }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     val upNextGridMode = upNextLayoutMode == FeedLayoutMode.GRID
     var isScrubbing by remember { mutableStateOf(false) }
@@ -345,16 +353,25 @@ fun PlayerScreen(
                             Text("Background Audio Mode", style = MaterialTheme.typography.titleMedium, color = Color.White)
                         }
                     } else {
+                        val activeResizeMode = if (isFullscreen) {
+                            videoResizeOption.resizeMode
+                        } else {
+                            AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        }
                         AndroidView(
                             factory = { ctx ->
                                 (LayoutInflater.from(ctx).inflate(R.layout.view_playtube_player, null, false) as PlayerView).apply {
                                     player = exoPlayer
                                     useController = false
+                                    resizeMode = activeResizeMode
                                 }
                             },
                             update = { view ->
                                 if (view.player !== exoPlayer) {
                                     view.player = exoPlayer
+                                }
+                                if (view.resizeMode != activeResizeMode) {
+                                    view.resizeMode = activeResizeMode
                                 }
                             },
                             modifier = Modifier.fillMaxSize()
@@ -462,8 +479,26 @@ fun PlayerScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (isScrubbing) palette.primary else Color.White
                                     )
-                                    LiquidIconButton(onClick = onToggleFullscreen, size = 32.dp, transparentVideoControl = true) {
-                                        Icon(if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, contentDescription = "Fullscreen", tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (isFullscreen && !playback.isAudioOnlyMode) {
+                                            LiquidPillButton(
+                                                label = videoResizeOption.label,
+                                                icon = Icons.Rounded.AspectRatio,
+                                                active = videoResizeOption != VideoResizeOption.FIT,
+                                                useLiveBackdrop = true,
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                onClick = {
+                                                    videoResizeOption = videoResizeOption.next()
+                                                    seekFeedback = videoResizeOption.label
+                                                }
+                                            )
+                                        }
+                                        LiquidIconButton(onClick = onToggleFullscreen, size = 32.dp, transparentVideoControl = true) {
+                                            Icon(if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, contentDescription = "Fullscreen", tint = Color.White, modifier = Modifier.size(18.dp))
+                                        }
                                     }
                                 }
                                 SuvoLiquidSlider(
@@ -989,5 +1024,19 @@ private fun formatScaledCount(value: Double, suffix: String): String {
         "${rounded.toLong()}$suffix"
     } else {
         "${"%.1f".format(java.util.Locale.US, rounded)}$suffix"
+    }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+private enum class VideoResizeOption(val label: String, val resizeMode: Int) {
+    FIT("Fit", AspectRatioFrameLayout.RESIZE_MODE_FIT),
+    CROP("Crop", AspectRatioFrameLayout.RESIZE_MODE_ZOOM),
+    FILL("Fill", AspectRatioFrameLayout.RESIZE_MODE_FILL),
+    FIT_WIDTH("Fit Width", AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH),
+    FIT_HEIGHT("Fit Height", AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT);
+
+    fun next(): VideoResizeOption {
+        val all = entries
+        return all[(ordinal + 1) % all.size]
     }
 }

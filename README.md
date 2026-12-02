@@ -18,7 +18,7 @@ An Android YouTube video and music player built with **Jetpack Compose**, **Medi
 - **Media3 ExoPlayer Engine**: Adaptive HLS and DASH playback with fast-start buffering, `MediaLibraryService` (`PlaybackService`) integration, and continuous foreground media notifications across background track transitions.
 - **Direct Stream & Metadata Resolution**: Uses `NewPipeExtractor` (`v0.27.1`) alongside a custom InnerTube layer (`InnerTubeClient`, `StreamResolver`, `YouTubeParser`, `CommentsParser`) for search, feeds, video streams, related Up Next queues, and comment threads.
 - **Reliable Up Next Queue**: Deduplicated, song-synchronized Up Next queue that refreshes immediately on every track change and clears stale playlist queues when starting a new video directly.
-- **Background Play & Picture-in-Picture**: Seamless background audio playback, auto-PiP on leaving the player, and custom PiP controls.
+- **Background Play, Fullscreen Frame Modes & Picture-in-Picture**: Seamless background audio playback, fullscreen video aspect-ratio cycling (`Fit`, `Crop`, `Fill`, `Fit Width`, `Fit Height`), auto-PiP on leaving the player, and custom PiP controls.
 - **Deep Links & Share Sheet**: Handles `youtube.com`, `m.youtube.com`, `music.youtube.com`, and `youtu.be` links directly as well as shared URLs via the Android Share Sheet.
 - **Sleep Timer**: Countdown timer with a smooth 3-second volume fade-out or a **Stop at end of video** option (`SleepTimerManager`).
 
