@@ -31,7 +31,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -275,27 +274,19 @@ class MainActivity : ComponentActivity() {
                                 .fillMaxSize()
                                 .layerBackdrop(screenBackdrop)
                         ) {
-                            val playerTransitionState = remember { MutableTransitionState(false) }
-                            playerTransitionState.targetState = playerExpanded && playback.currentVideo != null
-                            val isPlayerFullyExpanded = playerTransitionState.isIdle && playerTransitionState.currentState
-
                             val mainAmbientBackdrop = rememberLayerBackdrop {
                                 drawRect(Color(0xFF0A0A0D))
                                 drawContent()
                             }
                             // Static artwork backdrop sampled by scrolling list items (no per-beat invalidation).
                             Box(modifier = Modifier.fillMaxSize().layerBackdrop(mainAmbientBackdrop)) {
-                                if (!isPlayerFullyExpanded) {
-                                    BlurredArtworkBackdrop(
-                                        thumbnailUrl = activeThumbnail,
-                                        enabled = settings.dynamicThumbnailUi
-                                    )
-                                }
+                                BlurredArtworkBackdrop(
+                                    thumbnailUrl = activeThumbnail,
+                                    enabled = settings.dynamicThumbnailUi
+                                )
                             }
                             // Beat glow stays visible behind every screen and inside screenBackdrop for floating glass bars.
-                            if (!isPlayerFullyExpanded) {
-                                BeatGlowLayer()
-                            }
+                            BeatGlowLayer()
 
                             CompositionLocalProvider(LocalAmbientBackdrop provides mainAmbientBackdrop) {
                             AnimatedContent(
@@ -389,7 +380,7 @@ class MainActivity : ComponentActivity() {
                             }
 
                             androidx.compose.animation.AnimatedVisibility(
-                                visibleState = playerTransitionState,
+                                visible = playerExpanded && playback.currentVideo != null,
                                 enter = slideInVertically(tween(340)) { it } + fadeIn(tween(240)),
                                 exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(200))
                             ) {

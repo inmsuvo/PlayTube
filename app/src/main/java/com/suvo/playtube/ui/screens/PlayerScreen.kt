@@ -997,4 +997,3 @@ private fun formatScaledCount(value: Double, suffix: String): String {
         "${"%.1f".format(java.util.Locale.US, rounded)}$suffix"
     }
 }
-
