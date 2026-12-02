@@ -31,6 +31,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -203,6 +204,8 @@ class MainActivity : ComponentActivity() {
             val notifiedChannelKeys by viewModel.notifiedChannelKeys.collectAsState()
             val commentsState by viewModel.commentsState.collectAsState()
             val playerExpanded by viewModel.isPlayerExpanded.collectAsState()
+            val playerVisibleState = remember { MutableTransitionState(playerExpanded && playback.currentVideo != null) }
+            playerVisibleState.targetState = playerExpanded && playback.currentVideo != null
             val showWebSignIn by viewModel.showWebSignIn.collectAsState()
 
             var isFullscreen by remember { mutableStateOf(false) }
@@ -286,7 +289,9 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                             // Beat glow stays visible behind every screen and inside screenBackdrop for floating glass bars.
-                            BeatGlowLayer()
+                            if (!(playerVisibleState.currentState && playerVisibleState.targetState)) {
+                                BeatGlowLayer()
+                            }
 
                             CompositionLocalProvider(LocalAmbientBackdrop provides mainAmbientBackdrop) {
                             AnimatedContent(
@@ -380,7 +385,7 @@ class MainActivity : ComponentActivity() {
                             }
 
                             androidx.compose.animation.AnimatedVisibility(
-                                visible = playerExpanded && playback.currentVideo != null,
+                                visibleState = playerVisibleState,
                                 enter = slideInVertically(tween(340)) { it } + fadeIn(tween(240)),
                                 exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(200))
                             ) {
