@@ -1,6 +1,6 @@
 # PlayTube
 
-An Android YouTube video and music player built with **Jetpack Compose**, **Media3 ExoPlayer**, **NewPipeExtractor**, and a custom **Liquid Glass** design system.
+An Android YouTube video and music player built with **Jetpack Compose**, **Media3 ExoPlayer**, **NewPipeExtractor**, and a custom AGSL **Suvo Liquid Glass** design system.
 
 | Attribute | Details |
 | :--- | :--- |
@@ -15,15 +15,17 @@ An Android YouTube video and music player built with **Jetpack Compose**, **Medi
 ## Features
 
 ### Playback & Streaming
-- **Media3 ExoPlayer Engine**: Adaptive HLS and DASH playback with fast-start buffering, `MediaSessionService` (`PlaybackService`) integration, and system media controls.
-- **Direct Stream & Metadata Resolution**: Uses `NewPipeExtractor` (`v0.27.1`) alongside a custom InnerTube layer (`InnerTubeClient`, `StreamResolver`, `YouTubeParser`, `CommentsParser`) for search, feeds, video streams, and comment threads.
-- **Background Play & Picture-in-Picture**: Seamless background audio playback, auto-PiP on leaving the app, and custom PiP controls.
+- **Media3 ExoPlayer Engine**: Adaptive HLS and DASH playback with fast-start buffering, `MediaLibraryService` (`PlaybackService`) integration, and continuous foreground media notifications across background track transitions.
+- **Direct Stream & Metadata Resolution**: Uses `NewPipeExtractor` (`v0.27.1`) alongside a custom InnerTube layer (`InnerTubeClient`, `StreamResolver`, `YouTubeParser`, `CommentsParser`) for search, feeds, video streams, related Up Next queues, and comment threads.
+- **Reliable Up Next Queue**: Deduplicated, song-synchronized Up Next queue that refreshes immediately on every track change and clears stale playlist queues when starting a new video directly.
+- **Background Play & Picture-in-Picture**: Seamless background audio playback, auto-PiP on leaving the player, and custom PiP controls.
 - **Deep Links & Share Sheet**: Handles `youtube.com`, `m.youtube.com`, `music.youtube.com`, and `youtu.be` links directly as well as shared URLs via the Android Share Sheet.
 - **Sleep Timer**: Countdown timer with a smooth 3-second volume fade-out or a **Stop at end of video** option (`SleepTimerManager`).
 
 ### AI-Powered "For You" Feed
 - **Personalized Endless Feed**: Combines in-app watch telemetry, favorites, searches, and time-of-day context via `ForYouLlmClient`, `ForYouProfileStore`, and `ForYouFeedMixer`.
 - **Resilient Ranking**: Queries the Kilo AI Gateway (`kilo-auto/free`) for keyword generation and candidate re-ranking, with deterministic local scoring as an automatic fallback and tie-breaker, channel diversity enforcement, and ~20% time-of-day exploration.
+- **Collapsible Header Filters**: Tap the **PlayTube** title in the Home top bar to reveal the animated horizontal feed filter bar (`All`, `Music`, `Mixes`, `Gaming`, etc.); selecting a filter automatically collapses the bar.
 - **Signed-In Experience**: Optional WebView-based YouTube sign-in (`WebSignInScreen`) unlocks the **Following** feed and signed-in video actions.
 
 ### Custom 12-Band DSP Equalizer
@@ -32,8 +34,10 @@ An Android YouTube video and music player built with **Jetpack Compose**, **Medi
 - **Rotary Effects & Limiter**: Dedicated circular rotary knobs (`EqRotaryKnob`) for **Preamp Gain** (`-12` to `+12 dB`), **Bass Shelf** (up to `+10 dB` @ `110 Hz`), **Loudness** (up to `+9 dB`), **Stereo Widen** (virtualizer), and a built-in soft **Limiter**.
 - **15 Built-In Presets**: Flat, Bass Boost, Bass Reducer, Treble Boost, Vocal, Rock, Pop, Hip Hop, Electronic, Dance, Jazz, Acoustic, Classical, Heavy Metal, Relaxed, plus automatic `Custom` detection.
 
-### Liquid Glass UI & Performance
-- **Dual Theme Architecture**: Switch between **Liquid Glass** (powered by `io.github.kyant0:backdrop`, with optional blur toggle) and **Material 3** (`PlayTubeDesign.kt`).
+### Suvo Liquid Glass UI & Floating Navigation
+- **Custom AGSL Liquid Glass Engine (`SuvoLiquidGlass.kt`)**: Zero third-party backdrop dependency — captures live Compose `GraphicsLayer` backdrops (`SuvoBackdrop`, `suvoBackdropSource`) and applies chained saturation, blur, AGSL edge lens refraction with 7-tap chromatic dispersion, and diagonal specular rim highlights on Android 13+ (with hardware blur + rim fallback on Android 12).
+- **Dual Theme Architecture**: Switch between **Liquid Glass** (with optional frosted blur toggle) and **Material 3** (`PlayTubeDesign.kt`).
+- **Floating Capsule Bottom Navigation (`SuvoBottomNav.kt`)**: Shared floating capsule bar for both Liquid Glass and Material 3 themes featuring 2nd-order damped spring physics, horizontal drag scrubbing with segment haptics, scroll-to-compact behavior (`SuvoNavScrollState`), procedural animated vector icons (`SuvoAnimatedNavIcon`), and an AGSL circular wave tab reveal (`SuvoTabRevealHost`).
 - **Dynamic Visuals**: Thumbnail-driven dynamic color palettes (`ThumbnailDynamicTheme.kt` via `androidx.palette`) and real-time audio-reactive ambient glow (`BeatAnalyzer`, `BeatSyncEngine`, `BeatGlow`).
 - **Windowed Lists & Grids**: Custom `WindowedLazyList` / `WindowedLazyRow` (`WindowedLazyList.kt`) with bounded sliding windows and hysteresis (`WindowSlideCalculator`) for smooth scrolling across Home, Search, Up Next, Library, and Comments, paired with List/Grid layout toggles and Voice Search (`VoiceSearchButton.kt`).
 
@@ -47,7 +51,7 @@ An Android YouTube video and music player built with **Jetpack Compose**, **Medi
 
 | Layer | Libraries & Versions |
 | :--- | :--- |
-| **UI & Design** | Jetpack Compose BOM `2026.02.00`, Material 3 `1.5.0-alpha14`, Kyant Backdrop `1.0.6`, Coil Compose `2.7.0`, AndroidX Palette `1.0.0` |
+| **UI & Design** | Jetpack Compose BOM `2026.02.00`, Material 3 `1.5.0-alpha14`, Custom AGSL `SuvoLiquidGlass` + `SuvoBottomNav`, Coil Compose `2.7.0`, AndroidX Palette `1.0.0` |
 | **Media & Audio** | AndroidX Media3 `1.5.1` (`exoplayer`, `exoplayer-hls`, `exoplayer-dash`, `session`, `ui`), custom `EqAudioProcessor` DSP |
 | **Extraction & Networking** | NewPipeExtractor `v0.27.1`, OkHttp `4.12.0`, Kotlinx Serialization JSON `1.8.0` |
 | **State & Persistence** | AndroidX Lifecycle / ViewModel Compose `2.8.7`, Jetpack DataStore Preferences `1.1.1` |
@@ -76,11 +80,11 @@ PlayTube/
 │       │   │   │   ├── model/         # Video & comment data models
 │       │   │   │   ├── prefs/         # DataStore preferences & local library
 │       │   │   │   └── repository/    # PlayTubeRepository
-│       │   │   ├── player/            # ExoPlayer controller, DSP EQ, BeatAnalyzer, PiP, downloads, sleep timer
+│       │   │   ├── player/            # ExoPlayer controller, PlaybackService, DSP EQ, BeatAnalyzer, downloads, sleep timer
 │       │   │   ├── ui/
 │       │   │   │   ├── components/    # WindowedLazyList, comments sheet, voice search
 │       │   │   │   ├── screens/       # Home, Player, Downloads, Equalizer, Settings, WebSignIn
-│       │   │   │   ├── theme/         # Liquid Glass design system, BeatGlow, knobs, sliders, dynamic theme
+│       │   │   │   ├── theme/         # SuvoLiquidGlass, SuvoBottomNav, PlayTubeDesign, BeatGlow, knobs, sliders, dynamic theme
 │       │   │   │   └── EqualizerActivity.kt
 │       │   │   └── viewmodel/         # PlayTubeViewModel
 │       │   └── res/

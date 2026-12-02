@@ -289,8 +289,8 @@ class OverlayHostState {
 
 val LocalUiThemeStyle = staticCompositionLocalOf { UiThemeStyle.LIQUID_GLASS }
 val LocalDynamicPalette = staticCompositionLocalOf { DynamicPaletteColors() }
-val LocalScreenBackdrop = staticCompositionLocalOf<EclipseBackdrop?> { null }
-val LocalAmbientBackdrop = staticCompositionLocalOf<EclipseBackdrop?> { null }
+val LocalScreenBackdrop = staticCompositionLocalOf<SuvoBackdrop?> { null }
+val LocalAmbientBackdrop = staticCompositionLocalOf<SuvoBackdrop?> { null }
 val LocalLiquidGlassBlur = staticCompositionLocalOf { false }
 val LocalOverlayHost = staticCompositionLocalOf<OverlayHostState> { error("No OverlayHostState provided") }
 val LocalInsideGlass = compositionLocalOf { false }
@@ -678,29 +678,29 @@ fun SuvoGlassSurface(
             }
         }
 
-        val eclipseBlur = if (glassBlurEnabled) {
+        val suvoBlur = if (glassBlurEnabled) {
             effBlur
         } else if (isItem) {
             2.dp
         } else {
-            EclipseGlassTokens.BACKDROP_BLUR_DP.dp
+            SuvoGlassTokens.BACKDROP_BLUR_DP.dp
         }
-        val eclipseTint = Color(0xFF121212).copy(alpha = if (isItem) tintAlpha + 0.14f else tintAlpha + 0.22f)
+        val suvoTint = Color(0xFF121212).copy(alpha = if (isItem) tintAlpha + 0.14f else tintAlpha + 0.22f)
         Box(
             modifier = modifier
                 .then(pressMod)
-                .eclipseLiquidGlass(
+                .suvoLiquidGlass(
                     backdrop = backdrop,
                     cornerRadius = cornerRadius,
-                    blurRadius = eclipseBlur,
+                    blurRadius = suvoBlur,
                     lensHeight = effLensH,
                     lensAmount = effLensA,
                     depthEffect = effDepth,
                     chromaticAberration = effChromatic,
-                    tintColor = eclipseTint,
-                    edgeAlpha = if (isItem) 0.10f else EclipseGlassTokens.EDGE_ALPHA,
-                    rimAlpha = if (isItem) 0.28f else EclipseGlassTokens.RIM_ALPHA,
-                    saturation = if (isItem) 1.25f else EclipseGlassTokens.SATURATION
+                    tintColor = suvoTint,
+                    edgeAlpha = if (isItem) 0.10f else SuvoGlassTokens.EDGE_ALPHA,
+                    rimAlpha = if (isItem) 0.28f else SuvoGlassTokens.RIM_ALPHA,
+                    saturation = if (isItem) 1.25f else SuvoGlassTokens.SATURATION
                 )
                 .then(if (liquidStyle != null && hl != null) Modifier.clip(backdropShape).then(hl.glowModifier(liquidStyle.glow)) else Modifier)
                 .then(clickMod)
@@ -1257,7 +1257,7 @@ private fun LiquidGlassDialogOverlay(
                     scaleY = scale
                     this.alpha = alpha
                 }
-                .eclipseLiquidGlass(
+                .suvoLiquidGlass(
                     backdrop = backdrop,
                     cornerRadius = 28.dp,
                     blurRadius = 18.dp,
@@ -1266,9 +1266,9 @@ private fun LiquidGlassDialogOverlay(
                     depthEffect = true,
                     chromaticAberration = true,
                     tintColor = Color(0xFF121212).copy(alpha = 0.56f),
-                    edgeAlpha = EclipseGlassTokens.EDGE_ALPHA,
-                    rimAlpha = EclipseGlassTokens.RIM_ALPHA,
-                    saturation = EclipseGlassTokens.SATURATION
+                    edgeAlpha = SuvoGlassTokens.EDGE_ALPHA,
+                    rimAlpha = SuvoGlassTokens.RIM_ALPHA,
+                    saturation = SuvoGlassTokens.SATURATION
                 )
                 .clip(dialogShape)
                 .border(
@@ -1402,18 +1402,18 @@ private fun AnchoredLiquidPopupOverlay(
                     scaleY = scale
                     this.alpha = alpha
                 }
-                .eclipseLiquidGlass(
+                .suvoLiquidGlass(
                     backdrop = backdrop,
                     cornerRadius = 22.dp,
-                    blurRadius = if (glassBlurEnabled) 12.dp else EclipseGlassTokens.BACKDROP_BLUR_DP.dp,
+                    blurRadius = if (glassBlurEnabled) 12.dp else SuvoGlassTokens.BACKDROP_BLUR_DP.dp,
                     lensHeight = 20.dp,
                     lensAmount = 26.dp,
                     depthEffect = true,
                     chromaticAberration = true,
                     tintColor = Color(0xFF121212).copy(alpha = if (glassBlurEnabled) 0.48f else 0.36f),
-                    edgeAlpha = EclipseGlassTokens.EDGE_ALPHA,
-                    rimAlpha = EclipseGlassTokens.RIM_ALPHA,
-                    saturation = EclipseGlassTokens.SATURATION
+                    edgeAlpha = SuvoGlassTokens.EDGE_ALPHA,
+                    rimAlpha = SuvoGlassTokens.RIM_ALPHA,
+                    saturation = SuvoGlassTokens.SATURATION
                 )
                 .clip(popupShape)
         } else {
@@ -1514,18 +1514,18 @@ private fun DraggableLiquidBottomSheet(
             Modifier
                 .fillMaxWidth()
                 .offset { IntOffset(0, animatedOffsetY.roundToInt().coerceAtLeast(0)) }
-                .eclipseLiquidGlass(
+                .suvoLiquidGlass(
                     backdrop = backdrop,
                     cornerRadius = PlayTubeTokens.SheetRadius,
-                    blurRadius = if (glassBlurEnabled) 14.dp else EclipseGlassTokens.BACKDROP_BLUR_DP.dp,
+                    blurRadius = if (glassBlurEnabled) 14.dp else SuvoGlassTokens.BACKDROP_BLUR_DP.dp,
                     lensHeight = 24.dp,
                     lensAmount = 28.dp,
                     depthEffect = true,
                     chromaticAberration = true,
                     tintColor = Color(0xFF121212).copy(alpha = if (glassBlurEnabled) 0.52f else 0.38f),
-                    edgeAlpha = EclipseGlassTokens.EDGE_ALPHA,
-                    rimAlpha = EclipseGlassTokens.RIM_ALPHA,
-                    saturation = EclipseGlassTokens.SATURATION,
+                    edgeAlpha = SuvoGlassTokens.EDGE_ALPHA,
+                    rimAlpha = SuvoGlassTokens.RIM_ALPHA,
+                    saturation = SuvoGlassTokens.SATURATION,
                     topCornersOnly = true
                 )
                 .clip(shape)

@@ -83,14 +83,14 @@ import com.google.common.util.concurrent.ListenableFuture
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
-import com.suvo.playtube.ui.theme.EclipseGlassNavBar
-import com.suvo.playtube.ui.theme.EclipseNavIconKind
-import com.suvo.playtube.ui.theme.EclipseNavScrollState
-import com.suvo.playtube.ui.theme.EclipseNavTabItem
-import com.suvo.playtube.ui.theme.EclipseTabRevealHost
-import com.suvo.playtube.ui.theme.LocalEclipseNavScroll
-import com.suvo.playtube.ui.theme.eclipseBackdropSource
-import com.suvo.playtube.ui.theme.rememberEclipseBackdrop
+import com.suvo.playtube.ui.theme.SuvoGlassNavBar
+import com.suvo.playtube.ui.theme.SuvoNavIconKind
+import com.suvo.playtube.ui.theme.SuvoNavScrollState
+import com.suvo.playtube.ui.theme.SuvoNavTabItem
+import com.suvo.playtube.ui.theme.SuvoTabRevealHost
+import com.suvo.playtube.ui.theme.LocalSuvoNavScroll
+import com.suvo.playtube.ui.theme.suvoBackdropSource
+import com.suvo.playtube.ui.theme.rememberSuvoBackdrop
 import com.suvo.playtube.data.model.FeedLayoutMode
 import com.suvo.playtube.data.model.UiThemeStyle
 import com.suvo.playtube.data.model.VideoItem
@@ -218,12 +218,12 @@ class MainActivity : ComponentActivity() {
             var selectedTab by remember { mutableIntStateOf(0) }
             var tabRevealOrigin by remember { mutableStateOf(Offset.Unspecified) }
             val currentDensity = LocalDensity.current.density
-            val navScrollState = remember(currentDensity) { EclipseNavScrollState(currentDensity) }
+            val navScrollState = remember(currentDensity) { SuvoNavScrollState(currentDensity) }
             val navTabs = remember {
                 listOf(
-                    EclipseNavTabItem("Home", EclipseNavIconKind.HOME),
-                    EclipseNavTabItem("Library", EclipseNavIconKind.LIBRARY),
-                    EclipseNavTabItem("Settings", EclipseNavIconKind.SETTINGS)
+                    SuvoNavTabItem("Home", SuvoNavIconKind.HOME),
+                    SuvoNavTabItem("Library", SuvoNavIconKind.LIBRARY),
+                    SuvoNavTabItem("Settings", SuvoNavIconKind.SETTINGS)
                 )
             }
             val favoriteIds = remember(favorites) { favorites.map { it.videoId }.toSet() }
@@ -241,7 +241,7 @@ class MainActivity : ComponentActivity() {
                 beatAnalyzer = viewModel.playerController.beatAnalyzer,
                 onPermissionMissing = { viewModel.setBeatSync(false) }
             )
-            val screenBackdrop = rememberEclipseBackdrop(backgroundColor = Color(0xFF0A0A0D))
+            val screenBackdrop = rememberSuvoBackdrop(backgroundColor = Color(0xFF0A0A0D))
 
             // Proper Back Press Handling — NEVER closes app while sheet/signin/fullscreen/player/search/other-tab is open!
             val canHandleBack = overlayHost.isShowing ||
@@ -285,17 +285,17 @@ class MainActivity : ComponentActivity() {
                     LocalLiquidGlassBlur provides settings.liquidGlassBlur,
                     LocalOverlayHost provides overlayHost,
                     LocalBeatGlow provides beatGlow,
-                    LocalEclipseNavScroll provides navScrollState
+                    LocalSuvoNavScroll provides navScrollState
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         // z0: Captured Backdrop Content Layer (all floating Liquid Glass surfaces are SIBLINGS of this Box!)
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .eclipseBackdropSource(screenBackdrop)
+                                .suvoBackdropSource(screenBackdrop)
                         ) {
-                            val mainAmbientBackdrop = rememberEclipseBackdrop(backgroundColor = Color(0xFF0A0A0D))
-                            Box(modifier = Modifier.fillMaxSize().eclipseBackdropSource(mainAmbientBackdrop)) {
+                            val mainAmbientBackdrop = rememberSuvoBackdrop(backgroundColor = Color(0xFF0A0A0D))
+                            Box(modifier = Modifier.fillMaxSize().suvoBackdropSource(mainAmbientBackdrop)) {
                                 BlurredArtworkBackdrop(
                                     thumbnailUrl = activeThumbnail,
                                     enabled = settings.dynamicThumbnailUi
@@ -305,7 +305,7 @@ class MainActivity : ComponentActivity() {
                             }
 
                             CompositionLocalProvider(LocalAmbientBackdrop provides mainAmbientBackdrop) {
-                            EclipseTabRevealHost(
+                            SuvoTabRevealHost(
                                 targetTab = selectedTab,
                                 revealOriginInWindow = tabRevealOrigin,
                                 tabCount = navTabs.size,
@@ -496,7 +496,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
 
-                                EclipseGlassNavBar(
+                                SuvoGlassNavBar(
                                     tabs = navTabs,
                                     selectedIndex = selectedTab,
                                     scrollState = navScrollState,

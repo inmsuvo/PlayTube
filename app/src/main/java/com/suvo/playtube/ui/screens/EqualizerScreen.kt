@@ -50,8 +50,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.suvo.playtube.ui.theme.eclipseBackdropSource
-import com.suvo.playtube.ui.theme.rememberEclipseBackdrop
+import com.suvo.playtube.ui.theme.suvoBackdropSource
+import com.suvo.playtube.ui.theme.rememberSuvoBackdrop
 import com.suvo.playtube.PlayTubeApp
 import com.suvo.playtube.data.model.AppSettings
 import com.suvo.playtube.player.EqPresets
@@ -101,16 +101,16 @@ fun EqualizerRoot(onBack: () -> Unit) {
         dynamicPalette = palette,
         dynamicEnabled = settings.dynamicThumbnailUi
     ) {
-        val screenBackdrop = rememberEclipseBackdrop(backgroundColor = Color(0xFF0A0A0D))
-        val ambientBackdrop = rememberEclipseBackdrop(backgroundColor = Color(0xFF0A0A0D))
+        val screenBackdrop = rememberSuvoBackdrop(backgroundColor = Color(0xFF0A0A0D))
+        val ambientBackdrop = rememberSuvoBackdrop(backgroundColor = Color(0xFF0A0A0D))
         CompositionLocalProvider(
             LocalScreenBackdrop provides screenBackdrop,
             LocalAmbientBackdrop provides ambientBackdrop,
             LocalLiquidGlassBlur provides settings.liquidGlassBlur,
             LocalBeatGlow provides beatGlow
         ) {
-            Box(modifier = Modifier.fillMaxSize().eclipseBackdropSource(screenBackdrop)) {
-                Box(modifier = Modifier.fillMaxSize().eclipseBackdropSource(ambientBackdrop)) {
+            Box(modifier = Modifier.fillMaxSize().suvoBackdropSource(screenBackdrop)) {
+                Box(modifier = Modifier.fillMaxSize().suvoBackdropSource(ambientBackdrop)) {
                     BlurredArtworkBackdrop(thumbnailUrl = thumbnail, enabled = settings.dynamicThumbnailUi)
                     BeatGlowLayer()
                 }

@@ -94,9 +94,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
-import com.suvo.playtube.ui.theme.eclipseBackdropSource
-import com.suvo.playtube.ui.theme.rememberCombinedEclipseBackdrop
-import com.suvo.playtube.ui.theme.rememberEclipseBackdrop
+import com.suvo.playtube.ui.theme.suvoBackdropSource
+import com.suvo.playtube.ui.theme.rememberCombinedSuvoBackdrop
+import com.suvo.playtube.ui.theme.rememberSuvoBackdrop
 import com.suvo.playtube.data.model.FeedLayoutMode
 import com.suvo.playtube.data.model.FilterChipItem
 import com.suvo.playtube.data.model.SubscribedChannel
@@ -351,9 +351,9 @@ fun HomeScreen(
 
     val isRefreshingNow = state.isRefreshing || state.isSearching
     val ambientBackdrop = LocalAmbientBackdrop.current
-    val homeFeedBackdrop = rememberEclipseBackdrop()
+    val homeFeedBackdrop = rememberSuvoBackdrop()
     val topBarBackdrop = if (ambientBackdrop != null) {
-        rememberCombinedEclipseBackdrop(ambientBackdrop, homeFeedBackdrop)
+        rememberCombinedSuvoBackdrop(ambientBackdrop, homeFeedBackdrop)
     } else {
         homeFeedBackdrop
     }
@@ -376,7 +376,7 @@ fun HomeScreen(
             contentDownMaxDistance = 100.dp,
             contentDownTightness = 0.7f,
             indicatorDownTightness = 0.2f,
-            modifier = Modifier.fillMaxSize().eclipseBackdropSource(homeFeedBackdrop)
+            modifier = Modifier.fillMaxSize().suvoBackdropSource(homeFeedBackdrop)
         ) {
             if (state.isSearchActive) {
                 SearchResultsWindowedFeed(
@@ -442,7 +442,7 @@ fun HomeScreen(
                         label = "filterChevron"
                     )
                     val activeFilterLabel = state.selectedChipTitle
-                        .takeIf { it.isNotBlank() && !it.equals("All", ignoreCase = true) }
+                        ?.takeIf { it.isNotBlank() && !it.equals("All", ignoreCase = true) }
 
                     Row(
                         modifier = Modifier.fillMaxWidth().height(52.dp),
