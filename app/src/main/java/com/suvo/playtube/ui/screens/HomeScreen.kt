@@ -130,6 +130,8 @@ fun HomeScreen(
     userAvatarUrl: String = "",
     favoriteIds: Set<String>,
     recentSearches: List<String> = emptyList(),
+    spotifyMixVideos: List<VideoItem> = emptyList(),
+    onImportSpotify: (String) -> Unit = {},
     onSelectChip: (FilterChipItem) -> Unit,
     onToggleLayout: () -> Unit,
     onToggleSearchLayout: () -> Unit = {},
@@ -409,6 +411,15 @@ fun HomeScreen(
                     onLoadMore = onLoadMore,
                     onLoadMoreForYou = onLoadMoreForYou,
                     onChannelClick = onChannelClick,
+                    spotifyMixVideos = spotifyMixVideos,
+                    onOpenSpotifyImport = {
+                        overlayHost.showInputDialog(
+                            title = "Import from Spotify",
+                            placeholder = "Paste Spotify playlist, album, or track link",
+                            confirmLabel = "Import",
+                            onConfirm = onImportSpotify
+                        )
+                    },
                     onOpenAllChannels = openAllChannelsSheet,
                     onVideoClick = onVideoClick,
                     onMoreClick = openVideoMenu

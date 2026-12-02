@@ -56,6 +56,8 @@ class PlayTubePreferences(private val context: Context) {
         val SPONSOR_BLOCK = booleanPreferencesKey("sponsor_block_enabled")
         val RETURN_YT_DISLIKE = booleanPreferencesKey("return_yt_dislike_enabled")
         val YT_COOKIE = stringPreferencesKey("youtube_cookie")
+        val YT_OAUTH_TOKEN = stringPreferencesKey("youtube_oauth_token")
+        val YT_OAUTH_REFRESH = stringPreferencesKey("youtube_oauth_refresh")
         val FAVORITES_JSON = stringPreferencesKey("favorites_json")
         val PLAYLISTS_JSON = stringPreferencesKey("local_playlists_json")
         val HISTORY_JSON = stringPreferencesKey("watch_history_json")
@@ -63,6 +65,7 @@ class PlayTubePreferences(private val context: Context) {
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         val cookie = prefs[Keys.YT_COOKIE].orEmpty()
+        val oauth = prefs[Keys.YT_OAUTH_TOKEN].orEmpty()
         AppSettings(
             uiThemeStyle = runCatching {
                 UiThemeStyle.valueOf(prefs[Keys.UI_STYLE] ?: UiThemeStyle.LIQUID_GLASS.name)
@@ -90,7 +93,7 @@ class PlayTubePreferences(private val context: Context) {
             sponsorBlockEnabled = prefs[Keys.SPONSOR_BLOCK] ?: true,
             returnYouTubeDislikeEnabled = prefs[Keys.RETURN_YT_DISLIKE] ?: true,
             youtubeCookie = cookie,
-            isSignedIn = cookie.contains("SAPISID=") || cookie.contains("__Secure-3PAPISID=")
+            isSignedIn = cookie.contains("SAPISID=") || cookie.contains("__Secure-3PAPISID=") || oauth.isNotBlank()
         )
     }
 
@@ -317,6 +320,13 @@ class PlayTubePreferences(private val context: Context) {
     suspend fun setSponsorBlock(enabled: Boolean) { context.dataStore.edit { it[Keys.SPONSOR_BLOCK] = enabled } }
     suspend fun setReturnYouTubeDislike(enabled: Boolean) { context.dataStore.edit { it[Keys.RETURN_YT_DISLIKE] = enabled } }
     suspend fun setYoutubeCookie(cookie: String) { context.dataStore.edit { it[Keys.YT_COOKIE] = cookie } }
+    suspend fun setYoutubeOAuth(accessToken: String, refreshToken: String) {
+        context.dataStore.edit {
+            it[Keys.YT_OAUTH_TOKEN] = accessToken
+            it[Keys.YT_OAUTH_REFRESH] = refreshToken
+        }
+    }
+    suspend fun getYoutubeOAuthToken(): String = context.dataStore.data.first()[Keys.YT_OAUTH_TOKEN].orEmpty()
 
     suspend fun createPlaylistWithVideos(name: String, videos: List<VideoItem>) {
         val clean = name.trim().ifBlank { "Spotify Import" }

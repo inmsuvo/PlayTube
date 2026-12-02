@@ -211,6 +211,7 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
             playerController.sponsorBlockEnabled = initialSettings.sponsorBlockEnabled
             playerController.returnYouTubeDislikeEnabled = initialSettings.returnYouTubeDislikeEnabled
             repository.setCookie(initialSettings.youtubeCookie)
+            repository.setOAuthToken(preferences.getYoutubeOAuthToken())
             refreshHome()
             if (initialSettings.isSignedIn) {
                 refreshYoutubePlaylists()
@@ -656,6 +657,16 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun onOAuthSignInSuccess(accessToken: String, refreshToken: String) {
+        viewModelScope.launch {
+            preferences.setYoutubeOAuth(accessToken, refreshToken)
+            repository.setOAuthToken(accessToken)
+            _showWebSignIn.value = false
+            refreshHome()
+            refreshUserProfile()
+        }
+    }
+
     fun signOutToGuest() {
         viewModelScope.launch {
             runCatching {
@@ -663,7 +674,9 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
                 CookieManager.getInstance().flush()
             }
             preferences.setYoutubeCookie("")
+            preferences.setYoutubeOAuth("", "")
             repository.setCookie("")
+            repository.setOAuthToken("")
             _ytPlaylists.value = emptyList()
             _likedVideoIds.value = emptySet()
             _dislikedVideoIds.value = emptySet()

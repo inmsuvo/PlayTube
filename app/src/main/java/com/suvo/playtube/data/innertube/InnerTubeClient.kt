@@ -41,6 +41,39 @@ class InnerTubeClient(
     var cookie: String = ""
 
     @Volatile
+    var oauthAccessToken: String = ""
+
+    @Volatile
+    private var cachedVisitorData: String = ""
+
+    private fun randomCpn(): String {
+        val chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+        return (1..16).map { chars.random() }.joinToString("")
+    }
+
+    private suspend fun ensureVisitorData(): String {
+        if (cachedVisitorData.isNotBlank()) return cachedVisitorData
+        val fetched = runCatching {
+            val resp = postInnerTube(
+                endpoint = "visitor_id",
+                payload = buildJsonObject {
+                    putJsonObject("context") {
+                        putJsonObject("client") {
+                            put("clientName", "TVHTML5")
+                            put("clientVersion", "7.20260707.07.00")
+                        }
+                    }
+                },
+                userAgent = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
+                includeAuth = false
+            )
+            resp["responseContext"]?.jsonObject?.get("visitorData")?.jsonPrimitive?.contentOrNull.orEmpty()
+        }.getOrDefault("")
+        if (fetched.isNotBlank()) cachedVisitorData = fetched
+        return cachedVisitorData
+    }
+
+    @Volatile
     private var cachedVisitorData: String? = null
 
     private fun parseCookieMap(rawCookie: String): Map<String, String> {
@@ -573,109 +606,231 @@ class InnerTubeClient(
         includeAuth = false
     )
 
-    suspend fun playerAndroidVr(videoId: String): JsonObject = postInnerTube(
-        endpoint = "player",
-        payload = buildJsonObject {
-            putJsonObject("context") {
-                putJsonObject("client") {
-                    put("clientName", "ANDROID_VR")
-                    put("clientVersion", "1.60.19")
-                    put("deviceMake", "Oculus")
-                    put("deviceModel", "Quest 3")
-                    put("osName", "Android")
-                    put("osVersion", "12L")
-                    put("androidSdkVersion", 32)
-                    put("hl", Locale.getDefault().language.ifBlank { "en" })
-                    put("gl", Locale.getDefault().country.ifBlank { "IN" })
+    suspend fun playerVisionOs(videoId: String): JsonObject {
+        val visitor = ensureVisitorData()
+        return postInnerTube(
+            endpoint = "player",
+            payload = buildJsonObject {
+                putJsonObject("context") {
+                    putJsonObject("client") {
+                        put("clientName", "VISIONOS")
+                        put("clientVersion", "1.02")
+                        put("clientScreen", "WATCH")
+                        put("deviceMake", "Apple")
+                        put("deviceModel", "RealityDevice17,1")
+                        put("osName", "visionOS")
+                        put("osVersion", "26.5")
+                        if (visitor.isNotBlank()) put("visitorData", visitor)
+                        put("hl", Locale.getDefault().language.ifBlank { "en" })
+                        put("gl", Locale.getDefault().country.ifBlank { "IN" })
+                    }
+                    putJsonObject("user") {
+                        put("enableSafetyMode", false)
+                        put("lockedSafetyMode", false)
+                    }
                 }
-            }
-            put("videoId", videoId)
-            put("contentCheckOk", true)
-            put("racyCheckOk", true)
-        },
-        userAgent = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
-        extraHeaders = mapOf(
-            "X-YouTube-Client-Name" to "28",
-            "X-YouTube-Client-Version" to "1.60.19"
-        ),
-        includeAuth = false
-    )
+                put("videoId", videoId)
+                put("cpn", randomCpn())
+                put("contentCheckOk", true)
+                put("racyCheckOk", true)
+                putJsonObject("playbackContext") {
+                    putJsonObject("contentPlaybackContext") {
+                        put("html5Preference", "HTML5_PREF_WANTS")
+                        put("isInlinePlaybackNoAd", true)
+                    }
+                    putJsonObject("devicePlaybackCapabilities") {
+                        put("supportsVp9Encoding", true)
+                        put("supportXhr", true)
+                    }
+                }
+            },
+            userAgent = "com.google.ios.youtube/1.02 (RealityDevice17,1; U; CPU OS 26_5 like Mac OS X)",
+            extraHeaders = buildMap {
+                put("X-YouTube-Client-Name", "101")
+                put("X-YouTube-Client-Version", "1.02")
+                put("Origin", "https://www.youtube.com")
+                if (visitor.isNotBlank()) put("X-Goog-Visitor-Id", visitor)
+            },
+            includeAuth = false
+        )
+    }
 
-    suspend fun playerTvEmbedded(videoId: String): JsonObject = postInnerTube(
-        endpoint = "player",
-        payload = buildJsonObject {
-            putJsonObject("context") {
-                putJsonObject("client") {
-                    put("clientName", "TVHTML5_SIMPLY_EMBEDDED_PLAYER")
-                    put("clientVersion", "2.0")
-                    put("hl", Locale.getDefault().language.ifBlank { "en" })
-                    put("gl", Locale.getDefault().country.ifBlank { "IN" })
+    suspend fun playerAndroidVr(videoId: String): JsonObject {
+        val visitor = ensureVisitorData()
+        return postInnerTube(
+            endpoint = "player",
+            payload = buildJsonObject {
+                putJsonObject("context") {
+                    putJsonObject("client") {
+                        put("clientName", "ANDROID_VR")
+                        put("clientVersion", "1.65.10")
+                        put("clientScreen", "WATCH")
+                        put("deviceMake", "Oculus")
+                        put("deviceModel", "Quest 3")
+                        put("osName", "Android")
+                        put("osVersion", "12L")
+                        put("androidSdkVersion", 32)
+                        if (visitor.isNotBlank()) put("visitorData", visitor)
+                        put("hl", Locale.getDefault().language.ifBlank { "en" })
+                        put("gl", Locale.getDefault().country.ifBlank { "IN" })
+                    }
+                    putJsonObject("user") {
+                        put("enableSafetyMode", false)
+                        put("lockedSafetyMode", false)
+                    }
                 }
-                putJsonObject("thirdParty") {
-                    put("embedUrl", "https://www.youtube.com/")
+                put("videoId", videoId)
+                put("cpn", randomCpn())
+                put("contentCheckOk", true)
+                put("racyCheckOk", true)
+                putJsonObject("playbackContext") {
+                    putJsonObject("contentPlaybackContext") {
+                        put("html5Preference", "HTML5_PREF_WANTS")
+                        put("isInlinePlaybackNoAd", true)
+                    }
+                    putJsonObject("devicePlaybackCapabilities") {
+                        put("supportsVp9Encoding", true)
+                        put("supportXhr", true)
+                    }
                 }
-            }
-            put("videoId", videoId)
-            put("contentCheckOk", true)
-            put("racyCheckOk", true)
-        },
-        userAgent = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
-        extraHeaders = mapOf(
-            "X-YouTube-Client-Name" to "85",
-            "X-YouTube-Client-Version" to "2.0"
-        ),
-        includeAuth = false
-    )
+            },
+            userAgent = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+            extraHeaders = buildMap {
+                put("X-YouTube-Client-Name", "28")
+                put("X-YouTube-Client-Version", "1.65.10")
+                put("Origin", "https://www.youtube.com")
+                if (visitor.isNotBlank()) put("X-Goog-Visitor-Id", visitor)
+            },
+            includeAuth = false
+        )
+    }
 
-    suspend fun playerAndroidMusic(videoId: String): JsonObject = postInnerTube(
-        endpoint = "player",
-        payload = buildJsonObject {
-            putJsonObject("context") {
-                putJsonObject("client") {
-                    put("clientName", "ANDROID_MUSIC")
-                    put("clientVersion", "7.27.52")
-                    put("androidSdkVersion", 34)
-                    put("hl", Locale.getDefault().language.ifBlank { "en" })
-                    put("gl", Locale.getDefault().country.ifBlank { "IN" })
+    suspend fun playerTv(videoId: String): JsonObject {
+        val visitor = ensureVisitorData()
+        return postInnerTube(
+            endpoint = "player",
+            payload = buildJsonObject {
+                putJsonObject("context") {
+                    putJsonObject("client") {
+                        put("clientName", "TVHTML5")
+                        put("clientVersion", "7.20260707.07.00")
+                        put("clientScreen", "WATCH")
+                        if (visitor.isNotBlank()) put("visitorData", visitor)
+                        put("hl", Locale.getDefault().language.ifBlank { "en" })
+                        put("gl", Locale.getDefault().country.ifBlank { "IN" })
+                    }
+                    putJsonObject("user") {
+                        put("enableSafetyMode", false)
+                        put("lockedSafetyMode", false)
+                    }
                 }
-            }
-            put("videoId", videoId)
-            put("contentCheckOk", true)
-            put("racyCheckOk", true)
-        },
-        userAgent = "com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 14) gzip",
-        extraHeaders = mapOf(
-            "X-YouTube-Client-Name" to "21",
-            "X-YouTube-Client-Version" to "7.27.52"
-        ),
-        includeAuth = false
-    )
+                put("videoId", videoId)
+                put("cpn", randomCpn())
+                put("contentCheckOk", true)
+                put("racyCheckOk", true)
+                putJsonObject("playbackContext") {
+                    putJsonObject("contentPlaybackContext") {
+                        put("html5Preference", "HTML5_PREF_WANTS")
+                        put("isInlinePlaybackNoAd", true)
+                    }
+                }
+            },
+            userAgent = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
+            extraHeaders = buildMap {
+                put("X-YouTube-Client-Name", "7")
+                put("X-YouTube-Client-Version", "7.20260707.07.00")
+                put("Origin", "https://www.youtube.com")
+                if (visitor.isNotBlank()) put("X-Goog-Visitor-Id", visitor)
+                if (oauthAccessToken.isNotBlank()) put("Authorization", "Bearer $oauthAccessToken")
+            },
+            includeAuth = false
+        )
+    }
 
-    suspend fun playerWebEmbedded(videoId: String): JsonObject = postInnerTube(
-        endpoint = "player",
-        payload = buildJsonObject {
-            putJsonObject("context") {
-                putJsonObject("client") {
-                    put("clientName", "WEB_EMBEDDED_PLAYER")
-                    put("clientVersion", "1.20250101.01.00")
-                    put("hl", Locale.getDefault().language.ifBlank { "en" })
-                    put("gl", Locale.getDefault().country.ifBlank { "IN" })
+    suspend fun playerIosModern(videoId: String): JsonObject {
+        val visitor = ensureVisitorData()
+        return postInnerTube(
+            endpoint = "player",
+            payload = buildJsonObject {
+                putJsonObject("context") {
+                    putJsonObject("client") {
+                        put("clientName", "IOS")
+                        put("clientVersion", "21.26.4")
+                        put("clientScreen", "WATCH")
+                        put("deviceMake", "Apple")
+                        put("deviceModel", "iPhone16,2")
+                        put("osName", "iOS")
+                        put("osVersion", "18.3.2.22D82")
+                        if (visitor.isNotBlank()) put("visitorData", visitor)
+                        put("hl", Locale.getDefault().language.ifBlank { "en" })
+                        put("gl", Locale.getDefault().country.ifBlank { "IN" })
+                    }
                 }
-                putJsonObject("thirdParty") {
-                    put("embedUrl", "https://www.youtube.com/")
+                put("videoId", videoId)
+                put("cpn", randomCpn())
+                put("contentCheckOk", true)
+                put("racyCheckOk", true)
+                putJsonObject("playbackContext") {
+                    putJsonObject("contentPlaybackContext") {
+                        put("html5Preference", "HTML5_PREF_WANTS")
+                        put("isInlinePlaybackNoAd", true)
+                    }
                 }
-            }
-            put("videoId", videoId)
-            put("contentCheckOk", true)
-            put("racyCheckOk", true)
-        },
-        userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        extraHeaders = mapOf(
-            "X-YouTube-Client-Name" to "56",
-            "X-YouTube-Client-Version" to "1.20250101.01.00"
-        ),
-        includeAuth = false
-    )
+            },
+            userAgent = "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)",
+            extraHeaders = buildMap {
+                put("X-YouTube-Client-Name", "5")
+                put("X-YouTube-Client-Version", "21.26.4")
+                put("Origin", "https://www.youtube.com")
+                if (visitor.isNotBlank()) put("X-Goog-Visitor-Id", visitor)
+            },
+            includeAuth = false
+        )
+    }
+
+    suspend fun playerWebEmbedded(videoId: String): JsonObject {
+        val visitor = ensureVisitorData()
+        return postInnerTube(
+            endpoint = "player",
+            payload = buildJsonObject {
+                putJsonObject("context") {
+                    putJsonObject("client") {
+                        put("clientName", "WEB_EMBEDDED_PLAYER")
+                        put("clientVersion", "2.20260708.00.00")
+                        put("clientScreen", "EMBED")
+                        if (visitor.isNotBlank()) put("visitorData", visitor)
+                        put("hl", Locale.getDefault().language.ifBlank { "en" })
+                        put("gl", Locale.getDefault().country.ifBlank { "IN" })
+                    }
+                    putJsonObject("thirdParty") {
+                        put("embedUrl", "https://www.reddit.com/")
+                    }
+                }
+                put("videoId", videoId)
+                put("cpn", randomCpn())
+                put("contentCheckOk", true)
+                put("racyCheckOk", true)
+                putJsonObject("playbackContext") {
+                    putJsonObject("contentPlaybackContext") {
+                        put("html5Preference", "HTML5_PREF_WANTS")
+                        put("isInlinePlaybackNoAd", true)
+                    }
+                    putJsonObject("devicePlaybackCapabilities") {
+                        put("supportsVp9Encoding", true)
+                        put("supportXhr", false)
+                    }
+                }
+            },
+            userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            extraHeaders = buildMap {
+                put("X-YouTube-Client-Name", "56")
+                put("X-YouTube-Client-Version", "2.20260708.00.00")
+                put("Origin", "https://www.youtube.com")
+                if (visitor.isNotBlank()) put("X-Goog-Visitor-Id", visitor)
+            },
+            includeAuth = false
+        )
+    }
 
     private suspend fun postInnerTube(
         endpoint: String,

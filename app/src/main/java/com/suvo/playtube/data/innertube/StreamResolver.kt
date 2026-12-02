@@ -89,12 +89,12 @@ class StreamResolver(
      */
     private suspend fun resolveViaMultiClientRing(videoId: String): ResolvedStream {
         val ring: List<Pair<String, suspend () -> JsonObject>> = listOf(
-            "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L) gzip" to { innerTubeClient.playerAndroidVr(videoId) },
-            "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version" to { innerTubeClient.playerTvEmbedded(videoId) },
-            InnerTubeClient.IOS_USER_AGENT to { innerTubeClient.playerIos(videoId) },
-            "com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 14) gzip" to { innerTubeClient.playerAndroidMusic(videoId) },
-            InnerTubeClient.ANDROID_USER_AGENT to { innerTubeClient.playerAndroid(videoId) },
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36" to { innerTubeClient.playerWebEmbedded(videoId) }
+            "com.google.ios.youtube/1.02 (RealityDevice17,1; U; CPU OS 26_5 like Mac OS X)" to { innerTubeClient.playerVisionOs(videoId) },
+            "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip" to { innerTubeClient.playerAndroidVr(videoId) },
+            "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)" to { innerTubeClient.playerIosModern(videoId) },
+            "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version" to { innerTubeClient.playerTv(videoId) },
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" to { innerTubeClient.playerWebEmbedded(videoId) },
+            InnerTubeClient.ANDROID_USER_AGENT to { innerTubeClient.playerAndroid(videoId) }
         )
         var lastError: Throwable? = null
         for ((ua, call) in ring) {

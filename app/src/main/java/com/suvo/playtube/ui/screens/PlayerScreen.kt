@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -72,7 +73,9 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
+import kotlinx.coroutines.flow.StateFlow
 import com.suvo.playtube.ui.theme.LocalOverlayHost
 import com.suvo.playtube.ui.theme.verticalFadingEdge
 import com.suvo.playtube.ui.theme.horizontalFadingEdge
@@ -154,6 +157,7 @@ import kotlin.math.roundToInt
 fun PlayerScreen(
     exoPlayer: ExoPlayer,
     playback: PlaybackUiState,
+    playbackFlow: StateFlow<PlaybackUiState>,
     eqState: EqualizerUiState,
     sleepState: SleepTimerState,
     sleepManager: SleepTimerManager,
@@ -209,9 +213,6 @@ fun PlayerScreen(
     val video = playback.currentVideo ?: return
     val latestCommentsState by rememberUpdatedState(commentsState)
     val latestPlayback by rememberUpdatedState(playback)
-    val context = LocalContext.current
-    val activity = context as? Activity
-    val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
     var isHolding2x by remember { mutableStateOf(false) }
     var speedBeforeHold by remember { mutableFloatStateOf(1f) }
     LaunchedEffect(video.videoId) {
@@ -353,62 +354,19 @@ fun PlayerScreen(
                     }
                     .pointerInput(isFullscreen, controlsLocked) {
                         var totalDrag = 0f
-                        var dragZone = 0 // 0 = center, 1 = left brightness, 2 = right volume
-                        var startBrightness = 0.5f
-                        var startVolFrac = 0.5f
                         detectVerticalDragGestures(
-                            onDragStart = { startOffset ->
-                                totalDrag = 0f
-                                dragZone = if (isFullscreen && size.width > 0) {
-                                    when {
-                                        startOffset.x < size.width * 0.30f -> 1
-                                        startOffset.x > size.width * 0.70f -> 2
-                                        else -> 0
-                                    }
-                                } else 0
-                                if (dragZone == 1 && activity != null) {
-                                    val cur = activity.window.attributes.screenBrightness
-                                    startBrightness = if (cur in 0f..1f) cur else 0.5f
-                                } else if (dragZone == 2 && audioManager != null) {
-                                    val maxV = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                                    val curV = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-                                    startVolFrac = curV.toFloat() / maxV.toFloat()
-                                }
-                            },
+                            onDragStart = { totalDrag = 0f },
                             onVerticalDrag = { _, dragAmount ->
                                 if (controlsLocked) return@detectVerticalDragGestures
                                 totalDrag += dragAmount
-                                when (dragZone) {
-                                    1 -> {
-                                        val h = size.height.toFloat().coerceAtLeast(300f)
-                                        val nextB = (startBrightness - totalDrag / h).coerceIn(0.05f, 1f)
-                                        activity?.window?.let { win ->
-                                            val lp = win.attributes
-                                            lp.screenBrightness = nextB
-                                            win.attributes = lp
-                                        }
-                                        seekFeedback = "Brightness ${(nextB * 100).toInt()}%"
-                                    }
-                                    2 -> {
-                                        val h = size.height.toFloat().coerceAtLeast(300f)
-                                        val nextV = (startVolFrac - totalDrag / h).coerceIn(0f, 1f)
-                                        audioManager?.let { am ->
-                                            val maxV = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                                            am.setStreamVolume(AudioManager.STREAM_MUSIC, (nextV * maxV).toInt(), 0)
-                                        }
-                                        seekFeedback = "Volume ${(nextV * 100).toInt()}%"
-                                    }
-                                    else -> {
-                                        if (!isFullscreen) {
-                                            dragOffsetY = totalDrag.coerceIn(-220f, 420f)
-                                        } else if (totalDrag > 0f) {
-                                            dragOffsetY = totalDrag.coerceIn(0f, 340f)
-                                        }
-                                    }
+                                if (!isFullscreen) {
+                                    dragOffsetY = totalDrag.coerceIn(-220f, 420f)
+                                } else if (totalDrag > 0f) {
+                                    dragOffsetY = totalDrag.coerceIn(0f, 340f)
                                 }
                             },
                             onDragEnd = {
-                                if (!controlsLocked && dragZone == 0) {
+                                if (!controlsLocked) {
                                     if (!isFullscreen && totalDrag > 160f) {
                                         dragOffsetY = 0f
                                         onCollapse()
@@ -420,12 +378,8 @@ fun PlayerScreen(
                                     }
                                 }
                                 dragOffsetY = 0f
-                                dragZone = 0
                             },
-                            onDragCancel = {
-                                dragOffsetY = 0f
-                                dragZone = 0
-                            }
+                            onDragCancel = { dragOffsetY = 0f }
                         )
                     }
             ) {
@@ -568,12 +522,9 @@ fun PlayerScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         if (isFullscreen && !playback.isAudioOnlyMode) {
-                                            LiquidPillButton(
+                                            SuvoVideoOverlayPill(
                                                 label = videoResizeOption.label,
                                                 icon = Icons.Rounded.AspectRatio,
-                                                active = videoResizeOption != VideoResizeOption.FIT,
-                                                useLiveBackdrop = true,
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                                 onClick = {
                                                     videoResizeOption = videoResizeOption.next()
                                                     seekFeedback = videoResizeOption.label
@@ -811,7 +762,7 @@ fun PlayerScreen(
                                     onLoadLyrics()
                                     overlayHost.showSheet(title = "Synced Lyrics", scrollable = true) {
                                         SyncedLyricsSheetContent(
-                                            playback = latestPlayback,
+                                            playbackFlow = playbackFlow,
                                             onSeekTo = onSeekTo
                                         )
                                     }
@@ -1140,10 +1091,43 @@ private enum class VideoResizeOption(val label: String, val resizeMode: Int) {
 }
 
 @Composable
+private fun SuvoVideoOverlayPill(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(999.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier
+            .clip(shape)
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.22f), Color.Black.copy(alpha = 0.28f))
+                )
+            )
+            .border(
+                0.9.dp,
+                androidx.compose.ui.graphics.Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.10f))
+                ),
+                shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 6.dp)
+    ) {
+        Icon(imageVector = icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(16.dp))
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
+    }
+}
+
+@Composable
 private fun SyncedLyricsSheetContent(
-    playback: PlaybackUiState,
+    playbackFlow: StateFlow<PlaybackUiState>,
     onSeekTo: (Long) -> Unit
 ) {
+    val playback by playbackFlow.collectAsState()
     val palette = LocalDynamicPalette.current
     val lyrics = playback.lyricsResult
     Column(

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -228,6 +229,8 @@ internal fun HomeMainWindowedFeed(
     onLoadMore: () -> Unit,
     onLoadMoreForYou: () -> Unit,
     onChannelClick: (SubscribedChannel) -> Unit,
+    spotifyMixVideos: List<VideoItem> = emptyList(),
+    onOpenSpotifyImport: () -> Unit = {},
     onOpenAllChannels: () -> Unit,
     onVideoClick: (VideoItem) -> Unit,
     onMoreClick: (VideoItem, Offset) -> Unit
@@ -236,6 +239,7 @@ internal fun HomeMainWindowedFeed(
     val channelsRowState = rememberWindowedListState(key = "home_channels_row")
     val quickRowState = rememberWindowedListState(key = "home_quick_row")
     val forYouRowState = rememberWindowedListState(key = "home_foryou_row")
+    val spotifyRowState = rememberWindowedListState(key = "home_spotify_row")
 
     val hasVideos = state.videos.isNotEmpty()
     val quickRail = if (hasVideos) state.videos.take(8) else emptyList()
@@ -245,8 +249,10 @@ internal fun HomeMainWindowedFeed(
     val showFollowingCarousel = showFollowing && (state.followingVideos.isNotEmpty() || state.isFollowingVideosLoading)
     val showForYouSkeleton = state.isForYouLoading && state.recommendedVideos.isEmpty()
     val showForYouContent = state.recommendedVideos.isNotEmpty()
+    val showSpotifyMix = spotifyMixVideos.isNotEmpty()
 
     var headerCount = 0
+    if (showSpotifyMix) headerCount += 2
     if (showFollowing) {
         headerCount += 2
         if (showFollowingCarousel) headerCount += 1
@@ -450,7 +456,76 @@ internal fun HomeMainWindowedFeed(
                     }
                 }
             } else if (hasVideos) {
-                if (quickRail.isNotEmpty()) {
+                if (showSpotifyMix) {
+                item(key = "spotify_mix_header") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = PlayTubeTokens.HorizontalPadding),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Spotify Mix",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        LiquidPillButton(
+                            label = "Import",
+                            active = false,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            onClick = onOpenSpotifyImport
+                        )
+                    }
+                }
+                item(key = "spotify_mix_rail") {
+                    WindowedLazyRow(
+                        items = spotifyMixVideos,
+                        itemKey = { "sp_home_${it.videoId}" },
+                        state = spotifyRowState,
+                        estimatedItemWidthDp = 176,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalFadingEdge(startFade = 14.dp, endFade = 24.dp),
+                        contentPadding = PaddingValues(horizontal = PlayTubeTokens.HorizontalPadding),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) { vid ->
+                        LiquidListItemContainer(
+                            cornerRadius = 18.dp,
+                            onClick = { onVideoClick(vid) },
+                            modifier = Modifier.width(176.dp)
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                AsyncImage(
+                                    model = vid.thumbnailUrl,
+                                    contentDescription = vid.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                                )
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(
+                                        text = vid.title,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = vid.channelName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (quickRail.isNotEmpty()) {
                     item(key = "rail_header") {
                         Text(
                             text = "Quick Picks",

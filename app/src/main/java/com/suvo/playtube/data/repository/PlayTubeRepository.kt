@@ -29,6 +29,10 @@ class PlayTubeRepository(
         FilterChipItem("Movies", fallbackQuery = "official movie trailers 2026")
     )
 
+    fun setOAuthToken(token: String) {
+        innerTubeClient.oauthAccessToken = token
+    }
+
     fun setCookie(cookie: String) {
         innerTubeClient.cookie = cookie
     }

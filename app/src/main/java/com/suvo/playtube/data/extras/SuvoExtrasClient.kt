@@ -140,45 +140,58 @@ class SuvoExtrasClient {
         val cleanArtist = rawArtist
             .replace(Regex("""\s*-\s*Topic$""", RegexOption.IGNORE_CASE), "")
             .replace(Regex("""\bVEVO\b""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\bOfficial\b""", RegexOption.IGNORE_CASE), "")
             .trim()
 
-        val query = if (cleanTitle.contains("-")) cleanTitle else "$cleanTitle $cleanArtist".trim()
-        val encoded = URLEncoder.encode(query, "UTF-8")
-        val url = "https://lrclib.net/api/search?q=$encoded"
+        val titleOnly = cleanTitle.substringAfter(" - ", cleanTitle).trim()
+        val queries = listOf(
+            if (cleanTitle.contains("-")) cleanTitle else "$cleanTitle $cleanArtist".trim(),
+            cleanTitle,
+            titleOnly
+        ).map { it.trim() }.filter { it.length >= 2 }.distinct()
 
-        val result = runCatching {
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", "PlayTube/2.1 Android")
-                .build()
-            http.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                val body = resp.body?.string().orEmpty()
-                val arr = json.parseToJsonElement(body).jsonArray
-                val candidates = arr.mapNotNull { it as? JsonObject }
-                if (candidates.isEmpty()) return@use null
+        var result: LyricsResult? = null
+        for (q in queries) {
+            result = runCatching {
+                val encoded = URLEncoder.encode(q, "UTF-8")
+                val req = Request.Builder()
+                    .url("https://lrclib.net/api/search?q=$encoded")
+                    .header("User-Agent", "PlayTube/2.1 Android")
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val body = resp.body?.string().orEmpty()
+                    val arr = json.parseToJsonElement(body).jsonArray
+                    val candidates = arr.mapNotNull { it as? JsonObject }
+                    if (candidates.isEmpty()) return@use null
 
-                // Prefer synced lyrics with closest duration match
-                val best = candidates.minByOrNull { obj ->
-                    val hasSynced = !obj["syncedLyrics"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()
-                    val dur = obj["duration"]?.jsonPrimitive?.doubleOrNull?.toLong() ?: durationSec
-                    val durDiff = if (durationSec > 0L) kotlin.math.abs(dur - durationSec) else 0L
-                    (if (hasSynced) 0L else 1000L) + durDiff
-                } ?: candidates.first()
+                    val best = candidates.minByOrNull { obj ->
+                        val hasSynced = !obj["syncedLyrics"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()
+                        val hasPlain = !obj["plainLyrics"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()
+                        val dur = obj["duration"]?.jsonPrimitive?.doubleOrNull?.toLong() ?: durationSec
+                        val durDiff = if (durationSec > 0L) kotlin.math.abs(dur - durationSec) else 0L
+                        (when {
+                            hasSynced -> 0L
+                            hasPlain -> 500L
+                            else -> 5000L
+                        }) + durDiff
+                    } ?: candidates.first()
 
-                val syncedRaw = best["syncedLyrics"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val plainRaw = best["plainLyrics"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val parsedLines = parseLrc(syncedRaw)
-                if (parsedLines.isEmpty() && plainRaw.isBlank()) return@use null
+                    val syncedRaw = best["syncedLyrics"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val plainRaw = best["plainLyrics"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val parsedLines = parseLrc(syncedRaw)
+                    if (parsedLines.isEmpty() && plainRaw.isBlank()) return@use null
 
-                LyricsResult(
-                    syncedLines = parsedLines,
-                    plainLyrics = plainRaw,
-                    trackTitle = best["trackName"]?.jsonPrimitive?.contentOrNull ?: cleanTitle,
-                    artistName = best["artistName"]?.jsonPrimitive?.contentOrNull ?: cleanArtist
-                )
-            }
-        }.getOrNull()
+                    LyricsResult(
+                        syncedLines = parsedLines,
+                        plainLyrics = plainRaw,
+                        trackTitle = best["trackName"]?.jsonPrimitive?.contentOrNull ?: cleanTitle,
+                        artistName = best["artistName"]?.jsonPrimitive?.contentOrNull ?: cleanArtist
+                    )
+                }
+            }.getOrNull()
+            if (result != null) break
+        }
 
         if (result != null && videoId.isNotBlank()) {
             lyricsCache[videoId] = result
@@ -188,8 +201,10 @@ class SuvoExtrasClient {
 
     private fun cleanTrackTitle(raw: String): String {
         return raw
-            .replace(Regex("""[\(\[](official|video|audio|lyrics?|lyric|hd|4k|8k|mv|music video|slowed|reverb|bass boosted|full song|feat\.?[^\)\]]*)[\)\]]""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""[\(\[][^\)\]]*(official|video|audio|lyrics?|lyric|hd|4k|8k|mv|slowed|reverb|bass|full|feat|ft\.|remix|ultra|sped|prod|visualizer)[^\)\]]*[\)\]]""", RegexOption.IGNORE_CASE), "")
             .replace(Regex("""\|.*$"""), "")
+            .replace(Regex("""\s*(feat\.|ft\.)\s+.*$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""[^\p{L}\p{N}\s\-'&]"""), " ")
             .replace(Regex("""\s{2,}"""), " ")
             .trim()
     }

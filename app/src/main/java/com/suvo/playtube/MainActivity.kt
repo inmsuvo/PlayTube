@@ -324,6 +324,8 @@ class MainActivity : ComponentActivity() {
                                         userAvatarUrl = settings.userAvatarUrl,
                                         favoriteIds = favoriteIds,
                                         recentSearches = recentSearches,
+                                        spotifyMixVideos = remember(localPlaylists) { localPlaylists.flatMap { it.videos }.distinctBy { it.videoId }.take(20) },
+                                        onImportSpotify = viewModel::importSpotifyLink,
                                         onSelectChip = { viewModel.refreshHome(it) },
                                         onToggleLayout = {
                                             val next = if (settings.feedLayoutMode == FeedLayoutMode.GRID) FeedLayoutMode.LIST else FeedLayoutMode.GRID
@@ -412,6 +414,7 @@ class MainActivity : ComponentActivity() {
                                     PlayerScreen(
                                         exoPlayer = viewModel.playerController.exoPlayer,
                                         playback = playback,
+                                        playbackFlow = viewModel.playbackState,
                                         eqState = eqState,
                                         sleepState = sleepState,
                                         sleepManager = viewModel.playerController.sleepTimerManager,
@@ -525,6 +528,7 @@ class MainActivity : ComponentActivity() {
                         ) {
                             WebSignInScreen(
                                 onSignedIn = viewModel::onWebSignInSuccess,
+                                onOAuthSignedIn = viewModel::onOAuthSignInSuccess,
                                 onClose = viewModel::closeWebSignIn
                             )
                         }

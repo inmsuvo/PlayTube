@@ -16,10 +16,10 @@ An Android YouTube video and music player built with **Jetpack Compose**, **Medi
 
 ### Playback & Streaming
 - **Media3 ExoPlayer Engine**: Adaptive HLS and DASH playback with fast-start buffering, `MediaLibraryService` (`PlaybackService`) integration, and continuous foreground media notifications across background track transitions.
-- **Dual Stream Extraction Engine (Switchable in Settings)**: Choose between **Standard** (`NewPipeExtractor` + InnerTube fallbacks) and **Multi-Client Ring** (6-client sequential InnerTube ring: `ANDROID_VR`, `TV_EMBEDDED`, `IOS`, `ANDROID_MUSIC`, `ANDROID`, `WEB_EMBEDDED` with HD adaptive pairing) inside `StreamResolver`.
+- **Dual Stream Extraction Engine (Switchable in Settings)**: Choose between **Standard** (`NewPipeExtractor` + InnerTube fallbacks) and **Multi-Client Ring** (6-client 2026 InnerTube ring: `VISIONOS`, `ANDROID_VR`, `IOS`, `TVHTML5`, `WEB_EMBEDDED_PLAYER`, `ANDROID` with `visitorData`, `cpn`, and `supportXhr=false` with HD adaptive pairing) inside `StreamResolver`.
 - **SponsorBlock, Return YouTube Dislike & Synced Lyrics**: Built-in `SuvoExtrasClient` auto-skips Sponsor/Intro/Outro/Self-Promo segments, displays community dislike counts on the player Dislike button, and opens a live tap-to-seek Synced Lyrics sheet (`LRCLIB`).
 - **Reliable Up Next Queue**: Deduplicated, song-synchronized Up Next queue that refreshes immediately on every track change and clears stale playlist queues when starting a new video directly.
-- **Full Player Controls & Gestures**: Fullscreen left-edge brightness & right-edge volume swipe HUD, double-tap ±10s seek, hold-to-2x speed, fullscreen frame cycling (`Fit`, `Crop`, `Fill`, `Fit Width`, `Fit Height`), auto-PiP, and custom PiP controls.
+- **Full Player Controls & Gestures**: Double-tap ±10s seek, hold-to-2x speed, theme-independent frosted video overlay controls, fullscreen frame cycling (`Fit`, `Crop`, `Fill`, `Fit Width`, `Fit Height`), auto-PiP, and custom PiP controls.
 - **Deep Links & Share Sheet**: Handles `youtube.com`, `m.youtube.com`, `music.youtube.com`, and `youtu.be` links directly as well as shared URLs via the Android Share Sheet.
 - **Sleep Timer**: Countdown timer with a smooth 3-second volume fade-out or a **Stop at end of video** option (`SleepTimerManager`).
 
