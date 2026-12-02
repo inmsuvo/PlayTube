@@ -217,10 +217,12 @@ class PlayTubePlayerController(
         playJob?.cancel()
         fallbackAttempted = false
         exoPlayer.stop()
+        val hasManualQueue = manualQueue.isNotEmpty()
         _uiState.value = _uiState.value.copy(
             currentVideo = video,
             isBuffering = true,
-            isRelatedLoading = true,
+            isRelatedLoading = !hasManualQueue,
+            relatedVideos = if (hasManualQueue) manualQueue.toList() else emptyList(),
             canPlayPrevious = historyStack.isNotEmpty(),
             positionMs = 0L,
             bufferedMs = 0L,

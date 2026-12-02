@@ -278,14 +278,15 @@ class MainActivity : ComponentActivity() {
                                 drawRect(Color(0xFF0A0A0D))
                                 drawContent()
                             }
+                            // Static artwork backdrop sampled by scrolling list items (no per-beat invalidation).
                             Box(modifier = Modifier.fillMaxSize().layerBackdrop(mainAmbientBackdrop)) {
                                 BlurredArtworkBackdrop(
                                     thumbnailUrl = activeThumbnail,
                                     enabled = settings.dynamicThumbnailUi
                                 )
-                                // One shared glow layer behind every screen (Home, Library, Settings), mini player and nav bar.
-                                BeatGlowLayer()
                             }
+                            // Beat glow stays visible behind every screen and inside screenBackdrop for floating glass bars.
+                            BeatGlowLayer()
 
                             CompositionLocalProvider(LocalAmbientBackdrop provides mainAmbientBackdrop) {
                             AnimatedContent(

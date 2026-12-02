@@ -268,8 +268,8 @@ fun PlayerScreen(
                 thumbnailUrl = video.thumbnailUrl,
                 enabled = dynamicThumbnailUi
             )
-            com.suvo.playtube.ui.theme.BeatGlowLayer()
         }
+        com.suvo.playtube.ui.theme.BeatGlowLayer()
         CompositionLocalProvider(LocalAmbientBackdrop provides playerAmbientBackdrop) {
         Column(
             modifier = Modifier
