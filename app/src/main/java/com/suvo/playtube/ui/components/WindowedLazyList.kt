@@ -306,7 +306,7 @@ fun <T> WindowedLazyList(
     }
 
     // Initialize or clamp window bounds when dataset size or column count changes
-    LaunchedEffect(state, items, totalItems, effectiveColumns, params.windowRows) {
+    LaunchedEffect(totalItems, effectiveColumns, params.windowRows) {
         val bounds = WindowSlideCalculator.initialOrClampedBounds(
             currentStartItem = state.windowStartIndex,
             totalItems = totalItems,
@@ -322,7 +322,7 @@ fun <T> WindowedLazyList(
     }
 
     // Preserve logical position BY KEY when switching between LIST and GRID modes
-    LaunchedEffect(state, layoutMode, effectiveColumns) {
+    LaunchedEffect(layoutMode, effectiveColumns) {
         val prevMode = state.lastLayoutMode
         state.lastLayoutMode = layoutMode
         if (prevMode != null && prevMode != layoutMode && totalItems > 0) {
@@ -343,7 +343,7 @@ fun <T> WindowedLazyList(
     }
 
     // Slide window using ONLY visible item KEYS (zero manual scrollToItem during scrolling!)
-    LaunchedEffect(state, keyToIndex, totalItems, effectiveColumns, params, onLoadMore) {
+    LaunchedEffect(keyToIndex, totalItems, effectiveColumns, params, onLoadMore) {
         snapshotFlow {
             val visible = state.listState.layoutInfo.visibleItemsInfo
             var firstKey: Any? = null
@@ -399,13 +399,8 @@ fun <T> WindowedLazyList(
             }
     }
 
-    val effectiveEnd = if (state.windowEndIndex == 0 && totalItems > 0) {
-        min(totalItems, params.windowRows * effectiveColumns)
-    } else {
-        state.windowEndIndex
-    }
     val safeStart = state.windowStartIndex.coerceIn(0, totalItems)
-    val safeEnd = effectiveEnd.coerceIn(safeStart, totalItems)
+    val safeEnd = state.windowEndIndex.coerceIn(safeStart, totalItems)
     val windowedItems = remember(items, safeStart, safeEnd) {
         if (safeStart < safeEnd) items.subList(safeStart, safeEnd) else emptyList()
     }
@@ -484,7 +479,7 @@ fun <T> WindowedLazyRow(
         map
     }
 
-    LaunchedEffect(state, items, totalItems, params.windowRows) {
+    LaunchedEffect(totalItems, params.windowRows) {
         val bounds = WindowSlideCalculator.initialOrClampedBounds(
             currentStartItem = state.windowStartIndex,
             totalItems = totalItems,
@@ -499,7 +494,7 @@ fun <T> WindowedLazyRow(
         }
     }
 
-    LaunchedEffect(state, keyToIndex, totalItems, params, onLoadMore) {
+    LaunchedEffect(keyToIndex, totalItems, params, onLoadMore) {
         snapshotFlow {
             val visible = state.listState.layoutInfo.visibleItemsInfo
             var firstKey: Any? = null
@@ -549,13 +544,8 @@ fun <T> WindowedLazyRow(
             }
     }
 
-    val effectiveEnd = if (state.windowEndIndex == 0 && totalItems > 0) {
-        min(totalItems, params.windowRows)
-    } else {
-        state.windowEndIndex
-    }
     val safeStart = state.windowStartIndex.coerceIn(0, totalItems)
-    val safeEnd = effectiveEnd.coerceIn(safeStart, totalItems)
+    val safeEnd = state.windowEndIndex.coerceIn(safeStart, totalItems)
     val windowedItems = remember(items, safeStart, safeEnd) {
         if (safeStart < safeEnd) items.subList(safeStart, safeEnd) else emptyList()
     }

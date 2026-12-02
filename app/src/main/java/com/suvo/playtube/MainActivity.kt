@@ -31,7 +31,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -204,8 +203,6 @@ class MainActivity : ComponentActivity() {
             val notifiedChannelKeys by viewModel.notifiedChannelKeys.collectAsState()
             val commentsState by viewModel.commentsState.collectAsState()
             val playerExpanded by viewModel.isPlayerExpanded.collectAsState()
-            val playerVisibleState = remember { MutableTransitionState(playerExpanded && playback.currentVideo != null) }
-            playerVisibleState.targetState = playerExpanded && playback.currentVideo != null
             val showWebSignIn by viewModel.showWebSignIn.collectAsState()
 
             var isFullscreen by remember { mutableStateOf(false) }
@@ -281,15 +278,12 @@ class MainActivity : ComponentActivity() {
                                 drawRect(Color(0xFF0A0A0D))
                                 drawContent()
                             }
-                            // Static artwork backdrop sampled by scrolling list items (no per-beat invalidation).
                             Box(modifier = Modifier.fillMaxSize().layerBackdrop(mainAmbientBackdrop)) {
                                 BlurredArtworkBackdrop(
                                     thumbnailUrl = activeThumbnail,
                                     enabled = settings.dynamicThumbnailUi
                                 )
-                            }
-                            // Beat glow stays visible behind every screen and inside screenBackdrop for floating glass bars.
-                            if (!(playerVisibleState.currentState && playerVisibleState.targetState)) {
+                                // One shared glow layer behind every screen (Home, Library, Settings), mini player and nav bar.
                                 BeatGlowLayer()
                             }
 
@@ -385,7 +379,7 @@ class MainActivity : ComponentActivity() {
                             }
 
                             androidx.compose.animation.AnimatedVisibility(
-                                visibleState = playerVisibleState,
+                                visible = playerExpanded && playback.currentVideo != null,
                                 enter = slideInVertically(tween(340)) { it } + fadeIn(tween(240)),
                                 exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(200))
                             ) {
