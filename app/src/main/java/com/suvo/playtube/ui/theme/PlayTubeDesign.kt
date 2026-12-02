@@ -130,6 +130,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp as floatLerp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
@@ -474,14 +475,27 @@ fun PlayTubeTheme(
 fun BlurredArtworkBackdrop(
     thumbnailUrl: String?,
     enabled: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    paused: Boolean = false
 ) {
     val palette = LocalDynamicPalette.current
+    val context = LocalContext.current
+    val blurEffect = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            RenderEffect.createBlurEffect(48f, 48f, Shader.TileMode.MIRROR).asComposeRenderEffect()
+        } else null
+    }
     Box(modifier = modifier.fillMaxSize().background(palette.background)) {
-        if (enabled && !thumbnailUrl.isNullOrBlank()) {
+        if (!paused && enabled && !thumbnailUrl.isNullOrBlank()) {
             Crossfade(targetState = thumbnailUrl, animationSpec = tween(700), label = "bgArtwork") { url ->
+                val downsampledRequest = remember(context, url) {
+                    ImageRequest.Builder(context)
+                        .data(url)
+                        .size(240, 240)
+                        .build()
+                }
                 AsyncImage(
-                    model = url,
+                    model = downsampledRequest,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -490,8 +504,8 @@ fun BlurredArtworkBackdrop(
                             alpha = 0.44f
                             scaleX = 1.2f
                             scaleY = 1.2f
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                renderEffect = RenderEffect.createBlurEffect(96f, 96f, Shader.TileMode.MIRROR).asComposeRenderEffect()
+                            if (blurEffect != null) {
+                                renderEffect = blurEffect
                             }
                         }
                 )
@@ -752,6 +766,7 @@ fun LiquidIconButton(
     active: Boolean = false,
     useLiveBackdrop: Boolean = false,
     transparentVideoControl: Boolean = false,
+    intensity: LiquidGlassIntensity = LiquidGlassIntensity.FULL,
     content: @Composable BoxScope.() -> Unit
 ) {
     val view = LocalView.current
@@ -788,6 +803,7 @@ fun LiquidIconButton(
             elevated = active || size >= 40.dp,
             useLiveBackdrop = useLiveBackdrop,
             useAmbientBackdrop = !useLiveBackdrop,
+            intensity = intensity,
             blurRadius = 6.dp,
             lensHeight = 6.dp,
             lensAmount = 18.dp,
@@ -824,6 +840,7 @@ fun LiquidPillButton(
     icon: ImageVector? = null,
     active: Boolean = false,
     useLiveBackdrop: Boolean = false,
+    intensity: LiquidGlassIntensity = LiquidGlassIntensity.FULL,
     cornerRadius: Dp = PlayTubeTokens.PillRadius,
     contentPadding: PaddingValues = PaddingValues(horizontal = 13.dp, vertical = 9.dp),
     onAnchoredClick: ((Offset) -> Unit)? = null
@@ -841,6 +858,7 @@ fun LiquidPillButton(
         elevated = active,
         useLiveBackdrop = useLiveBackdrop,
         useAmbientBackdrop = !useLiveBackdrop,
+        intensity = intensity,
         liquidStyle = LiquidStyle(pressScale = 4.dp, maxDragScale = 3.dp, damping = 0.05f, glow = true),
         onClick = {
             if (onAnchoredClick != null) onAnchoredClick(anchor) else onClick()

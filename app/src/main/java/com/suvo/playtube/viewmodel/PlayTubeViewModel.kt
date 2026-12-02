@@ -130,6 +130,7 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     )
 
     val playbackState = playerController.uiState
+    val playbackProgress = playerController.progressState
     val equalizerState = playerController.equalizerController.state
     val sleepTimerState = playerController.sleepTimerManager.state
     val downloads: StateFlow<List<DownloadRecord>> = PlayTubeDownloadHub.downloads

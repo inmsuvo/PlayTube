@@ -39,6 +39,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 
+data class PlaybackProgress(
+    val positionMs: Long = 0L,
+    val bufferedMs: Long = 0L,
+    val durationMs: Long = 0L
+)
+
 data class PlaybackUiState(
     val currentVideo: VideoItem? = null,
     val resolvedStream: ResolvedStream? = null,
@@ -115,6 +121,9 @@ class PlayTubePlayerController(
     private val _uiState = MutableStateFlow(PlaybackUiState())
     val uiState: StateFlow<PlaybackUiState> = _uiState.asStateFlow()
 
+    private val _progressState = MutableStateFlow(PlaybackProgress())
+    val progressState: StateFlow<PlaybackProgress> = _progressState.asStateFlow()
+
     init {
         exoPlayer.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -126,6 +135,7 @@ class PlayTubePlayerController(
                     isBuffering = playbackState == Player.STATE_BUFFERING,
                     durationMs = exoPlayer.duration.coerceAtLeast(0L)
                 )
+                _progressState.value = _progressState.value.copy(durationMs = exoPlayer.duration.coerceAtLeast(0L))
                 if (playbackState == Player.STATE_ENDED) {
                     if (!sleepTimerManager.onVideoEnded()) {
                         playNextRelated()
@@ -171,11 +181,10 @@ class PlayTubePlayerController(
                 if (_uiState.value.currentVideo != null) {
                     val posMs = exoPlayer.currentPosition.coerceAtLeast(0L)
                     val durMs = exoPlayer.duration.coerceAtLeast(0L)
-                    _uiState.value = _uiState.value.copy(
+                    _progressState.value = PlaybackProgress(
                         positionMs = posMs,
                         bufferedMs = exoPlayer.bufferedPosition.coerceAtLeast(0L),
-                        durationMs = durMs,
-                        cacheBytesUsed = 0L
+                        durationMs = durMs
                     )
                     telemetryTickCount++
                     if (exoPlayer.isPlaying && telemetryTickCount % 12 == 0) {
@@ -218,6 +227,7 @@ class PlayTubePlayerController(
         fallbackAttempted = false
         exoPlayer.stop()
         val hasManualQueue = manualQueue.isNotEmpty()
+        _progressState.value = PlaybackProgress()
         _uiState.value = _uiState.value.copy(
             currentVideo = video,
             isBuffering = true,
@@ -310,7 +320,10 @@ class PlayTubePlayerController(
     fun seekTo(positionMs: Long) {
         val clamped = positionMs.coerceIn(0L, exoPlayer.duration.coerceAtLeast(0L))
         exoPlayer.seekTo(clamped)
-        _uiState.value = _uiState.value.copy(positionMs = clamped)
+        _progressState.value = _progressState.value.copy(
+            positionMs = clamped,
+            durationMs = exoPlayer.duration.coerceAtLeast(0L)
+        )
     }
 
     fun seekBy(deltaMs: Long) = seekTo(exoPlayer.currentPosition + deltaMs)
