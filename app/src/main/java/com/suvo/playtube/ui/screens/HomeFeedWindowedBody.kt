@@ -77,7 +77,6 @@ internal fun SearchResultsWindowedFeed(
     onMoreClick: (VideoItem, Offset) -> Unit
 ) {
     val palette = LocalDynamicPalette.current
-    val uiCustom = LocalUiCustomization.current
     val hasResults = state.searchResults.isNotEmpty()
     val showRecent = !hasResults && !state.isSearching && recentSearches.isNotEmpty() && state.searchQuery.isBlank()
     val headerCount = when {
@@ -242,6 +241,7 @@ internal fun HomeMainWindowedFeed(
     onMoreClick: (VideoItem, Offset) -> Unit
 ) {
     val palette = LocalDynamicPalette.current
+    val uiCustom = LocalUiCustomization.current
     val channelsRowState = rememberWindowedListState(key = "home_channels_row")
     val quickRowState = rememberWindowedListState(key = "home_quick_row")
     val forYouRowState = rememberWindowedListState(key = "home_foryou_row")

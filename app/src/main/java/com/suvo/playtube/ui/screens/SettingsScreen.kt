@@ -911,52 +911,40 @@ fun SettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                overlayHost.show { dismiss ->
-                                    SuvoGlassSurface(
-                                        cornerRadius = 26.dp,
-                                        elevated = true,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 20.dp)
+                                overlayHost.showSheet(
+                                    title = "AutoEq Headphone Correction",
+                                    scrollable = false
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Column(
+                                        Text(
+                                            text = "12-band Harman target compensation curve",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        LazyColumn(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(18.dp),
+                                                .height(340.dp),
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Text(
-                                                text = "AutoEq Headphone Correction",
-                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = Color.White
-                                            )
-                                            Text(
-                                                text = "12-band Harman target compensation curve",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            LazyColumn(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(340.dp),
-                                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                items(SuvoHeadphoneProfiles.all.size) { idx ->
-                                                    val profile = SuvoHeadphoneProfiles.all[idx]
-                                                    val isSel = profile.id == settings.headphoneProfileId
-                                                    LiquidPillButton(
-                                                        label = profile.name,
-                                                        active = isSel,
-                                                        cornerRadius = 14.dp,
-                                                        contentPadding = PaddingValues(vertical = 11.dp, horizontal = 14.dp),
-                                                        onClick = {
-                                                            onSelectHeadphoneProfile(profile.id)
-                                                            dismiss()
-                                                        },
-                                                        modifier = Modifier.fillMaxWidth()
-                                                    )
-                                                }
+                                            items(SuvoHeadphoneProfiles.all.size) { idx ->
+                                                val profile = SuvoHeadphoneProfiles.all[idx]
+                                                val isSel = profile.id == settings.headphoneProfileId
+                                                LiquidPillButton(
+                                                    label = profile.name,
+                                                    active = isSel,
+                                                    cornerRadius = 14.dp,
+                                                    contentPadding = PaddingValues(vertical = 11.dp, horizontal = 14.dp),
+                                                    onClick = {
+                                                        onSelectHeadphoneProfile(profile.id)
+                                                        overlayHost.dismiss()
+                                                    },
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
                                             }
                                         }
                                     }
