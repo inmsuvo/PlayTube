@@ -28,13 +28,14 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 class InnerTubeClient(
-    private val httpClient: OkHttpClient = OkHttpClient.Builder().dns(dohDns)
+    val dohDns: SuvoDohDns = SuvoDohDns(),
+    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .dns(dohDns)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 ) {
-    val dohDns = SuvoDohDns()
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
