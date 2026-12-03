@@ -120,9 +120,18 @@ fun WebSignInScreen(
                     onOAuthSignedIn(res.accessToken, res.refreshToken)
                     runCatching {
                         val backIntent = Intent(context, MainActivity::class.java).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                            addFlags(
+                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                            )
                         }
-                        context.startActivity(backIntent)
+                        val act = context as? android.app.Activity
+                        if (act != null) {
+                            act.startActivity(backIntent)
+                        } else {
+                            context.startActivity(backIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
                     }
                     delay(600L)
                     onClose()

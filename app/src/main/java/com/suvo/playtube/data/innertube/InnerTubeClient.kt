@@ -330,10 +330,27 @@ class InnerTubeClient(
         }
     }
 
+    private fun isOAuthOnly(): Boolean = cookie.isBlank() && oauthAccessToken.isNotBlank()
+
+    private suspend fun tvContext(): JsonObject {
+        val visitor = ensureVisitorData()
+        return buildJsonObject {
+            putJsonObject("client") {
+                put("clientName", "TVHTML5")
+                put("clientVersion", "7.20260707.07.00")
+                put("hl", Locale.getDefault().language.ifBlank { "en" })
+                put("gl", Locale.getDefault().country.ifBlank { "IN" })
+                if (!visitor.isNullOrBlank()) put("visitorData", visitor)
+            }
+        }
+    }
+
+    private suspend fun authContext(): JsonObject = if (isOAuthOnly()) tvContext() else webContext()
+
     suspend fun browseHome(params: String? = null, continuation: String? = null): JsonObject = postInnerTube(
         endpoint = "browse",
         payload = buildJsonObject {
-            put("context", webContext())
+            put("context", authContext())
             if (continuation != null) {
                 put("continuation", continuation)
             } else {
@@ -347,7 +364,7 @@ class InnerTubeClient(
     suspend fun browseTrending(): JsonObject = postInnerTube(
         endpoint = "browse",
         payload = buildJsonObject {
-            put("context", webContext())
+            put("context", authContext())
             put("browseId", "FEtrending")
         },
         includeAuth = false
@@ -355,6 +372,45 @@ class InnerTubeClient(
 
 
     suspend fun fetchAccountProfile(): Pair<String?, String?> = withContext(Dispatchers.IO) {
+        if (isOAuthOnly()) {
+            return@withContext runCatching {
+                val root = postInnerTube(
+                    endpoint = "account/accounts_list",
+                    payload = buildJsonObject {
+                        put("context", tvContext())
+                        putJsonObject("accountReadMask") {
+                            put("returnOwner", true)
+                            put("returnBrandAccounts", true)
+                            put("returnPersonaAccounts", false)
+                        }
+                    },
+                    includeAuth = true
+                )
+                var foundName: String? = null
+                var foundAvatar: String? = null
+                fun walk(el: kotlinx.serialization.json.JsonElement) {
+                    when (el) {
+                        is JsonObject -> {
+                            val item = el["accountItem"] as? JsonObject
+                            if (item != null && foundName == null) {
+                                val nameObj = item["accountName"] as? JsonObject
+                                foundName = nameObj?.get("simpleText")?.jsonPrimitive?.contentOrNull
+                                    ?: (nameObj?.get("runs") as? JsonArray)
+                                        ?.mapNotNull { (it as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull }
+                                        ?.joinToString("")
+                                val thumbs = (item["accountPhoto"] as? JsonObject)?.get("thumbnails") as? JsonArray
+                                foundAvatar = (thumbs?.lastOrNull() as? JsonObject)?.get("url")?.jsonPrimitive?.contentOrNull
+                            }
+                            el.values.forEach { walk(it) }
+                        }
+                        is JsonArray -> el.forEach { walk(it) }
+                        else -> Unit
+                    }
+                }
+                walk(root)
+                foundName to foundAvatar
+            }.getOrDefault(null to null)
+        }
         if (cookie.isBlank()) return@withContext null to null
         runCatching {
             val root = postInnerTube(
@@ -404,7 +460,7 @@ class InnerTubeClient(
     suspend fun browseUserPlaylists(): JsonObject = postInnerTube(
         endpoint = "browse",
         payload = buildJsonObject {
-            put("context", webContext())
+            put("context", authContext())
             put("browseId", "FEplaylist_aggregation")
         },
         includeAuth = true
@@ -413,7 +469,7 @@ class InnerTubeClient(
     suspend fun browseSubscribedChannels(): JsonObject = postInnerTube(
         endpoint = "browse",
         payload = buildJsonObject {
-            put("context", webContext())
+            put("context", authContext())
             put("browseId", "FEchannels")
         },
         includeAuth = true
@@ -422,7 +478,7 @@ class InnerTubeClient(
     suspend fun browseChannelVideos(channelId: String): JsonObject = postInnerTube(
         endpoint = "browse",
         payload = buildJsonObject {
-            put("context", webContext())
+            put("context", authContext())
             put("browseId", channelId)
         },
         includeAuth = true
@@ -478,7 +534,7 @@ class InnerTubeClient(
         return postInnerTube(
             endpoint = "browse",
             payload = buildJsonObject {
-                put("context", webContext())
+                put("context", authContext())
                 put("browseId", id)
             },
             includeAuth = true
@@ -814,14 +870,25 @@ class InnerTubeClient(
         extraHeaders: Map<String, String> = emptyMap(),
         includeAuth: Boolean = true
     ): JsonObject = withContext(Dispatchers.IO) {
-        val url = "https://m.youtube.com/youtubei/v1/$endpoint?prettyPrint=false"
+        val useOAuth = includeAuth && isOAuthOnly()
+        val url = if (useOAuth) {
+            "https://www.youtube.com/youtubei/v1/$endpoint?prettyPrint=false"
+        } else {
+            "https://m.youtube.com/youtubei/v1/$endpoint?prettyPrint=false"
+        }
         val builder = Request.Builder()
             .url(url)
-            .header("User-Agent", userAgent)
+            .header("User-Agent", if (useOAuth) "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version" else userAgent)
             .header("Content-Type", "application/json")
-            .header("Origin", "https://m.youtube.com")
-            .header("Referer", "https://m.youtube.com/")
+            .header("Origin", if (useOAuth) "https://www.youtube.com" else "https://m.youtube.com")
+            .header("Referer", if (useOAuth) "https://www.youtube.com/tv" else "https://m.youtube.com/")
             .post(payload.toString().toRequestBody(jsonMediaType))
+
+        if (useOAuth) {
+            builder.header("X-YouTube-Client-Name", "7")
+            builder.header("X-YouTube-Client-Version", "7.20260707.07.00")
+            builder.header("Authorization", "Bearer $oauthAccessToken")
+        }
 
         extraHeaders.forEach { (k, v) -> builder.header(k, v) }
 
