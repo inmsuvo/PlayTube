@@ -3,6 +3,7 @@ package com.suvo.playtube.data.prefs
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -10,6 +11,9 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.suvo.playtube.data.model.AppSettings
 import com.suvo.playtube.data.model.FeedLayoutMode
 import com.suvo.playtube.data.model.LocalPlaylist
+import com.suvo.playtube.data.model.ListItemDensity
+import com.suvo.playtube.data.model.RepeatModeOption
+import com.suvo.playtube.data.model.SpatialAudioMode
 import com.suvo.playtube.data.model.StreamEngine
 import com.suvo.playtube.data.model.UiThemeStyle
 import com.suvo.playtube.data.model.VideoItem
@@ -58,6 +62,34 @@ class PlayTubePreferences(private val context: Context) {
         val YT_COOKIE = stringPreferencesKey("youtube_cookie")
         val YT_OAUTH_TOKEN = stringPreferencesKey("youtube_oauth_token")
         val YT_OAUTH_REFRESH = stringPreferencesKey("youtube_oauth_refresh")
+        val AMOLED_BLACK = booleanPreferencesKey("amoled_black_enabled")
+        val CUSTOM_ACCENT_HEX = stringPreferencesKey("custom_accent_hex")
+        val COMPACT_NAV_SCROLL = booleanPreferencesKey("compact_nav_on_scroll")
+        val SHOW_HOME_FOLLOWING = booleanPreferencesKey("show_home_following")
+        val SHOW_HOME_QUICK_PICKS = booleanPreferencesKey("show_home_quick_picks")
+        val SHOW_HOME_FOR_YOU = booleanPreferencesKey("show_home_for_you")
+        val SHOW_HOME_SPOTIFY = booleanPreferencesKey("show_home_spotify_mix")
+        val WIFI_QUALITY = intPreferencesKey("preferred_wifi_quality_height")
+        val MOBILE_QUALITY = intPreferencesKey("preferred_mobile_quality_height")
+        val DEARROW = booleanPreferencesKey("dearrow_enabled")
+        val VOCAL_REMOVER = booleanPreferencesKey("vocal_remover_enabled")
+        val CROSSFADE_SEC = intPreferencesKey("crossfade_seconds")
+        val SEEK_INTERVAL_SEC = intPreferencesKey("seek_interval_seconds")
+        val CLOUDFLARE_DNS = booleanPreferencesKey("cloudflare_dns_enabled")
+        val FLOATING_BOTTOM_NAV = booleanPreferencesKey("floating_bottom_nav")
+        val CARD_CORNER_RADIUS = intPreferencesKey("card_corner_radius_dp")
+        val LIST_DENSITY = stringPreferencesKey("list_item_density")
+        val SHOW_CHANNEL_AVATARS = booleanPreferencesKey("show_channel_avatars")
+        val SHOW_VIEW_COUNTS = booleanPreferencesKey("show_view_counts")
+        val SHOW_DURATION_BADGES = booleanPreferencesKey("show_duration_badges")
+        val SHOW_GLASS_LIST_ITEMS = booleanPreferencesKey("show_glass_on_list_items")
+        val SPATIAL_AUDIO_MODE = stringPreferencesKey("spatial_audio_mode")
+        val REVERB_AMOUNT = floatPreferencesKey("reverb_amount")
+        val HEADPHONE_PROFILE_ID = stringPreferencesKey("headphone_profile_id")
+        val SKIP_SILENCE = booleanPreferencesKey("skip_silence_enabled")
+        val CAPTIONS_ENABLED = booleanPreferencesKey("captions_enabled")
+        val REPEAT_MODE = stringPreferencesKey("repeat_mode_option")
+        val AUTOPLAY_ENABLED = booleanPreferencesKey("autoplay_enabled")
         val FAVORITES_JSON = stringPreferencesKey("favorites_json")
         val PLAYLISTS_JSON = stringPreferencesKey("local_playlists_json")
         val HISTORY_JSON = stringPreferencesKey("watch_history_json")
@@ -81,17 +113,51 @@ class PlayTubePreferences(private val context: Context) {
             }.getOrDefault(FeedLayoutMode.LIST),
             dynamicThumbnailUi = prefs[Keys.DYNAMIC_THUMBNAIL] ?: true,
             liquidGlassBlur = prefs[Keys.LIQUID_GLASS_BLUR] ?: false,
+            amoledBlackEnabled = prefs[Keys.AMOLED_BLACK] ?: false,
+            customAccentHex = prefs[Keys.CUSTOM_ACCENT_HEX].orEmpty(),
+            compactNavOnScroll = prefs[Keys.COMPACT_NAV_SCROLL] ?: true,
             beatSyncEnabled = prefs[Keys.BEAT_SYNC] ?: false,
+            showHomeFollowing = prefs[Keys.SHOW_HOME_FOLLOWING] ?: true,
+            showHomeQuickPicks = prefs[Keys.SHOW_HOME_QUICK_PICKS] ?: true,
+            showHomeForYou = prefs[Keys.SHOW_HOME_FOR_YOU] ?: true,
+            showHomeSpotifyMix = prefs[Keys.SHOW_HOME_SPOTIFY] ?: true,
             userDisplayName = prefs[Keys.USER_DISPLAY_NAME].orEmpty(),
             userAvatarUrl = prefs[Keys.USER_AVATAR_URL].orEmpty(),
             backgroundPlayEnabled = prefs[Keys.BG_PLAY] ?: true,
             autoPipOnLeave = prefs[Keys.AUTO_PIP] ?: true,
             preferredQualityHeight = prefs[Keys.QUALITY] ?: 720,
+            preferredWifiQualityHeight = prefs[Keys.WIFI_QUALITY] ?: 1080,
+            preferredMobileQualityHeight = prefs[Keys.MOBILE_QUALITY] ?: 480,
             streamEngine = runCatching {
-                StreamEngine.valueOf(prefs[Keys.STREAM_ENGINE] ?: StreamEngine.STANDARD.name)
-            }.getOrDefault(StreamEngine.STANDARD),
+                StreamEngine.valueOf(prefs[Keys.STREAM_ENGINE] ?: StreamEngine.MULTI_CLIENT_RING.name)
+            }.getOrDefault(StreamEngine.MULTI_CLIENT_RING),
             sponsorBlockEnabled = prefs[Keys.SPONSOR_BLOCK] ?: true,
             returnYouTubeDislikeEnabled = prefs[Keys.RETURN_YT_DISLIKE] ?: true,
+            deArrowEnabled = prefs[Keys.DEARROW] ?: false,
+            vocalRemoverEnabled = prefs[Keys.VOCAL_REMOVER] ?: false,
+            crossfadeSeconds = prefs[Keys.CROSSFADE_SEC] ?: 0,
+            seekIntervalSeconds = prefs[Keys.SEEK_INTERVAL_SEC] ?: 10,
+            cloudflareDnsEnabled = prefs[Keys.CLOUDFLARE_DNS] ?: false,
+            floatingBottomNav = prefs[Keys.FLOATING_BOTTOM_NAV] ?: true,
+            cardCornerRadiusDp = prefs[Keys.CARD_CORNER_RADIUS] ?: 20,
+            listItemDensity = runCatching {
+                ListItemDensity.valueOf(prefs[Keys.LIST_DENSITY] ?: ListItemDensity.COMFORTABLE.name)
+            }.getOrDefault(ListItemDensity.COMFORTABLE),
+            showChannelAvatars = prefs[Keys.SHOW_CHANNEL_AVATARS] ?: true,
+            showViewCounts = prefs[Keys.SHOW_VIEW_COUNTS] ?: true,
+            showDurationBadges = prefs[Keys.SHOW_DURATION_BADGES] ?: true,
+            showGlassOnListItems = prefs[Keys.SHOW_GLASS_LIST_ITEMS] ?: true,
+            spatialAudioMode = runCatching {
+                SpatialAudioMode.valueOf(prefs[Keys.SPATIAL_AUDIO_MODE] ?: SpatialAudioMode.OFF.name)
+            }.getOrDefault(SpatialAudioMode.OFF),
+            reverbAmount = prefs[Keys.REVERB_AMOUNT] ?: 0f,
+            headphoneProfileId = prefs[Keys.HEADPHONE_PROFILE_ID] ?: "off",
+            skipSilenceEnabled = prefs[Keys.SKIP_SILENCE] ?: false,
+            captionsEnabled = prefs[Keys.CAPTIONS_ENABLED] ?: false,
+            repeatMode = runCatching {
+                RepeatModeOption.valueOf(prefs[Keys.REPEAT_MODE] ?: RepeatModeOption.OFF.name)
+            }.getOrDefault(RepeatModeOption.OFF),
+            autoplayEnabled = prefs[Keys.AUTOPLAY_ENABLED] ?: true,
             youtubeCookie = cookie,
             isSignedIn = cookie.contains("SAPISID=") || cookie.contains("__Secure-3PAPISID=") || oauth.isNotBlank()
         )
@@ -319,6 +385,70 @@ class PlayTubePreferences(private val context: Context) {
     suspend fun setStreamEngine(engine: StreamEngine) { context.dataStore.edit { it[Keys.STREAM_ENGINE] = engine.name } }
     suspend fun setSponsorBlock(enabled: Boolean) { context.dataStore.edit { it[Keys.SPONSOR_BLOCK] = enabled } }
     suspend fun setReturnYouTubeDislike(enabled: Boolean) { context.dataStore.edit { it[Keys.RETURN_YT_DISLIKE] = enabled } }
+    suspend fun setAmoledBlack(enabled: Boolean) { context.dataStore.edit { it[Keys.AMOLED_BLACK] = enabled } }
+    suspend fun setCustomAccentHex(hex: String) { context.dataStore.edit { it[Keys.CUSTOM_ACCENT_HEX] = hex.trim() } }
+    suspend fun setCompactNavOnScroll(enabled: Boolean) { context.dataStore.edit { it[Keys.COMPACT_NAV_SCROLL] = enabled } }
+    suspend fun setShowHomeFollowing(enabled: Boolean) { context.dataStore.edit { it[Keys.SHOW_HOME_FOLLOWING] = enabled } }
+    suspend fun setShowHomeQuickPicks(enabled: Boolean) { context.dataStore.edit { it[Keys.SHOW_HOME_QUICK_PICKS] = enabled } }
+    suspend fun setShowHomeForYou(enabled: Boolean) { context.dataStore.edit { it[Keys.SHOW_HOME_FOR_YOU] = enabled } }
+    suspend fun setShowHomeSpotifyMix(enabled: Boolean) { context.dataStore.edit { it[Keys.SHOW_HOME_SPOTIFY] = enabled } }
+    suspend fun setWifiQuality(height: Int) { context.dataStore.edit { it[Keys.WIFI_QUALITY] = height } }
+    suspend fun setMobileQuality(height: Int) { context.dataStore.edit { it[Keys.MOBILE_QUALITY] = height } }
+    suspend fun setDeArrow(enabled: Boolean) { context.dataStore.edit { it[Keys.DEARROW] = enabled } }
+    suspend fun setVocalRemover(enabled: Boolean) { context.dataStore.edit { it[Keys.VOCAL_REMOVER] = enabled } }
+    suspend fun setCrossfadeSeconds(seconds: Int) { context.dataStore.edit { it[Keys.CROSSFADE_SEC] = seconds.coerceIn(0, 10) } }
+    suspend fun setSeekIntervalSeconds(seconds: Int) { context.dataStore.edit { it[Keys.SEEK_INTERVAL_SEC] = seconds.coerceIn(5, 30) } }
+    suspend fun setCloudflareDns(enabled: Boolean) { context.dataStore.edit { it[Keys.CLOUDFLARE_DNS] = enabled } }
+    suspend fun setFloatingBottomNav(enabled: Boolean) { context.dataStore.edit { it[Keys.FLOATING_BOTTOM_NAV] = enabled } }
+    suspend fun setCardCornerRadiusDp(dp: Int) { context.dataStore.edit { it[Keys.CARD_CORNER_RADIUS] = dp.coerceIn(8, 32) } }
+    suspend fun setListItemDensity(density: ListItemDensity) { context.dataStore.edit { it[Keys.LIST_DENSITY] = density.name } }
+    suspend fun setShowChannelAvatars(enabled: Boolean) { context.dataStore.edit { it[Keys.SHOW_CHANNEL_AVATARS] = enabled } }
+    suspend fun setShowViewCounts(enabled: Boolean) { context.dataStore.edit { it[Keys.SHOW_VIEW_COUNTS] = enabled } }
+    suspend fun setShowDurationBadges(enabled: Boolean) { context.dataStore.edit { it[Keys.SHOW_DURATION_BADGES] = enabled } }
+    suspend fun setShowGlassOnListItems(enabled: Boolean) { context.dataStore.edit { it[Keys.SHOW_GLASS_LIST_ITEMS] = enabled } }
+    suspend fun setSpatialAudioMode(mode: SpatialAudioMode) { context.dataStore.edit { it[Keys.SPATIAL_AUDIO_MODE] = mode.name } }
+    suspend fun setReverbAmount(amount: Float) { context.dataStore.edit { it[Keys.REVERB_AMOUNT] = amount.coerceIn(0f, 1f) } }
+    suspend fun setHeadphoneProfileId(id: String) { context.dataStore.edit { it[Keys.HEADPHONE_PROFILE_ID] = id } }
+    suspend fun setSkipSilence(enabled: Boolean) { context.dataStore.edit { it[Keys.SKIP_SILENCE] = enabled } }
+    suspend fun setCaptionsEnabled(enabled: Boolean) { context.dataStore.edit { it[Keys.CAPTIONS_ENABLED] = enabled } }
+    suspend fun setRepeatMode(mode: RepeatModeOption) { context.dataStore.edit { it[Keys.REPEAT_MODE] = mode.name } }
+    suspend fun setAutoplayEnabled(enabled: Boolean) { context.dataStore.edit { it[Keys.AUTOPLAY_ENABLED] = enabled } }
+
+    suspend fun exportBackupJson(): String {
+        val prefs = context.dataStore.data.first()
+        val payload = mapOf(
+            "uiStyle" to (prefs[Keys.UI_STYLE] ?: UiThemeStyle.LIQUID_GLASS.name),
+            "amoled" to (prefs[Keys.AMOLED_BLACK] ?: false).toString(),
+            "accent" to prefs[Keys.CUSTOM_ACCENT_HEX].orEmpty(),
+            "engine" to (prefs[Keys.STREAM_ENGINE] ?: StreamEngine.MULTI_CLIENT_RING.name),
+            "sponsorBlock" to (prefs[Keys.SPONSOR_BLOCK] ?: true).toString(),
+            "ryd" to (prefs[Keys.RETURN_YT_DISLIKE] ?: true).toString(),
+            "deArrow" to (prefs[Keys.DEARROW] ?: false).toString(),
+            "crossfade" to (prefs[Keys.CROSSFADE_SEC] ?: 0).toString(),
+            "seekSec" to (prefs[Keys.SEEK_INTERVAL_SEC] ?: 10).toString(),
+            "favorites" to prefs[Keys.FAVORITES_JSON].orEmpty(),
+            "playlists" to prefs[Keys.PLAYLISTS_JSON].orEmpty()
+        )
+        return json.encodeToString(payload)
+    }
+
+    suspend fun importBackupJson(raw: String): Boolean = runCatching {
+        val map = json.decodeFromString<Map<String, String>>(raw.trim())
+        context.dataStore.edit { prefs ->
+            map["uiStyle"]?.let { prefs[Keys.UI_STYLE] = it }
+            map["amoled"]?.toBooleanStrictOrNull()?.let { prefs[Keys.AMOLED_BLACK] = it }
+            map["accent"]?.let { prefs[Keys.CUSTOM_ACCENT_HEX] = it }
+            map["engine"]?.let { prefs[Keys.STREAM_ENGINE] = it }
+            map["sponsorBlock"]?.toBooleanStrictOrNull()?.let { prefs[Keys.SPONSOR_BLOCK] = it }
+            map["ryd"]?.toBooleanStrictOrNull()?.let { prefs[Keys.RETURN_YT_DISLIKE] = it }
+            map["deArrow"]?.toBooleanStrictOrNull()?.let { prefs[Keys.DEARROW] = it }
+            map["crossfade"]?.toIntOrNull()?.let { prefs[Keys.CROSSFADE_SEC] = it }
+            map["seekSec"]?.toIntOrNull()?.let { prefs[Keys.SEEK_INTERVAL_SEC] = it }
+            map["favorites"]?.takeIf { it.isNotBlank() }?.let { prefs[Keys.FAVORITES_JSON] = it }
+            map["playlists"]?.takeIf { it.isNotBlank() }?.let { prefs[Keys.PLAYLISTS_JSON] = it }
+        }
+        true
+    }.getOrDefault(false)
     suspend fun setYoutubeCookie(cookie: String) { context.dataStore.edit { it[Keys.YT_COOKIE] = cookie } }
     suspend fun setYoutubeOAuth(accessToken: String, refreshToken: String) {
         context.dataStore.edit {

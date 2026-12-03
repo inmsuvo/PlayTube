@@ -62,6 +62,7 @@ class SuvoExtrasClient {
     private val sponsorCache = ConcurrentHashMap<String, List<SponsorSegment>>()
     private val dislikeCache = ConcurrentHashMap<String, Long>()
     private val lyricsCache = ConcurrentHashMap<String, LyricsResult>()
+    private val deArrowCache = ConcurrentHashMap<String, String>()
 
     suspend fun fetchSponsorSegments(videoId: String): List<SponsorSegment> = withContext(Dispatchers.IO) {
         if (videoId.isBlank()) return@withContext emptyList()
@@ -102,6 +103,27 @@ class SuvoExtrasClient {
 
         sponsorCache[videoId] = segments
         segments
+    }
+
+    suspend fun fetchDeArrowTitle(videoId: String): String? = withContext(Dispatchers.IO) {
+        if (videoId.isBlank()) return@withContext null
+        deArrowCache[videoId]?.let { return@withContext it.ifBlank { null } }
+        val cleanTitle = runCatching {
+            val req = Request.Builder()
+                .url("https://sponsor.ajay.app/api/branding?videoID=$videoId")
+                .header("User-Agent", "PlayTube/2.1 Android")
+                .build()
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use ""
+                val obj = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+                val titles = (obj["titles"] as? JsonArray).orEmpty()
+                val best = titles.mapNotNull { it as? JsonObject }
+                    .firstOrNull { (it["votes"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0) >= 0 }
+                best?.get("title")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            }
+        }.getOrDefault("")
+        deArrowCache[videoId] = cleanTitle
+        cleanTitle.ifBlank { null }
     }
 
     suspend fun fetchDislikeCount(videoId: String): Long = withContext(Dispatchers.IO) {

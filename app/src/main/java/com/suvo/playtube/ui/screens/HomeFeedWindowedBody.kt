@@ -54,6 +54,7 @@ import com.suvo.playtube.ui.theme.LiquidIconButton
 import com.suvo.playtube.ui.theme.LiquidListItemContainer
 import com.suvo.playtube.ui.theme.LiquidPillButton
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
+import com.suvo.playtube.ui.theme.LocalUiCustomization
 import com.suvo.playtube.ui.theme.PlayTubeTokens
 import com.suvo.playtube.ui.theme.ShimmerSkeletonBox
 import com.suvo.playtube.ui.theme.SuvoGlassSurface
@@ -76,6 +77,7 @@ internal fun SearchResultsWindowedFeed(
     onMoreClick: (VideoItem, Offset) -> Unit
 ) {
     val palette = LocalDynamicPalette.current
+    val uiCustom = LocalUiCustomization.current
     val hasResults = state.searchResults.isNotEmpty()
     val showRecent = !hasResults && !state.isSearching && recentSearches.isNotEmpty() && state.searchQuery.isBlank()
     val headerCount = when {
@@ -230,6 +232,10 @@ internal fun HomeMainWindowedFeed(
     onLoadMoreForYou: () -> Unit,
     onChannelClick: (SubscribedChannel) -> Unit,
     spotifyMixVideos: List<VideoItem> = emptyList(),
+    showHomeFollowing: Boolean = true,
+    showHomeQuickPicks: Boolean = true,
+    showHomeForYou: Boolean = true,
+    showHomeSpotifyMix: Boolean = true,
     onOpenSpotifyImport: () -> Unit = {},
     onOpenAllChannels: () -> Unit,
     onVideoClick: (VideoItem) -> Unit,
@@ -242,14 +248,14 @@ internal fun HomeMainWindowedFeed(
     val spotifyRowState = rememberWindowedListState(key = "home_spotify_row")
 
     val hasVideos = state.videos.isNotEmpty()
-    val quickRail = if (hasVideos) state.videos.take(8) else emptyList()
+    val quickRail = if (hasVideos && showHomeQuickPicks) state.videos.take(8) else emptyList()
     val restVideos = if (hasVideos) state.videos.drop(8).ifEmpty { state.videos } else emptyList()
 
-    val showFollowing = isSignedIn && state.subscribedChannels.isNotEmpty()
+    val showFollowing = showHomeFollowing && isSignedIn && state.subscribedChannels.isNotEmpty()
     val showFollowingCarousel = showFollowing && (state.followingVideos.isNotEmpty() || state.isFollowingVideosLoading)
-    val showForYouSkeleton = state.isForYouLoading && state.recommendedVideos.isEmpty()
-    val showForYouContent = state.recommendedVideos.isNotEmpty()
-    val showSpotifyMix = spotifyMixVideos.isNotEmpty()
+    val showForYouSkeleton = showHomeForYou && state.isForYouLoading && state.recommendedVideos.isEmpty()
+    val showForYouContent = showHomeForYou && state.recommendedVideos.isNotEmpty()
+    val showSpotifyMix = showHomeSpotifyMix && spotifyMixVideos.isNotEmpty()
 
     var headerCount = 0
     if (showSpotifyMix) headerCount += 2
@@ -379,7 +385,7 @@ internal fun HomeMainWindowedFeed(
                                         )
                                     )
                             )
-                            if (video.durationText.isNotBlank()) {
+                            if (uiCustom.showDurationBadges && video.durationText.isNotBlank()) {
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
@@ -409,7 +415,7 @@ internal fun HomeMainWindowedFeed(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = listOf(video.channelName, video.viewCountText)
+                                    text = (if (uiCustom.showViewCounts) listOf(video.channelName, video.viewCountText) else listOf(video.channelName))
                                         .filter { it.isNotBlank() }
                                         .joinToString(" • "),
                                     style = MaterialTheme.typography.labelSmall,

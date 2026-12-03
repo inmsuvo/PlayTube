@@ -111,6 +111,10 @@ import com.suvo.playtube.ui.theme.LocalLiquidGlassBlur
 import com.suvo.playtube.ui.theme.LocalAmbientBackdrop
 import com.suvo.playtube.ui.theme.LocalScreenBackdrop
 import com.suvo.playtube.ui.theme.LocalUiThemeStyle
+import com.suvo.playtube.ui.theme.LocalUiCustomization
+import com.suvo.playtube.ui.theme.SuvoUiCustomization
+import com.suvo.playtube.data.model.SpatialAudioMode
+import com.suvo.playtube.data.model.RepeatModeOption
 import com.suvo.playtube.ui.theme.OverlayHostState
 import com.suvo.playtube.ui.theme.PlayTubeTheme
 import com.suvo.playtube.ui.theme.PlayTubeTokens
@@ -279,14 +283,25 @@ class MainActivity : ComponentActivity() {
             PlayTubeTheme(
                 style = settings.uiThemeStyle,
                 dynamicPalette = dynamicPalette,
-                dynamicEnabled = settings.dynamicThumbnailUi
+                dynamicEnabled = settings.dynamicThumbnailUi,
+                amoledBlack = settings.amoledBlackEnabled,
+                customAccentHex = settings.customAccentHex
             ) {
                 CompositionLocalProvider(
                     LocalScreenBackdrop provides screenBackdrop,
                     LocalLiquidGlassBlur provides settings.liquidGlassBlur,
                     LocalOverlayHost provides overlayHost,
                     LocalBeatGlow provides beatGlow,
-                    LocalSuvoNavScroll provides navScrollState
+                    LocalSuvoNavScroll provides navScrollState,
+                    LocalUiCustomization provides SuvoUiCustomization(
+                        cardCornerRadiusDp = settings.cardCornerRadiusDp,
+                        listItemDensity = settings.listItemDensity,
+                        showChannelAvatars = settings.showChannelAvatars,
+                        showViewCounts = settings.showViewCounts,
+                        showDurationBadges = settings.showDurationBadges,
+                        showGlassOnListItems = settings.showGlassOnListItems,
+                        floatingBottomNav = settings.floatingBottomNav
+                    )
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         // z0: Captured Backdrop Content Layer (all floating Liquid Glass surfaces are SIBLINGS of this Box!)
@@ -326,6 +341,10 @@ class MainActivity : ComponentActivity() {
                                         recentSearches = recentSearches,
                                         spotifyMixVideos = remember(localPlaylists) { localPlaylists.flatMap { it.videos }.distinctBy { it.videoId }.take(20) },
                                         onImportSpotify = viewModel::importSpotifyLink,
+                                        showHomeFollowing = settings.showHomeFollowing,
+                                        showHomeQuickPicks = settings.showHomeQuickPicks,
+                                        showHomeForYou = settings.showHomeForYou,
+                                        showHomeSpotifyMix = settings.showHomeSpotifyMix,
                                         onSelectChip = { viewModel.refreshHome(it) },
                                         onToggleLayout = {
                                             val next = if (settings.feedLayoutMode == FeedLayoutMode.GRID) FeedLayoutMode.LIST else FeedLayoutMode.GRID
@@ -396,7 +415,35 @@ class MainActivity : ComponentActivity() {
                                         onSelectQuality = viewModel::setPreferredQuality,
                                         onSelectStreamEngine = viewModel::setStreamEngine,
                                         onToggleSponsorBlock = viewModel::setSponsorBlock,
-                                        onToggleReturnYouTubeDislike = viewModel::setReturnYouTubeDislike
+                                        onToggleReturnYouTubeDislike = viewModel::setReturnYouTubeDislike,
+                                        onToggleAmoledBlack = viewModel::setAmoledBlack,
+                                        onSelectCustomAccent = viewModel::setCustomAccentHex,
+                                        onToggleCompactNavOnScroll = viewModel::setCompactNavOnScroll,
+                                        onToggleShowHomeFollowing = viewModel::setShowHomeFollowing,
+                                        onToggleShowHomeQuickPicks = viewModel::setShowHomeQuickPicks,
+                                        onToggleShowHomeForYou = viewModel::setShowHomeForYou,
+                                        onToggleShowHomeSpotifyMix = viewModel::setShowHomeSpotifyMix,
+                                        onSelectWifiQuality = viewModel::setWifiQuality,
+                                        onSelectMobileQuality = viewModel::setMobileQuality,
+                                        onToggleDeArrow = viewModel::setDeArrow,
+                                        onToggleVocalRemover = viewModel::setVocalRemover,
+                                        onSelectCrossfade = viewModel::setCrossfadeSeconds,
+                                        onSelectSeekInterval = viewModel::setSeekIntervalSeconds,
+                                        onToggleCloudflareDns = viewModel::setCloudflareDns,
+                                        onToggleFloatingBottomNav = viewModel::setFloatingBottomNav,
+                                        onSelectCardCornerRadius = viewModel::setCardCornerRadiusDp,
+                                        onSelectListItemDensity = viewModel::setListItemDensity,
+                                        onToggleShowChannelAvatars = viewModel::setShowChannelAvatars,
+                                        onToggleShowViewCounts = viewModel::setShowViewCounts,
+                                        onToggleShowDurationBadges = viewModel::setShowDurationBadges,
+                                        onToggleShowGlassOnListItems = viewModel::setShowGlassOnListItems,
+                                        onSelectSpatialAudioMode = viewModel::setSpatialAudioMode,
+                                        onSelectHeadphoneProfile = viewModel::setHeadphoneProfileId,
+                                        onToggleSkipSilence = viewModel::setSkipSilence,
+                                        onToggleCaptionsEnabled = viewModel::setCaptionsEnabled,
+                                        onToggleAutoplayEnabled = viewModel::setAutoplayEnabled,
+                                        onExportBackup = viewModel::exportSettingsBackup,
+                                        onImportBackup = viewModel::importSettingsBackup
                                     )
                                 }
                             }
@@ -471,6 +518,9 @@ class MainActivity : ComponentActivity() {
                                         onToggleCommentReplies = viewModel::toggleCommentReplies,
                                         onToggleLikeComment = viewModel::toggleLikeComment,
                                         onPostComment = viewModel::postComment,
+                                        vocalRemoverEnabled = settings.vocalRemoverEnabled,
+                                        seekIntervalSeconds = settings.seekIntervalSeconds,
+                                        onToggleVocalRemover = viewModel::setVocalRemover,
                                         onLoadLyrics = { viewModel.playerController.loadLyricsForCurrent() },
                                         onClearSponsorToast = { viewModel.playerController.clearSponsorSkipToast() },
                                         onPlayRelated = { viewModel.playVideo(it, expandPlayer = true) }
@@ -510,7 +560,7 @@ class MainActivity : ComponentActivity() {
                                 SuvoGlassNavBar(
                                     tabs = navTabs,
                                     selectedIndex = selectedTab,
-                                    scrollState = navScrollState,
+                                    scrollState = if (settings.compactNavOnScroll) navScrollState else null,
                                     onSelect = { idx, origin ->
                                         tabRevealOrigin = origin
                                         selectedTab = idx
@@ -533,7 +583,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        // z10: ROOT OVERLAY HOST — Every Bottom Sheet & Dialog sits ABOVE Mini-Player & Bottom Nav with REAL Kyant Liquid Glass!
+                        // z10: ROOT OVERLAY HOST — Every Bottom Sheet & Dialog sits ABOVE Mini-Player & Bottom Nav with REAL Suvo Liquid Glass!
                         Box(modifier = Modifier.fillMaxSize().zIndex(10f)) {
                             RootGlassSheetHost(host = overlayHost)
                         }

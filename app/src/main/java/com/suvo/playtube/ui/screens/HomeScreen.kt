@@ -107,6 +107,8 @@ import com.suvo.playtube.ui.theme.GlassPopupAction
 import com.suvo.playtube.ui.theme.LiquidStyle
 import com.suvo.playtube.ui.theme.LocalAmbientBackdrop
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
+import com.suvo.playtube.ui.theme.LocalUiCustomization
+import com.suvo.playtube.data.model.ListItemDensity
 import com.suvo.playtube.ui.theme.LocalOverlayHost
 import com.suvo.playtube.ui.theme.LocalScreenBackdrop
 import com.suvo.playtube.ui.theme.PlayTubeTokens
@@ -131,6 +133,10 @@ fun HomeScreen(
     favoriteIds: Set<String>,
     recentSearches: List<String> = emptyList(),
     spotifyMixVideos: List<VideoItem> = emptyList(),
+    showHomeFollowing: Boolean = true,
+    showHomeQuickPicks: Boolean = true,
+    showHomeForYou: Boolean = true,
+    showHomeSpotifyMix: Boolean = true,
     onImportSpotify: (String) -> Unit = {},
     onSelectChip: (FilterChipItem) -> Unit,
     onToggleLayout: () -> Unit,
@@ -412,6 +418,10 @@ fun HomeScreen(
                     onLoadMoreForYou = onLoadMoreForYou,
                     onChannelClick = onChannelClick,
                     spotifyMixVideos = spotifyMixVideos,
+                    showHomeFollowing = showHomeFollowing,
+                    showHomeQuickPicks = showHomeQuickPicks,
+                    showHomeForYou = showHomeForYou,
+                    showHomeSpotifyMix = showHomeSpotifyMix,
                     onOpenSpotifyImport = {
                         overlayHost.showInputDialog(
                             title = "Import from Spotify",
@@ -724,10 +734,16 @@ internal fun SearchVideoCard(
     onMoreClick: (Offset) -> Unit
 ) {
     val palette = LocalDynamicPalette.current
+    val uiCustom = LocalUiCustomization.current
+    val cardPad = when (uiCustom.listItemDensity) {
+        ListItemDensity.COMPACT -> 8.dp
+        ListItemDensity.COMFORTABLE -> 12.dp
+        ListItemDensity.SPACIOUS -> 16.dp
+    }
     var moreAnchor by remember { mutableStateOf(Offset.Zero) }
 
     LiquidListItemContainer(
-        cornerRadius = 22.dp,
+        cornerRadius = uiCustom.cardCornerRadiusDp.dp,
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
@@ -757,7 +773,7 @@ internal fun SearchVideoCard(
                             )
                         )
                 )
-                if (video.durationText.isNotBlank()) {
+                if (uiCustom.showDurationBadges && video.durationText.isNotBlank()) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
@@ -778,15 +794,17 @@ internal fun SearchVideoCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                    .padding(horizontal = cardPad, vertical = cardPad),
                 verticalAlignment = Alignment.Top
             ) {
-                ChannelAvatarCircle(
-                    avatarUrl = video.channelAvatarUrl,
-                    name = video.channelName,
-                    sizeDp = 36
-                )
-                Spacer(modifier = Modifier.width(10.dp))
+                if (uiCustom.showChannelAvatars) {
+                    ChannelAvatarCircle(
+                        avatarUrl = video.channelAvatarUrl,
+                        name = video.channelName,
+                        sizeDp = 36
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = video.title,
@@ -796,7 +814,7 @@ internal fun SearchVideoCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(4.dp))
-                    val meta = listOf(video.channelName, video.viewCountText, video.publishedText)
+                    val meta = (if (uiCustom.showViewCounts) listOf(video.channelName, video.viewCountText, video.publishedText) else listOf(video.channelName))
                         .filter { it.isNotBlank() }
                         .joinToString(" • ")
                     Text(
@@ -839,11 +857,12 @@ internal fun SearchSkeletonFeed() {
 @Composable
 internal fun CompactRailCard(video: VideoItem, onClick: () -> Unit) {
     val palette = LocalDynamicPalette.current
+    val uiCustom = LocalUiCustomization.current
 
     Column(modifier = Modifier.width(172.dp).clickable(onClick = onClick)) {
-        Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(G2SquircleShape(18.dp)).background(palette.surfaceLow)) {
+        Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(G2SquircleShape(uiCustom.cardCornerRadiusDp.coerceAtMost(22).dp)).background(palette.surfaceLow)) {
             AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            if (video.durationText.isNotBlank()) {
+            if (uiCustom.showDurationBadges && video.durationText.isNotBlank()) {
                 Box(modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(G2SquircleShape(8.dp)).background(Color(0xB3000000)).padding(horizontal = 6.dp, vertical = 2.dp)) {
                     Text(video.durationText, style = MaterialTheme.typography.labelSmall, color = Color.White)
                 }
@@ -858,22 +877,28 @@ internal fun CompactRailCard(video: VideoItem, onClick: () -> Unit) {
 @Composable
 internal fun GridVideoCard(video: VideoItem, onClick: () -> Unit, onMoreClick: (Offset) -> Unit, modifier: Modifier = Modifier) {
     val palette = LocalDynamicPalette.current
+    val uiCustom = LocalUiCustomization.current
+    val cardPad = when (uiCustom.listItemDensity) {
+        ListItemDensity.COMPACT -> 7.dp
+        ListItemDensity.COMFORTABLE -> 10.dp
+        ListItemDensity.SPACIOUS -> 14.dp
+    }
 
     LiquidListItemContainer(
-        cornerRadius = 20.dp,
+        cornerRadius = uiCustom.cardCornerRadiusDp.dp,
         onClick = onClick,
         modifier = modifier
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f)) {
                 AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                if (video.durationText.isNotBlank()) {
+                if (uiCustom.showDurationBadges && video.durationText.isNotBlank()) {
                     Box(modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(G2SquircleShape(8.dp)).background(Color(0xCC000000)).padding(horizontal = 6.dp, vertical = 2.dp)) {
                         Text(video.durationText, style = MaterialTheme.typography.labelSmall, color = Color.White)
                     }
                 }
             }
-            Column(modifier = Modifier.padding(10.dp)) {
+            Column(modifier = Modifier.padding(cardPad)) {
                 Text(video.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -900,9 +925,20 @@ internal fun GridVideoCard(video: VideoItem, onClick: () -> Unit, onMoreClick: (
 @Composable
 internal fun EditorialListRow(video: VideoItem, onClick: () -> Unit, onMoreClick: (Offset) -> Unit) {
     val palette = LocalDynamicPalette.current
+    val uiCustom = LocalUiCustomization.current
+    val rowPad = when (uiCustom.listItemDensity) {
+        ListItemDensity.COMPACT -> 6.dp
+        ListItemDensity.COMFORTABLE -> 10.dp
+        ListItemDensity.SPACIOUS -> 14.dp
+    }
+    val thumbW = when (uiCustom.listItemDensity) {
+        ListItemDensity.COMPACT -> 118.dp
+        ListItemDensity.COMFORTABLE -> 136.dp
+        ListItemDensity.SPACIOUS -> 152.dp
+    }
 
     LiquidListItemContainer(
-        cornerRadius = 20.dp,
+        cornerRadius = uiCustom.cardCornerRadiusDp.dp,
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
@@ -911,12 +947,12 @@ internal fun EditorialListRow(video: VideoItem, onClick: () -> Unit, onMoreClick
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp),
+                .padding(rowPad),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(modifier = Modifier.width(136.dp).aspectRatio(16f / 9f).clip(G2SquircleShape(14.dp)).background(palette.surfaceHigh)) {
+            Box(modifier = Modifier.width(thumbW).aspectRatio(16f / 9f).clip(G2SquircleShape((uiCustom.cardCornerRadiusDp - 6).coerceAtLeast(8).dp)).background(palette.surfaceHigh)) {
                 AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                if (video.durationText.isNotBlank()) {
+                if (uiCustom.showDurationBadges && video.durationText.isNotBlank()) {
                     Box(modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(G2SquircleShape(6.dp)).background(Color(0xCC000000)).padding(horizontal = 5.dp, vertical = 2.dp)) {
                         Text(video.durationText, style = MaterialTheme.typography.labelSmall, color = Color.White)
                     }
@@ -926,7 +962,8 @@ internal fun EditorialListRow(video: VideoItem, onClick: () -> Unit, onMoreClick
             Column(modifier = Modifier.weight(1f)) {
                 Text(video.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(listOf(video.channelName, video.viewCountText).filter { it.isNotBlank() }.joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val metaParts = if (uiCustom.showViewCounts) listOf(video.channelName, video.viewCountText) else listOf(video.channelName)
+                Text(metaParts.filter { it.isNotBlank() }.joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             var moreAnchor by remember { mutableStateOf(Offset.Zero) }
             LiquidIconButton(

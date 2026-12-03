@@ -130,6 +130,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp as floatLerp
 import coil.compose.AsyncImage
+import com.suvo.playtube.data.model.ListItemDensity
 import com.suvo.playtube.data.model.UiThemeStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -287,7 +288,18 @@ class OverlayHostState {
     }
 }
 
+data class SuvoUiCustomization(
+    val cardCornerRadiusDp: Int = 20,
+    val listItemDensity: ListItemDensity = ListItemDensity.COMFORTABLE,
+    val showChannelAvatars: Boolean = true,
+    val showViewCounts: Boolean = true,
+    val showDurationBadges: Boolean = true,
+    val showGlassOnListItems: Boolean = true,
+    val floatingBottomNav: Boolean = true
+)
+
 val LocalUiThemeStyle = staticCompositionLocalOf { UiThemeStyle.LIQUID_GLASS }
+val LocalUiCustomization = staticCompositionLocalOf { SuvoUiCustomization() }
 val LocalDynamicPalette = staticCompositionLocalOf { DynamicPaletteColors() }
 val LocalScreenBackdrop = staticCompositionLocalOf<SuvoBackdrop?> { null }
 val LocalAmbientBackdrop = staticCompositionLocalOf<SuvoBackdrop?> { null }
@@ -391,10 +403,50 @@ fun PlayTubeTheme(
     style: UiThemeStyle,
     dynamicPalette: DynamicPaletteColors,
     dynamicEnabled: Boolean,
+    amoledBlack: Boolean = false,
+    customAccentHex: String = "",
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val target = if (dynamicEnabled) dynamicPalette else DynamicPaletteColors()
+    val baseTarget = if (dynamicEnabled) dynamicPalette else DynamicPaletteColors()
+    val parsedAccent = remember(customAccentHex) {
+        if (customAccentHex.isBlank()) null
+        else runCatching { Color(android.graphics.Color.parseColor(customAccentHex)) }.getOrNull()
+    }
+    val target = baseTarget.let { p ->
+        val withAccent = if (parsedAccent != null) {
+            p.copy(
+                primary = parsedAccent,
+                primaryContainer = lerp(parsedAccent, Color.Black, 0.65f),
+                glow1 = parsedAccent,
+                glow2 = lerp(parsedAccent, Color.White, 0.25f)
+            )
+        } else p
+        when {
+            amoledBlack || style == UiThemeStyle.AMOLED_MINIMAL -> withAccent.copy(
+                background = Color.Black,
+                surfaceLow = Color(0xFF060608),
+                surfaceHigh = Color(0xFF101014),
+                surfaceHighest = Color(0xFF18181E),
+                ambientTop = Color.Black
+            )
+            style == UiThemeStyle.NEON_CYBER -> withAccent.copy(
+                background = Color(0xFF06060E),
+                surfaceLow = Color(0xFF0D0D1A),
+                surfaceHigh = Color(0xFF15152A),
+                surfaceHighest = Color(0xFF1F1F3A),
+                ambientTop = Color(0xFF140D2E)
+            )
+            style == UiThemeStyle.CLASSIC_TUBE -> withAccent.copy(
+                background = Color(0xFF0F0F0F),
+                surfaceLow = Color(0xFF181818),
+                surfaceHigh = Color(0xFF222222),
+                surfaceHighest = Color(0xFF2C2C2C),
+                ambientTop = Color(0xFF141414)
+            )
+            else -> withAccent
+        }
+    }
 
     val primary by animateColorAsState(target.primary, tween(450), label = "primary")
     val primaryContainer by animateColorAsState(target.primaryContainer, tween(450), label = "pCont")
@@ -659,7 +711,7 @@ fun SuvoGlassSurface(
                 .then(clickMod),
             content = content
         )
-    } else if (style == UiThemeStyle.LIQUID_GLASS && backdrop != null) {
+    } else if (style == UiThemeStyle.LIQUID_GLASS && backdrop != null && (intensity != LiquidGlassIntensity.ITEM || LocalUiCustomization.current.showGlassOnListItems)) {
         val isItem = intensity == LiquidGlassIntensity.ITEM
         val strength = LiquidGlassTuning.ITEM_STRENGTH.coerceIn(0.15f, 1f)
         val effBlur = if (isItem) LiquidGlassTuning.ITEM_BLUR_RADIUS * strength else blurRadius.coerceAtLeast(10.dp)
@@ -736,6 +788,41 @@ fun SuvoGlassSurface(
                 content()
             }
         }
+    } else if (style == UiThemeStyle.AMOLED_MINIMAL) {
+        val fill = if (elevated) Color(0xFF0C0C10) else Color(0xFF050507)
+        val borderColor = if (elevated) palette.primary.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.10f)
+        Box(
+            modifier = modifier
+                .then(pressMod)
+                .clip(shape)
+                .background(fill)
+                .border(0.9.dp, borderColor, shape)
+                .then(clickMod),
+            content = content
+        )
+    } else if (style == UiThemeStyle.NEON_CYBER) {
+        val fill = if (elevated) Color(0xFF141428) else Color(0xFF0C0C1A)
+        val neonBrush = Brush.linearGradient(
+            listOf(palette.primary.copy(alpha = if (elevated) 0.85f else 0.45f), Color(0xFF06B6D4).copy(alpha = 0.45f))
+        )
+        Box(
+            modifier = modifier
+                .then(pressMod)
+                .clip(shape)
+                .background(fill)
+                .border(1.2.dp, neonBrush, shape)
+                .then(clickMod),
+            content = content
+        )
+    } else if (style == UiThemeStyle.CLASSIC_TUBE) {
+        val fill = if (elevated) Color(0xFF242424) else Color(0xFF181818)
+        Box(
+            modifier = modifier
+                .clip(shape)
+                .background(fill)
+                .then(clickMod),
+            content = content
+        )
     } else {
         val fill = if (elevated) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
         Box(modifier = modifier.clip(shape).background(fill).then(clickMod), content = content)

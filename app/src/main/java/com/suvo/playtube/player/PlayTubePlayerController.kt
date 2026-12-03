@@ -1,6 +1,8 @@
 package com.suvo.playtube.player
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -8,6 +10,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -24,11 +27,15 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.source.SingleSampleMediaSource
 import com.suvo.playtube.data.model.ResolvedStream
 import com.suvo.playtube.data.model.StreamOption
 import com.suvo.playtube.data.extras.LyricsResult
 import com.suvo.playtube.data.extras.SponsorSegment
 import com.suvo.playtube.data.extras.SuvoExtrasClient
+import com.suvo.playtube.data.model.CaptionTrack
+import com.suvo.playtube.data.model.RepeatModeOption
+import com.suvo.playtube.data.model.SpatialAudioMode
 import com.suvo.playtube.data.model.VideoItem
 import com.suvo.playtube.data.repository.PlayTubeRepository
 import kotlinx.coroutines.CoroutineScope
@@ -62,6 +69,13 @@ data class PlaybackUiState(
     val lastSkippedSponsorLabel: String? = null,
     val lyricsResult: LyricsResult? = null,
     val isLyricsLoading: Boolean = false,
+    val captionsEnabled: Boolean = false,
+    val selectedCaption: CaptionTrack? = null,
+    val repeatMode: RepeatModeOption = RepeatModeOption.OFF,
+    val abLoopStartMs: Long? = null,
+    val abLoopEndMs: Long? = null,
+    val playbackPitch: Float = 1f,
+    val slowedReverbActive: Boolean = false,
     val errorMessage: String? = null
 )
 
@@ -86,6 +100,120 @@ class PlayTubePlayerController(
     val extrasClient = SuvoExtrasClient()
     @Volatile var sponsorBlockEnabled: Boolean = true
     @Volatile var returnYouTubeDislikeEnabled: Boolean = true
+    @Volatile var deArrowEnabled: Boolean = false
+    @Volatile var crossfadeSeconds: Int = 0
+    @Volatile var preferredWifiQualityHeight: Int = 1080
+    @Volatile var preferredMobileQualityHeight: Int = 480
+    private var videoSpeed: Float = 1f
+    private var audioSpeed: Float = 1f
+    private var crossfadeOutStarted: Boolean = false
+    @Volatile var autoplayEnabled: Boolean = true
+    @Volatile var repeatModeOption: RepeatModeOption = RepeatModeOption.OFF
+
+    fun setSpatialAudioMode(mode: SpatialAudioMode) {
+        equalizerController.processor.spatialMode = when (mode) {
+            SpatialAudioMode.OFF -> 0
+            SpatialAudioMode.STUDIO -> 1
+            SpatialAudioMode.CINEMA -> 2
+        }
+    }
+
+    fun setReverbAmount(amount: Float) {
+        equalizerController.processor.reverbAmount = amount.coerceIn(0f, 1f)
+    }
+
+    fun setHeadphoneProfile(id: String) {
+        equalizerController.processor.headphoneCorrectionDb = SuvoHeadphoneProfiles.byId(id).bandsDb
+    }
+
+    fun setSkipSilence(enabled: Boolean) {
+        exoPlayer.skipSilenceEnabled = enabled
+    }
+
+    fun setRepeatMode(mode: RepeatModeOption) {
+        repeatModeOption = mode
+        exoPlayer.repeatMode = if (mode == RepeatModeOption.REPEAT_ONE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        _uiState.value = _uiState.value.copy(repeatMode = mode)
+    }
+
+    fun toggleSlowedReverb() {
+        val next = !_uiState.value.slowedReverbActive
+        if (next) {
+            setPlaybackSpeedAndPitch(0.85f, 0.88f)
+            setReverbAmount(0.48f)
+        } else {
+            setPlaybackSpeedAndPitch(1.0f, 1.0f)
+            setReverbAmount(0f)
+        }
+        _uiState.value = _uiState.value.copy(slowedReverbActive = next)
+    }
+
+    fun setPlaybackSpeedAndPitch(speed: Float, pitch: Float) {
+        val clampedSpeed = speed.coerceIn(0.25f, 4.0f)
+        val clampedPitch = pitch.coerceIn(0.5f, 2.0f)
+        if (_uiState.value.isAudioOnlyMode) audioSpeed = clampedSpeed else videoSpeed = clampedSpeed
+        exoPlayer.playbackParameters = PlaybackParameters(clampedSpeed, clampedPitch)
+        _uiState.value = _uiState.value.copy(playbackSpeed = clampedSpeed, playbackPitch = clampedPitch)
+    }
+
+    fun cycleAbLoop(): String {
+        val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        val st = _uiState.value
+        return when {
+            st.abLoopStartMs == null -> {
+                _uiState.value = st.copy(abLoopStartMs = pos, abLoopEndMs = null)
+                "Loop A set"
+            }
+            st.abLoopEndMs == null -> {
+                val endPos = maxOf(pos, st.abLoopStartMs + 1000L)
+                _uiState.value = st.copy(abLoopEndMs = endPos)
+                "A-B Loop active"
+            }
+            else -> {
+                _uiState.value = st.copy(abLoopStartMs = null, abLoopEndMs = null)
+                "A-B Loop off"
+            }
+        }
+    }
+
+    fun selectCaptionTrack(track: CaptionTrack?) {
+        val current = _uiState.value.currentVideo ?: return
+        val stream = _uiState.value.resolvedStream ?: return
+        val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        _uiState.value = _uiState.value.copy(
+            captionsEnabled = track != null,
+            selectedCaption = track
+        )
+        prepareMediaSource(current, stream, _uiState.value.selectedQuality, startPositionMs = pos)
+    }
+
+    fun toggleCaptions(): String {
+        val stream = _uiState.value.resolvedStream ?: return "No captions"
+        val tracks = stream.captionTracks
+        if (tracks.isEmpty()) return "No captions available"
+        return if (_uiState.value.captionsEnabled) {
+            selectCaptionTrack(null)
+            "CC Off"
+        } else {
+            val preferred = tracks.firstOrNull { it.languageCode.startsWith("en", ignoreCase = true) } ?: tracks.first()
+            selectCaptionTrack(preferred)
+            "CC: ${preferred.label}"
+        }
+    }
+
+    fun setVocalRemover(enabled: Boolean) {
+        equalizerController.processor.vocalRemoverEnabled = enabled
+    }
+
+    fun isVocalRemoverEnabled(): Boolean = equalizerController.processor.vocalRemoverEnabled
+
+    fun effectivePreferredQualityHeight(): Int {
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+        val isWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true ||
+            caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
+        return if (isWifi) preferredWifiQualityHeight else preferredMobileQualityHeight
+    }
     private val skippedSegmentKeys = HashSet<String>()
     var onWatchProgress: ((VideoItem, Long, Long) -> Unit)? = null
     var onPlaybackNotificationRefresh: ((forceForeground: Boolean) -> Unit)? = null
@@ -150,7 +278,15 @@ class PlayTubePlayerController(
                 )
                 if (playbackState == Player.STATE_ENDED) {
                     if (!sleepTimerManager.onVideoEnded()) {
-                        playNextRelated()
+                        when {
+                            repeatModeOption == RepeatModeOption.REPEAT_ONE -> {
+                                seekTo(0L)
+                                exoPlayer.play()
+                            }
+                            autoplayEnabled || repeatModeOption == RepeatModeOption.REPEAT_ALL -> {
+                                playNextRelated()
+                            }
+                        }
                     }
                 }
             }
@@ -200,6 +336,30 @@ class PlayTubePlayerController(
                         cacheBytesUsed = 0L
                     )
                     telemetryTickCount++
+                    val abStart = _uiState.value.abLoopStartMs
+                    val abEnd = _uiState.value.abLoopEndMs
+                    if (abStart != null && abEnd != null && exoPlayer.isPlaying && posMs >= abEnd) {
+                        seekTo(abStart)
+                    }
+                    val cfSec = crossfadeSeconds
+                    if (cfSec > 0 && exoPlayer.isPlaying && durMs > (cfSec * 2000L + 2000L)) {
+                        val remainingMs = durMs - posMs
+                        val cfMs = cfSec * 1000L
+                        if (remainingMs in 1L..cfMs) {
+                            crossfadeOutStarted = true
+                            val vol = (remainingMs.toFloat() / cfMs.toFloat()).coerceIn(0.05f, 1f)
+                            if (!sleepTimerManager.state.value.active) exoPlayer.volume = vol
+                        } else if (posMs < cfMs && crossfadeOutStarted) {
+                            val vol = (posMs.toFloat() / cfMs.toFloat()).coerceIn(0.15f, 1f)
+                            if (!sleepTimerManager.state.value.active) exoPlayer.volume = vol
+                            if (posMs >= cfMs - 400L) {
+                                crossfadeOutStarted = false
+                                if (!sleepTimerManager.state.value.active) exoPlayer.volume = 1f
+                            }
+                        } else if (!sleepTimerManager.state.value.active && exoPlayer.volume < 0.99f && !crossfadeOutStarted) {
+                            exoPlayer.volume = 1f
+                        }
+                    }
                     if (sponsorBlockEnabled && exoPlayer.isPlaying) {
                         val segments = _uiState.value.sponsorSegments
                         val hit = segments.firstOrNull { seg ->
@@ -288,6 +448,9 @@ class PlayTubePlayerController(
             lastSkippedSponsorLabel = null,
             lyricsResult = null,
             isLyricsLoading = false,
+            abLoopStartMs = null,
+            abLoopEndMs = null,
+            selectedCaption = null,
             errorMessage = null
         )
 
@@ -305,6 +468,17 @@ class PlayTubePlayerController(
                 val dislikes = extrasClient.fetchDislikeCount(video.videoId)
                 if (reqId == playbackRequestSeq && dislikes >= 0L) {
                     _uiState.value = _uiState.value.copy(dislikeCount = dislikes)
+                }
+            }
+        }
+        scope.launch {
+            if (deArrowEnabled) {
+                val cleanTitle = extrasClient.fetchDeArrowTitle(video.videoId)
+                if (reqId == playbackRequestSeq && !cleanTitle.isNullOrBlank()) {
+                    val cur = _uiState.value.currentVideo
+                    if (cur != null && cur.videoId == video.videoId) {
+                        _uiState.value = _uiState.value.copy(currentVideo = cur.copy(title = cleanTitle))
+                    }
                 }
             }
         }
@@ -393,13 +567,21 @@ class PlayTubePlayerController(
         val current = _uiState.value.currentVideo ?: return
         val stream = _uiState.value.resolvedStream ?: return
         val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
-        _uiState.value = _uiState.value.copy(isAudioOnlyMode = enabled, errorMessage = null)
+        val targetSpeed = if (enabled) audioSpeed else videoSpeed
+        exoPlayer.playbackParameters = PlaybackParameters(targetSpeed)
+        _uiState.value = _uiState.value.copy(
+            isAudioOnlyMode = enabled,
+            playbackSpeed = targetSpeed,
+            errorMessage = null
+        )
         prepareMediaSource(current, stream, _uiState.value.selectedQuality, startPositionMs = pos)
     }
 
     fun setPlaybackSpeed(speed: Float) {
-        exoPlayer.playbackParameters = PlaybackParameters(speed)
-        _uiState.value = _uiState.value.copy(playbackSpeed = speed)
+        val clamped = speed.coerceIn(0.25f, 4.0f)
+        if (_uiState.value.isAudioOnlyMode) audioSpeed = clamped else videoSpeed = clamped
+        exoPlayer.playbackParameters = PlaybackParameters(clamped)
+        _uiState.value = _uiState.value.copy(playbackSpeed = clamped)
     }
 
 
@@ -549,7 +731,25 @@ class PlayTubePlayerController(
             }
         }
 
-        exoPlayer.setMediaSource(mediaSource, startPositionMs)
+        val activeCaption = if (_uiState.value.captionsEnabled) {
+            _uiState.value.selectedCaption
+                ?: stream.captionTracks.firstOrNull { it.languageCode.startsWith("en", ignoreCase = true) }
+                ?: stream.captionTracks.firstOrNull()
+        } else null
+        val finalSource = if (activeCaption != null && !audioOnly) {
+            val subConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(activeCaption.baseUrl))
+                .setMimeType(MimeTypes.TEXT_VTT)
+                .setLanguage(activeCaption.languageCode)
+                .setLabel(activeCaption.label)
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .build()
+            val subSource = SingleSampleMediaSource.Factory(cachedFactory)
+                .createMediaSource(subConfig, C.TIME_UNSET)
+            MergingMediaSource(mediaSource, subSource)
+        } else {
+            mediaSource
+        }
+        exoPlayer.setMediaSource(finalSource, startPositionMs)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
         isTransitioningTrack = false

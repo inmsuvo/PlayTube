@@ -57,6 +57,20 @@ class EqAudioProcessor : BaseAudioProcessor() {
     private var processing = false
     private var limGain = 1f
     private var releaseCoef = 0.0005f
+    @Volatile var vocalRemoverEnabled: Boolean = false
+    @Volatile var spatialMode: Int = 0 // 0=Off, 1=Studio, 2=Cinema
+    @Volatile var reverbAmount: Float = 0f // 0..1
+    @Volatile var headphoneCorrectionDb: FloatArray = FloatArray(BAND_FREQS.size)
+    private var appliedCorrectionRef: FloatArray? = null
+    private var vocalBassLp = 0f
+    private var vocalBassAlpha = 0.02f
+
+    // Lightweight stereo delay lines for Spatial Audio Haas crossfeed & Schroeder Reverb
+    private var revBufL = FloatArray(4096)
+    private var revBufR = FloatArray(4096)
+    private var revIdx = 0
+    private var haasBuf = FloatArray(128)
+    private var haasIdx = 0
 
     fun setParams(p: EqParams) { params = p }
 
@@ -71,6 +85,7 @@ class EqAudioProcessor : BaseAudioProcessor() {
         channels = inputAudioFormat.channelCount
         isFloat = enc == C.ENCODING_PCM_FLOAT
         releaseCoef = (1.0 - exp(-1.0 / (sampleRate * 0.15))).toFloat()
+        vocalBassAlpha = (1.0 - exp(-2.0 * PI * 160.0 / sampleRate)).toFloat()
         clearState()
         applied = null
         return inputAudioFormat
@@ -83,14 +98,23 @@ class EqAudioProcessor : BaseAudioProcessor() {
         z1 = Array(slots) { DoubleArray(MAX_CH) }
         z2 = Array(slots) { DoubleArray(MAX_CH) }
         limGain = 1f
+        vocalBassLp = 0f
+        revBufL.fill(0f)
+        revBufR.fill(0f)
+        revIdx = 0
+        haasBuf.fill(0f)
+        haasIdx = 0
     }
 
     private fun rebuild(p: EqParams) {
         applied = p
         processing = p.enabled
         var anyBand = false
+        appliedCorrectionRef = headphoneCorrectionDb
         for (i in BAND_FREQS.indices) {
-            val g = p.bandsDb.getOrElse(i) { 0f }
+            val userG = if (p.enabled) p.bandsDb.getOrElse(i) { 0f } else 0f
+            val hpG = headphoneCorrectionDb.getOrElse(i) { 0f }
+            val g = (userG + hpG).coerceIn(-15f, 15f)
             if (kotlin.math.abs(g) < 0.05f) { active[i] = false; continue }
             peaking(i, BAND_FREQS[i].toDouble(), g.toDouble(), 1.15)
             active[i] = true
@@ -107,6 +131,7 @@ class EqAudioProcessor : BaseAudioProcessor() {
         widenAmount = if (channels == 2) p.widen else 0f
         limiterOn = p.limiter
         // If nothing changes the signal at all, skip the DSP for zero overhead.
+        if (anyBand) processing = true
         if (!anyBand && kotlin.math.abs(gainDb) < 0.05f && widenAmount < 0.01f) processing = false
     }
 
@@ -141,10 +166,13 @@ class EqAudioProcessor : BaseAudioProcessor() {
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
         val p = params
-        if (p != null && p !== applied) rebuild(p)
+        if (p != null && (p !== applied || headphoneCorrectionDb !== appliedCorrectionRef)) rebuild(p)
 
         val out = replaceOutputBuffer(remaining)
-        if (!processing) {
+        val karaokeOn = vocalRemoverEnabled && channels >= 2
+        val spMode = if (channels >= 2) spatialMode else 0
+        val revAmt = reverbAmount.coerceIn(0f, 1f)
+        if (!processing && !karaokeOn && spMode == 0 && revAmt < 0.01f) {
             out.put(inputBuffer)
             out.flip()
             return
@@ -161,23 +189,67 @@ class EqAudioProcessor : BaseAudioProcessor() {
                 inPos += bytesPerSample
             }
 
-            for (ch in 0 until channels) {
-                var x = (frame[ch] * preGain).toDouble()
-                for (s in 0 until slots) {
-                    if (!active[s]) continue
-                    val y = b0[s] * x + z1[s][ch]
-                    z1[s][ch] = b1[s] * x - a1[s] * y + z2[s][ch]
-                    z2[s][ch] = b2[s] * x - a2[s] * y
-                    x = y
+            if (processing) {
+                for (ch in 0 until channels) {
+                    var x = (frame[ch] * preGain).toDouble()
+                    for (s in 0 until slots) {
+                        if (!active[s]) continue
+                        val y = b0[s] * x + z1[s][ch]
+                        z1[s][ch] = b1[s] * x - a1[s] * y + z2[s][ch]
+                        z2[s][ch] = b2[s] * x - a2[s] * y
+                        x = y
+                    }
+                    frame[ch] = x.toFloat()
                 }
-                frame[ch] = x.toFloat()
             }
 
-            if (widenAmount > 0.01f) {
+            if (karaokeOn) {
+                val mid = (frame[0] + frame[1]) * 0.5f
+                val side = (frame[0] - frame[1]) * 0.5f
+                vocalBassLp += vocalBassAlpha * (mid - vocalBassLp)
+                val reducedMid = vocalBassLp + (mid - vocalBassLp) * 0.12f
+                frame[0] = (reducedMid + side * 1.15f).coerceIn(-1f, 1f)
+                frame[1] = (reducedMid - side * 1.15f).coerceIn(-1f, 1f)
+            }
+
+            if (processing && widenAmount > 0.01f) {
                 val m = (frame[0] + frame[1]) * 0.5f
                 val side = (frame[0] - frame[1]) * 0.5f * (1f + widenAmount * 1.6f)
                 frame[0] = m + side
                 frame[1] = m - side
+            }
+
+            if (spMode > 0) {
+                // Studio (1) or Cinema (2) spatial surround via Haas micro-delay + stereo depth
+                val delaySamples = if (spMode == 2) 34 else 20
+                val readIdx = (haasIdx - delaySamples + haasBuf.size) and (haasBuf.size - 1)
+                val delayedR = haasBuf[readIdx]
+                haasBuf[haasIdx] = frame[1]
+                haasIdx = (haasIdx + 1) and (haasBuf.size - 1)
+                val widthBoost = if (spMode == 2) 1.48f else 1.28f
+                val crossfeed = if (spMode == 2) 0.24f else 0.14f
+                val m = (frame[0] + delayedR) * 0.5f
+                val side = (frame[0] - delayedR) * 0.5f * widthBoost
+                frame[0] = (m + side + delayedR * crossfeed).coerceIn(-1f, 1f)
+                frame[1] = (m - side + frame[0] * crossfeed).coerceIn(-1f, 1f)
+            }
+
+            if (revAmt >= 0.01f) {
+                val tap1 = (revIdx - 1543 + revBufL.size) and (revBufL.size - 1)
+                val tap2 = (revIdx - 2897 + revBufL.size) and (revBufL.size - 1)
+                val wetL = (revBufL[tap1] * 0.6f + revBufR[tap2] * 0.4f)
+                val wetR = (revBufR[tap1] * 0.6f + revBufL[tap2] * 0.4f)
+                val fb = 0.35f + revAmt * 0.28f
+                revBufL[revIdx] = (frame[0] + wetL * fb).coerceIn(-1f, 1f)
+                if (channels >= 2) {
+                    revBufR[revIdx] = (frame[1] + wetR * fb).coerceIn(-1f, 1f)
+                }
+                revIdx = (revIdx + 1) and (revBufL.size - 1)
+                val mix = revAmt * 0.45f
+                frame[0] = (frame[0] * (1f - mix * 0.4f) + wetL * mix).coerceIn(-1f, 1f)
+                if (channels >= 2) {
+                    frame[1] = (frame[1] * (1f - mix * 0.4f) + wetR * mix).coerceIn(-1f, 1f)
+                }
             }
 
             if (limiterOn) {

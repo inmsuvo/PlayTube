@@ -53,7 +53,16 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import android.app.Activity
 import android.content.Context
 import android.media.AudioManager
+import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.ClosedCaptionDisabled
+import androidx.compose.material.icons.rounded.Hearing
+import androidx.compose.material.icons.rounded.Loop
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Nightlight
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.SpatialAudio
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -131,6 +140,9 @@ import coil.compose.AsyncImage
 import com.suvo.playtube.data.model.FeedLayoutMode
 import com.suvo.playtube.data.model.LocalPlaylist
 import com.suvo.playtube.data.model.StreamOption
+import com.suvo.playtube.data.model.CaptionTrack
+import com.suvo.playtube.data.model.RepeatModeOption
+import com.suvo.playtube.data.model.SpatialAudioMode
 import com.suvo.playtube.data.model.VideoItem
 import com.suvo.playtube.player.EqualizerController
 import com.suvo.playtube.player.EqualizerUiState
@@ -202,6 +214,18 @@ fun PlayerScreen(
     onToggleCommentReplies: (CommentItem) -> Unit = {},
     onToggleLikeComment: (CommentItem) -> Unit = {},
     onPostComment: (String) -> Unit = {},
+    vocalRemoverEnabled: Boolean = false,
+    seekIntervalSeconds: Int = 10,
+    spatialAudioMode: SpatialAudioMode = SpatialAudioMode.OFF,
+    skipSilenceEnabled: Boolean = false,
+    onToggleVocalRemover: (Boolean) -> Unit = {},
+    onToggleCaptions: () -> String = { "No captions" },
+    onSelectCaptionTrack: (CaptionTrack?) -> Unit = {},
+    onCycleRepeatMode: () -> RepeatModeOption = { RepeatModeOption.OFF },
+    onCycleAbLoop: () -> String = { "" },
+    onToggleSlowedReverb: () -> Unit = {},
+    onCycleSpatialAudio: () -> Unit = {},
+    onToggleSkipSilence: (Boolean) -> Unit = {},
     onLoadLyrics: () -> Unit = {},
     onClearSponsorToast: () -> Unit = {},
     onPlayRelated: (VideoItem) -> Unit
@@ -342,12 +366,13 @@ fun PlayerScreen(
                             },
                             onDoubleTap = { offset ->
                                 if (controlsLocked) return@detectTapGestures
+                                val deltaMs = seekIntervalSeconds * 1000L
                                 if (offset.x < size.width / 2f) {
-                                    onSeekBy(-10_000L)
-                                    seekFeedback = "-10s"
+                                    onSeekBy(-deltaMs)
+                                    seekFeedback = "-${seekIntervalSeconds}s"
                                 } else {
-                                    onSeekBy(10_000L)
-                                    seekFeedback = "+10s"
+                                    onSeekBy(deltaMs)
+                                    seekFeedback = "+${seekIntervalSeconds}s"
                                 }
                             }
                         )
@@ -455,16 +480,93 @@ fun PlayerScreen(
                                 }
                             } else Spacer(modifier = Modifier.size(38.dp))
 
-                            LiquidIconButton(useLiveBackdrop = true, 
-                                onClick = { controlsLocked = !controlsLocked },
-                                transparentVideoControl = true,
-                                modifier = Modifier.size(38.dp)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = if (controlsLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                                    contentDescription = "Lock",
-                                    tint = if (controlsLocked) palette.primary else Color.White
-                                )
+                                if (!controlsLocked && !playback.isAudioOnlyMode) {
+                                    val ccAvailable = playback.resolvedStream?.captionTracks.orEmpty().isNotEmpty()
+                                    LiquidIconButton(
+                                        useLiveBackdrop = true,
+                                        onClick = {
+                                            val tracks = playback.resolvedStream?.captionTracks.orEmpty()
+                                            if (tracks.size > 1 && !playback.captionsEnabled) {
+                                                overlayHost.showSheet(title = "Captions (CC)") {
+                                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        LiquidPillButton(
+                                                            label = "Off",
+                                                            active = !playback.captionsEnabled,
+                                                            onClick = {
+                                                                onSelectCaptionTrack(null)
+                                                                overlayHost.dismiss()
+                                                            },
+                                                            modifier = Modifier.fillMaxWidth()
+                                                        )
+                                                        tracks.forEach { tr ->
+                                                            LiquidPillButton(
+                                                                label = tr.label,
+                                                                active = playback.captionsEnabled && playback.selectedCaption?.languageCode == tr.languageCode,
+                                                                onClick = {
+                                                                    onSelectCaptionTrack(tr)
+                                                                    seekFeedback = "CC: ${tr.label}"
+                                                                    overlayHost.dismiss()
+                                                                },
+                                                                modifier = Modifier.fillMaxWidth()
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                seekFeedback = onToggleCaptions()
+                                            }
+                                        },
+                                        transparentVideoControl = true,
+                                        modifier = Modifier.size(38.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (playback.captionsEnabled) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionDisabled,
+                                            contentDescription = "Captions",
+                                            tint = when {
+                                                playback.captionsEnabled -> palette.primary
+                                                ccAvailable -> Color.White
+                                                else -> Color.White.copy(alpha = 0.55f)
+                                            }
+                                        )
+                                    }
+
+                                    LiquidIconButton(
+                                        useLiveBackdrop = true,
+                                        onClick = {
+                                            val next = onCycleRepeatMode()
+                                            seekFeedback = when (next) {
+                                                RepeatModeOption.OFF -> "Repeat Off"
+                                                RepeatModeOption.REPEAT_ONE -> "Repeat One"
+                                                RepeatModeOption.REPEAT_ALL -> "Repeat All"
+                                            }
+                                        },
+                                        transparentVideoControl = true,
+                                        modifier = Modifier.size(38.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (playback.repeatMode == RepeatModeOption.REPEAT_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                            contentDescription = "Repeat",
+                                            tint = if (playback.repeatMode != RepeatModeOption.OFF) palette.primary else Color.White
+                                        )
+                                    }
+                                }
+
+                                LiquidIconButton(
+                                    useLiveBackdrop = true,
+                                    onClick = { controlsLocked = !controlsLocked },
+                                    transparentVideoControl = true,
+                                    modifier = Modifier.size(38.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (controlsLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                        contentDescription = "Lock",
+                                        tint = if (controlsLocked) palette.primary else Color.White
+                                    )
+                                }
                             }
                         }
 
@@ -478,7 +580,7 @@ fun PlayerScreen(
                                 LiquidIconButton(useLiveBackdrop = true, onClick = onPlayPrevious, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
                                     Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color.White)
                                 }
-                                LiquidIconButton(useLiveBackdrop = true, onClick = { onSeekBy(-10_000L) }, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
+                                LiquidIconButton(useLiveBackdrop = true, onClick = { onSeekBy(-seekIntervalSeconds * 1000L) }, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
                                     Icon(Icons.Rounded.Replay10, contentDescription = "-10s", tint = Color.White)
                                 }
                                 LiquidIconButton(useLiveBackdrop = true, onClick = onTogglePlayPause, transparentVideoControl = true, modifier = Modifier.size(56.dp)) {
@@ -489,7 +591,7 @@ fun PlayerScreen(
                                         modifier = Modifier.size(30.dp)
                                     )
                                 }
-                                LiquidIconButton(useLiveBackdrop = true, onClick = { onSeekBy(10_000L) }, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
+                                LiquidIconButton(useLiveBackdrop = true, onClick = { onSeekBy(seekIntervalSeconds * 1000L) }, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
                                     Icon(Icons.Rounded.Forward10, contentDescription = "+10s", tint = Color.White)
                                 }
                                 LiquidIconButton(useLiveBackdrop = true, onClick = onPlayNext, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
@@ -521,6 +623,18 @@ fun PlayerScreen(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        if (isFullscreen) {
+                                            val abLabel = when {
+                                                playback.abLoopStartMs != null && playback.abLoopEndMs != null -> "A-B ✓"
+                                                playback.abLoopStartMs != null -> "Set B"
+                                                else -> "A-B"
+                                            }
+                                            SuvoVideoOverlayPill(
+                                                label = abLabel,
+                                                icon = Icons.Rounded.Loop,
+                                                onClick = { seekFeedback = onCycleAbLoop() }
+                                            )
+                                        }
                                         if (isFullscreen && !playback.isAudioOnlyMode) {
                                             SuvoVideoOverlayPill(
                                                 label = videoResizeOption.label,
@@ -745,7 +859,7 @@ fun PlayerScreen(
                                 AnchoredActionPill(Icons.Rounded.Speed, "${playback.playbackSpeed}x") { anchor ->
                                     overlayHost.showPopup(
                                         anchor,
-                                        listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f).map { spd ->
+                                        listOf(0.25f, 0.5f, 0.75f, 0.85f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f, 3.0f, 4.0f).map { spd ->
                                             val selected = playback.playbackSpeed == spd
                                             GlassPopupAction(
                                                 label = if (selected) "${spd}x ✓" else "${spd}x",
@@ -766,6 +880,31 @@ fun PlayerScreen(
                                             onSeekTo = onSeekTo
                                         )
                                     }
+                                }
+                            }
+                            item {
+                                ActionPill(Icons.Rounded.RecordVoiceOver, "Karaoke", vocalRemoverEnabled) {
+                                    onToggleVocalRemover(!vocalRemoverEnabled)
+                                }
+                            }
+                            item {
+                                ActionPill(Icons.Rounded.Nightlight, "Slowed+Rev", playback.slowedReverbActive) {
+                                    onToggleSlowedReverb()
+                                }
+                            }
+                            item {
+                                val spLabel = when (spatialAudioMode) {
+                                    SpatialAudioMode.OFF -> "Spatial"
+                                    SpatialAudioMode.STUDIO -> "Studio"
+                                    SpatialAudioMode.CINEMA -> "Cinema"
+                                }
+                                ActionPill(Icons.Rounded.SpatialAudio, spLabel, spatialAudioMode != SpatialAudioMode.OFF) {
+                                    onCycleSpatialAudio()
+                                }
+                            }
+                            item {
+                                ActionPill(Icons.Rounded.Hearing, "Skip Silence", skipSilenceEnabled) {
+                                    onToggleSkipSilence(!skipSilenceEnabled)
                                 }
                             }
                             item {

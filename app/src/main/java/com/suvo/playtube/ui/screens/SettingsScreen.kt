@@ -24,6 +24,27 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.runtime.rememberCoroutineScope
+import com.suvo.playtube.ui.theme.LocalOverlayHost
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Hub
@@ -54,6 +75,22 @@ import coil.compose.AsyncImage
 import com.suvo.playtube.data.model.AppSettings
 import com.suvo.playtube.data.model.StreamEngine
 import com.suvo.playtube.data.model.UiThemeStyle
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.ElectricBolt
+import androidx.compose.material.icons.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.RoundedCorner
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SurroundSound
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.ViewCompact
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.ui.text.style.TextOverflow
+import com.suvo.playtube.data.model.ListItemDensity
+import com.suvo.playtube.data.model.SpatialAudioMode
+import com.suvo.playtube.player.SuvoHeadphoneProfiles
 import com.suvo.playtube.ui.theme.G2SquircleShape
 import com.suvo.playtube.ui.theme.LiquidChip
 import com.suvo.playtube.ui.theme.LiquidListItemContainer
@@ -79,8 +116,38 @@ fun SettingsScreen(
     onSelectQuality: (Int) -> Unit,
     onSelectStreamEngine: (StreamEngine) -> Unit = {},
     onToggleSponsorBlock: (Boolean) -> Unit = {},
-    onToggleReturnYouTubeDislike: (Boolean) -> Unit = {}
+    onToggleReturnYouTubeDislike: (Boolean) -> Unit = {},
+    onToggleAmoledBlack: (Boolean) -> Unit = {},
+    onSelectCustomAccent: (String) -> Unit = {},
+    onToggleCompactNavOnScroll: (Boolean) -> Unit = {},
+    onToggleShowHomeFollowing: (Boolean) -> Unit = {},
+    onToggleShowHomeQuickPicks: (Boolean) -> Unit = {},
+    onToggleShowHomeForYou: (Boolean) -> Unit = {},
+    onToggleShowHomeSpotifyMix: (Boolean) -> Unit = {},
+    onSelectWifiQuality: (Int) -> Unit = {},
+    onSelectMobileQuality: (Int) -> Unit = {},
+    onToggleDeArrow: (Boolean) -> Unit = {},
+    onToggleVocalRemover: (Boolean) -> Unit = {},
+    onSelectCrossfade: (Int) -> Unit = {},
+    onSelectSeekInterval: (Int) -> Unit = {},
+    onToggleCloudflareDns: (Boolean) -> Unit = {},
+    onToggleFloatingBottomNav: (Boolean) -> Unit = {},
+    onSelectCardCornerRadius: (Int) -> Unit = {},
+    onSelectListItemDensity: (ListItemDensity) -> Unit = {},
+    onToggleShowChannelAvatars: (Boolean) -> Unit = {},
+    onToggleShowViewCounts: (Boolean) -> Unit = {},
+    onToggleShowDurationBadges: (Boolean) -> Unit = {},
+    onToggleShowGlassOnListItems: (Boolean) -> Unit = {},
+    onSelectSpatialAudioMode: (SpatialAudioMode) -> Unit = {},
+    onSelectHeadphoneProfile: (String) -> Unit = {},
+    onToggleSkipSilence: (Boolean) -> Unit = {},
+    onToggleCaptionsEnabled: (Boolean) -> Unit = {},
+    onToggleAutoplayEnabled: (Boolean) -> Unit = {},
+    onExportBackup: suspend () -> String = { "" },
+    onImportBackup: suspend (String) -> Boolean = { false }
 ) {
+    val overlayHost = LocalOverlayHost.current
+    val scope = rememberCoroutineScope()
     val palette = LocalDynamicPalette.current
     val context = LocalContext.current
 
@@ -195,7 +262,9 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         ThemeStyleCard(
@@ -204,7 +273,7 @@ fun SettingsScreen(
                             subtitle = "Optical refraction",
                             selected = settings.uiThemeStyle == UiThemeStyle.LIQUID_GLASS,
                             onClick = { onSelectUiStyle(UiThemeStyle.LIQUID_GLASS) },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.width(142.dp)
                         )
                         ThemeStyleCard(
                             icon = Icons.Rounded.Palette,
@@ -212,7 +281,31 @@ fun SettingsScreen(
                             subtitle = "Dynamic tonal",
                             selected = settings.uiThemeStyle == UiThemeStyle.MATERIAL_COMPOSE,
                             onClick = { onSelectUiStyle(UiThemeStyle.MATERIAL_COMPOSE) },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.width(142.dp)
+                        )
+                        ThemeStyleCard(
+                            icon = Icons.Rounded.Contrast,
+                            title = "AMOLED",
+                            subtitle = "Pure OLED minimal",
+                            selected = settings.uiThemeStyle == UiThemeStyle.AMOLED_MINIMAL,
+                            onClick = { onSelectUiStyle(UiThemeStyle.AMOLED_MINIMAL) },
+                            modifier = Modifier.width(142.dp)
+                        )
+                        ThemeStyleCard(
+                            icon = Icons.Rounded.ElectricBolt,
+                            title = "Neon Cyber",
+                            subtitle = "Cyan & magenta",
+                            selected = settings.uiThemeStyle == UiThemeStyle.NEON_CYBER,
+                            onClick = { onSelectUiStyle(UiThemeStyle.NEON_CYBER) },
+                            modifier = Modifier.width(142.dp)
+                        )
+                        ThemeStyleCard(
+                            icon = Icons.Rounded.Tv,
+                            title = "Classic Tube",
+                            subtitle = "Clean cinema dark",
+                            selected = settings.uiThemeStyle == UiThemeStyle.CLASSIC_TUBE,
+                            onClick = { onSelectUiStyle(UiThemeStyle.CLASSIC_TUBE) },
+                            modifier = Modifier.width(142.dp)
                         )
                     }
 
@@ -254,6 +347,85 @@ fun SettingsScreen(
                         checked = settings.beatSyncEnabled,
                         onCheckedChange = onToggleBeatSync
                     )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    ModernToggleRow(
+                        icon = Icons.Rounded.DarkMode,
+                        iconBg = Color(0xFF1F2937),
+                        title = "Pure AMOLED Black",
+                        subtitle = "True #000000 OLED background across the app",
+                        checked = settings.amoledBlackEnabled,
+                        onCheckedChange = onToggleAmoledBlack
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    ModernToggleRow(
+                        icon = Icons.Rounded.SwapVert,
+                        iconBg = Color(0xFF0EA5E9),
+                        title = "Compact Bottom Nav on Scroll",
+                        subtitle = "Shrink floating nav pill smoothly while scrolling",
+                        checked = settings.compactNavOnScroll,
+                        onCheckedChange = onToggleCompactNavOnScroll
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Text(
+                        text = "Accent Color",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Auto follows video thumbnail, or pick a fixed accent",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val swatches = listOf(
+                            "" to palette.primary,
+                            "#EAC16C" to Color(0xFFEAC16C),
+                            "#EF4444" to Color(0xFFEF4444),
+                            "#3B82F6" to Color(0xFF3B82F6),
+                            "#10B981" to Color(0xFF10B981),
+                            "#A855F7" to Color(0xFFA855F7),
+                            "#EC4899" to Color(0xFFEC4899),
+                            "#06B6D4" to Color(0xFF06B6D4)
+                        )
+                        swatches.forEach { (hex, col) ->
+                            val selected = settings.customAccentHex.equals(hex, ignoreCase = true)
+                            Box(
+                                modifier = Modifier
+                                    .size(if (selected) 34.dp else 28.dp)
+                                    .clip(CircleShape)
+                                    .background(if (hex.isBlank()) Color.White.copy(alpha = 0.14f) else col)
+                                    .border(
+                                        width = if (selected) 2.5.dp else 1.dp,
+                                        color = if (selected) Color.White else Color.White.copy(alpha = 0.25f),
+                                        shape = CircleShape
+                                    )
+                                    .clickable { onSelectCustomAccent(hex) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (hex.isBlank()) {
+                                    Text("A", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -357,6 +529,145 @@ fun SettingsScreen(
                     HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                     Spacer(modifier = Modifier.height(14.dp))
 
+                    ModernToggleRow(
+                        icon = Icons.Rounded.AutoFixHigh,
+                        iconBg = Color(0xFF6366F1),
+                        title = "DeArrow Clean Titles",
+                        subtitle = "Replace clickbait titles with community clean titles",
+                        checked = settings.deArrowEnabled,
+                        onCheckedChange = onToggleDeArrow
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    ModernToggleRow(
+                        icon = Icons.Rounded.RecordVoiceOver,
+                        iconBg = Color(0xFFEC4899),
+                        title = "Karaoke Vocal Remover",
+                        subtitle = "Real-time on-device vocal reduction (bass preserved)",
+                        checked = settings.vocalRemoverEnabled,
+                        onCheckedChange = onToggleVocalRemover
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    ModernToggleRow(
+                        icon = Icons.Rounded.Dns,
+                        iconBg = Color(0xFFF97316),
+                        title = "Cloudflare DNS (1.1.1.1)",
+                        subtitle = "Use DNS-over-HTTPS when ISP throttles YouTube",
+                        checked = settings.cloudflareDnsEnabled,
+                        onCheckedChange = onToggleCloudflareDns
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconBadge(icon = Icons.Rounded.Shuffle, tint = Color(0xFF14B8A6))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text("Track Crossfade", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium), color = Color.White)
+                            Text("Smooth fade between consecutive tracks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0, 2, 4, 6, 8).forEach { sec ->
+                            LiquidChip(
+                                label = if (sec == 0) "Off" else "${sec}s",
+                                selected = settings.crossfadeSeconds == sec,
+                                onClick = { onSelectCrossfade(sec) },
+                                contentPadding = PaddingValues(vertical = 8.dp, horizontal = 6.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconBadge(icon = Icons.Rounded.Forward10, tint = Color(0xFF38BDF8))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text("Double-Tap Seek Interval", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium), color = Color.White)
+                            Text("Seconds skipped on double-tap & seek buttons", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(5, 10, 15, 30).forEach { sec ->
+                            LiquidChip(
+                                label = "${sec}s",
+                                selected = settings.seekIntervalSeconds == sec,
+                                onClick = { onSelectSeekInterval(sec) },
+                                contentPadding = PaddingValues(vertical = 8.dp, horizontal = 6.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconBadge(icon = Icons.Rounded.Wifi, tint = Color(0xFF22C55E))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text("Wi-Fi Video Quality", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium), color = Color.White)
+                            Text("Auto-selected on Wi-Fi networks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(480, 720, 1080, 2160).forEach { q ->
+                            LiquidChip(
+                                label = if (q == 2160) "4K" else "${q}p",
+                                selected = settings.preferredWifiQualityHeight == q,
+                                onClick = { onSelectWifiQuality(q) },
+                                contentPadding = PaddingValues(vertical = 8.dp, horizontal = 6.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconBadge(icon = Icons.Rounded.SignalCellularAlt, tint = Color(0xFFF59E0B))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text("Mobile Data Video Quality", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium), color = Color.White)
+                            Text("Saves data on cellular connections", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(360, 480, 720, 1080).forEach { q ->
+                            LiquidChip(
+                                label = "${q}p",
+                                selected = settings.preferredMobileQualityHeight == q,
+                                onClick = { onSelectMobileQuality(q) },
+                                contentPadding = PaddingValues(vertical = 8.dp, horizontal = 6.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconBadge(icon = Icons.Rounded.HighQuality, tint = Color(0xFF8B5CF6))
                         Spacer(modifier = Modifier.width(12.dp))
@@ -388,6 +699,451 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsSectionLabel("List & Card Customization")
+            Spacer(modifier = Modifier.height(8.dp))
+            SuvoGlassSurface(
+                cornerRadius = 26.dp,
+                useAmbientBackdrop = true,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    ModernToggleRow(
+                        icon = Icons.Rounded.SwapVert,
+                        iconBg = Color(0xFF00C2FF),
+                        title = "Floating Bottom Bar",
+                        subtitle = "ON: Floating capsule • OFF: Docked full-width bar",
+                        checked = settings.floatingBottomNav,
+                        onCheckedChange = onToggleFloatingBottomNav
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    ModernToggleRow(
+                        icon = Icons.Rounded.AutoAwesome,
+                        iconBg = Color(0xFF8B5CF6),
+                        title = "Glass on List Items",
+                        subtitle = "Apply glass card styling to video rows & grid cards",
+                        checked = settings.showGlassOnListItems,
+                        onCheckedChange = onToggleShowGlassOnListItems
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconBadge(icon = Icons.Rounded.RoundedCorner, tint = Color(0xFFF59E0B))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Card Corner Radius",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                                color = Color.White
+                            )
+                            Text(
+                                text = "Applies to video cards, list rows & panels",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(10 to "Sharp", 20 to "Balanced", 28 to "Rounded").forEach { (dpVal, lbl) ->
+                            LiquidPillButton(
+                                label = lbl,
+                                active = settings.cardCornerRadiusDp == dpVal,
+                                cornerRadius = 14.dp,
+                                contentPadding = PaddingValues(vertical = 8.dp, horizontal = 10.dp),
+                                onClick = { onSelectCardCornerRadius(dpVal) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconBadge(icon = Icons.Rounded.ViewCompact, tint = Color(0xFF10B981))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "List Item Density",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                                color = Color.White
+                            )
+                            Text(
+                                text = "Adjust spacing and padding of video rows",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            ListItemDensity.COMPACT to "Compact",
+                            ListItemDensity.COMFORTABLE to "Balanced",
+                            ListItemDensity.SPACIOUS to "Spacious"
+                        ).forEach { (density, lbl) ->
+                            LiquidPillButton(
+                                label = lbl,
+                                active = settings.listItemDensity == density,
+                                cornerRadius = 14.dp,
+                                contentPadding = PaddingValues(vertical = 8.dp, horizontal = 10.dp),
+                                onClick = { onSelectListItemDensity(density) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    ModernToggleRow(
+                        icon = Icons.Rounded.AccountCircle,
+                        iconBg = Color(0xFFEC4899),
+                        title = "Show Channel Avatars",
+                        subtitle = "Display creator profile pictures on video cards",
+                        checked = settings.showChannelAvatars,
+                        onCheckedChange = onToggleShowChannelAvatars
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    ModernToggleRow(
+                        icon = Icons.Rounded.Visibility,
+                        iconBg = Color(0xFF6366F1),
+                        title = "Show View Counts",
+                        subtitle = "Display view count & upload date metadata on cards",
+                        checked = settings.showViewCounts,
+                        onCheckedChange = onToggleShowViewCounts
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    ModernToggleRow(
+                        icon = Icons.Rounded.HighQuality,
+                        iconBg = Color(0xFF14B8A6),
+                        title = "Show Duration Badges",
+                        subtitle = "Display video length badges on thumbnails",
+                        checked = settings.showDurationBadges,
+                        onCheckedChange = onToggleShowDurationBadges
+                    )
+                }
+            }
+        }
+
+        item {
+            SettingsSectionLabel("Pro Audio & Captions")
+            Spacer(modifier = Modifier.height(8.dp))
+            SuvoGlassSurface(
+                cornerRadius = 26.dp,
+                useAmbientBackdrop = true,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconBadge(icon = Icons.Rounded.SurroundSound, tint = Color(0xFF00E5FF))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Spatial Audio DSP",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                                color = Color.White
+                            )
+                            Text(
+                                text = "Haas stereo widening & virtual room acoustics",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            SpatialAudioMode.OFF to "Off",
+                            SpatialAudioMode.STUDIO to "Studio",
+                            SpatialAudioMode.CINEMA to "Cinema"
+                        ).forEach { (mode, lbl) ->
+                            LiquidPillButton(
+                                label = lbl,
+                                active = settings.spatialAudioMode == mode,
+                                cornerRadius = 14.dp,
+                                contentPadding = PaddingValues(vertical = 8.dp, horizontal = 10.dp),
+                                onClick = { onSelectSpatialAudioMode(mode) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    val activeHp = SuvoHeadphoneProfiles.all.firstOrNull { it.id == settings.headphoneProfileId }
+                        ?: SuvoHeadphoneProfiles.all.first()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                overlayHost.show { dismiss ->
+                                    SuvoGlassSurface(
+                                        cornerRadius = 26.dp,
+                                        elevated = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 20.dp)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(18.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = "AutoEq Headphone Correction",
+                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = Color.White
+                                            )
+                                            Text(
+                                                text = "12-band Harman target compensation curve",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            LazyColumn(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(340.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                items(SuvoHeadphoneProfiles.all.size) { idx ->
+                                                    val profile = SuvoHeadphoneProfiles.all[idx]
+                                                    val isSel = profile.id == settings.headphoneProfileId
+                                                    LiquidPillButton(
+                                                        label = profile.name,
+                                                        active = isSel,
+                                                        cornerRadius = 14.dp,
+                                                        contentPadding = PaddingValues(vertical = 11.dp, horizontal = 14.dp),
+                                                        onClick = {
+                                                            onSelectHeadphoneProfile(profile.id)
+                                                            dismiss()
+                                                        },
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconBadge(icon = Icons.Rounded.Headphones, tint = Color(0xFF7C3AED))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "AutoEq Headphone Profile",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                                color = Color.White
+                            )
+                            Text(
+                                text = activeHp.name,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            text = "Change",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = palette.primary
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    ModernToggleRow(
+                        icon = Icons.Rounded.SkipNext,
+                        iconBg = Color(0xFF22C55E),
+                        title = "Skip Silence",
+                        subtitle = "Automatically skip quiet gaps in podcasts & talks",
+                        checked = settings.skipSilenceEnabled,
+                        onCheckedChange = onToggleSkipSilence
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    ModernToggleRow(
+                        icon = Icons.Rounded.PlaylistPlay,
+                        iconBg = Color(0xFF3B82F6),
+                        title = "Autoplay Next Video",
+                        subtitle = "Automatically play the next related video when finished",
+                        checked = settings.autoplayEnabled,
+                        onCheckedChange = onToggleAutoplayEnabled
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    ModernToggleRow(
+                        icon = Icons.Rounded.ClosedCaption,
+                        iconBg = Color(0xFFEAB308),
+                        title = "Default Captions (CC)",
+                        subtitle = "Enable closed captions automatically when available",
+                        checked = settings.captionsEnabled,
+                        onCheckedChange = onToggleCaptionsEnabled
+                    )
+                }
+            }
+        }
+
+        item {
+            SettingsSectionLabel("Home Customization")
+            Spacer(modifier = Modifier.height(8.dp))
+            SuvoGlassSurface(
+                cornerRadius = 26.dp,
+                useAmbientBackdrop = true,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    ModernToggleRow(
+                        icon = Icons.Rounded.Home,
+                        iconBg = Color(0xFFF43F5E),
+                        title = "Following Channels Strip",
+                        subtitle = "Show subscribed creator avatars at top of Home",
+                        checked = settings.showHomeFollowing,
+                        onCheckedChange = onToggleShowHomeFollowing
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    ModernToggleRow(
+                        icon = Icons.Rounded.AutoAwesome,
+                        iconBg = Color(0xFFF59E0B),
+                        title = "Quick Picks Carousel",
+                        subtitle = "Show horizontal Quick Picks hero carousel on Home",
+                        checked = settings.showHomeQuickPicks,
+                        onCheckedChange = onToggleShowHomeQuickPicks
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    ModernToggleRow(
+                        icon = Icons.Rounded.Bolt,
+                        iconBg = Color(0xFF8B5CF6),
+                        title = "For You AI Rail",
+                        subtitle = "Show personalized recommendations rail on Home",
+                        checked = settings.showHomeForYou,
+                        onCheckedChange = onToggleShowHomeForYou
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    ModernToggleRow(
+                        icon = Icons.Rounded.GraphicEq,
+                        iconBg = Color(0xFF1DB954),
+                        title = "Spotify Mix Rail",
+                        subtitle = "Show imported Spotify playlist tracks on Home",
+                        checked = settings.showHomeSpotifyMix,
+                        onCheckedChange = onToggleShowHomeSpotifyMix
+                    )
+                }
+            }
+        }
+
+        item {
+            SettingsSectionLabel("Backup & Restore")
+            Spacer(modifier = Modifier.height(8.dp))
+            SuvoGlassSurface(
+                cornerRadius = 26.dp,
+                useAmbientBackdrop = true,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Export all PlayTube settings, theme customization & playlists as JSON to your clipboard, or restore from clipboard.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LiquidPillButton(
+                            label = "Copy Backup",
+                            icon = Icons.Rounded.Backup,
+                            active = true,
+                            cornerRadius = 16.dp,
+                            contentPadding = PaddingValues(vertical = 12.dp, horizontal = 12.dp),
+                            onClick = {
+                                scope.launch {
+                                    val json = onExportBackup()
+                                    if (json.isNotBlank()) {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(ClipData.newPlainText("PlayTube Backup", json))
+                                        Toast.makeText(context, "Backup JSON copied to clipboard", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Toast.makeText(context, "Backup export failed", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        LiquidPillButton(
+                            label = "Restore JSON",
+                            icon = Icons.Rounded.Restore,
+                            active = false,
+                            cornerRadius = 16.dp,
+                            contentPadding = PaddingValues(vertical = 12.dp, horizontal = 12.dp),
+                            onClick = {
+                                scope.launch {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    val raw = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                                    val ok = raw.isNotBlank() && onImportBackup(raw)
+                                    Toast.makeText(
+                                        context,
+                                        if (ok) "Backup restored successfully" else "No valid PlayTube JSON in clipboard",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }

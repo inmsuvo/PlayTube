@@ -1,6 +1,7 @@
 package com.suvo.playtube.data.innertube
 
 import com.suvo.playtube.data.model.ResolvedStream
+import com.suvo.playtube.data.model.CaptionTrack
 import com.suvo.playtube.data.model.StreamEngine
 import com.suvo.playtube.data.model.StreamOption
 import com.suvo.playtube.data.model.VideoItem
@@ -33,7 +34,7 @@ class StreamResolver(
     private val cache = ConcurrentHashMap<String, ResolvedStream>()
 
     @Volatile
-    var activeEngine: StreamEngine = StreamEngine.STANDARD
+    var activeEngine: StreamEngine = StreamEngine.MULTI_CLIENT_RING
         private set
 
     fun setEngine(engine: StreamEngine) {
@@ -105,6 +106,24 @@ class StreamResolver(
         throw (lastError ?: IllegalStateException("Multi-Client Ring could not extract streams for $videoId"))
     }
 
+
+    private fun extractCaptions(root: JsonObject): List<CaptionTrack> {
+        val list = root["captions"]?.jsonObject
+            ?.get("playerCaptionsTracklistRenderer")?.jsonObject
+            ?.get("captionTracks") as? JsonArray ?: return emptyList()
+        return list.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val baseUrl = obj["baseUrl"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val lang = obj["languageCode"]?.jsonPrimitive?.contentOrNull ?: "en"
+            val nameObj = obj["name"]?.jsonObject
+            val label = nameObj?.get("simpleText")?.jsonPrimitive?.contentOrNull
+                ?: (nameObj?.get("runs") as? JsonArray)?.firstOrNull()?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+                ?: lang.uppercase()
+            val vttUrl = if (baseUrl.contains("fmt=")) baseUrl else "$baseUrl&fmt=vtt"
+            CaptionTrack(languageCode = lang, label = label, baseUrl = vttUrl)
+        }.distinctBy { it.languageCode }
+    }
+
     private fun parseInnerTubePlayerResponse(videoId: String, root: JsonObject, ua: String): ResolvedStream {
         val details = root["videoDetails"]?.jsonObject
         val streamingData = root["streamingData"]?.jsonObject
@@ -165,6 +184,7 @@ class StreamResolver(
             throw IllegalStateException("Client returned no playable URLs")
         }
 
+        val captions = extractCaptions(root)
         return ResolvedStream(
             videoId = videoId,
             title = details?.get("title")?.jsonPrimitive?.contentOrNull.orEmpty(),
@@ -174,6 +194,7 @@ class StreamResolver(
             audioOnlyUrl = bestAudio,
             hlsUrl = hls,
             videoOptions = sorted,
+            captionTracks = captions,
             userAgent = ua,
             isLive = details?.get("isLiveContent")?.jsonPrimitive?.contentOrNull == "true"
         )

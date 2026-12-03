@@ -5,8 +5,39 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class UiThemeStyle {
     LIQUID_GLASS,
-    MATERIAL_COMPOSE
+    MATERIAL_COMPOSE,
+    AMOLED_MINIMAL,
+    NEON_CYBER,
+    CLASSIC_TUBE
 }
+
+@Serializable
+enum class ListItemDensity {
+    COMPACT,
+    COMFORTABLE,
+    SPACIOUS
+}
+
+@Serializable
+enum class SpatialAudioMode {
+    OFF,
+    STUDIO,
+    CINEMA
+}
+
+@Serializable
+enum class RepeatModeOption {
+    OFF,
+    REPEAT_ONE,
+    REPEAT_ALL
+}
+
+@Serializable
+data class CaptionTrack(
+    val languageCode: String,
+    val label: String,
+    val baseUrl: String
+)
 
 @Serializable
 enum class FeedLayoutMode {
@@ -95,6 +126,7 @@ data class ResolvedStream(
     val hlsUrl: String?,
     val videoOptions: List<StreamOption>,
     val relatedVideos: List<VideoItem> = emptyList(),
+    val captionTracks: List<CaptionTrack> = emptyList(),
     val likeCount: Long = -1L,
     val userAgent: String,
     val isLive: Boolean = false,
@@ -119,15 +151,43 @@ data class AppSettings(
     val searchLayoutMode: FeedLayoutMode = FeedLayoutMode.LIST,
     val dynamicThumbnailUi: Boolean = true,
     val liquidGlassBlur: Boolean = false,
+    val amoledBlackEnabled: Boolean = false,
+    val customAccentHex: String = "",
+    val compactNavOnScroll: Boolean = true,
     val beatSyncEnabled: Boolean = false,
+    val showHomeFollowing: Boolean = true,
+    val showHomeQuickPicks: Boolean = true,
+    val showHomeForYou: Boolean = true,
+    val showHomeSpotifyMix: Boolean = true,
     val userDisplayName: String = "",
     val userAvatarUrl: String = "",
     val backgroundPlayEnabled: Boolean = true,
     val autoPipOnLeave: Boolean = true,
     val preferredQualityHeight: Int = 720,
-    val streamEngine: StreamEngine = StreamEngine.STANDARD,
+    val preferredWifiQualityHeight: Int = 1080,
+    val preferredMobileQualityHeight: Int = 480,
+    val streamEngine: StreamEngine = StreamEngine.MULTI_CLIENT_RING,
     val sponsorBlockEnabled: Boolean = true,
     val returnYouTubeDislikeEnabled: Boolean = true,
+    val deArrowEnabled: Boolean = false,
+    val vocalRemoverEnabled: Boolean = false,
+    val crossfadeSeconds: Int = 0,
+    val seekIntervalSeconds: Int = 10,
+    val cloudflareDnsEnabled: Boolean = false,
+    val floatingBottomNav: Boolean = true,
+    val cardCornerRadiusDp: Int = 20,
+    val listItemDensity: ListItemDensity = ListItemDensity.COMFORTABLE,
+    val showChannelAvatars: Boolean = true,
+    val showViewCounts: Boolean = true,
+    val showDurationBadges: Boolean = true,
+    val showGlassOnListItems: Boolean = true,
+    val spatialAudioMode: SpatialAudioMode = SpatialAudioMode.OFF,
+    val reverbAmount: Float = 0f,
+    val headphoneProfileId: String = "off",
+    val skipSilenceEnabled: Boolean = false,
+    val captionsEnabled: Boolean = false,
+    val repeatMode: RepeatModeOption = RepeatModeOption.OFF,
+    val autoplayEnabled: Boolean = true,
     val youtubeCookie: String = "",
     val isSignedIn: Boolean = false
 )

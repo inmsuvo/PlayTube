@@ -343,7 +343,9 @@ fun SuvoGlassNavBar(
     scrollState: SuvoNavScrollState? = null
 ) {
     val style = LocalUiThemeStyle.current
-    val isMaterialMode = style == UiThemeStyle.MATERIAL_COMPOSE
+    val isMaterialMode = style != UiThemeStyle.LIQUID_GLASS
+    val uiCustom = LocalUiCustomization.current
+    val isFloating = uiCustom.floatingBottomNav
     val palette = LocalDynamicPalette.current
     val backdrop = LocalScreenBackdrop.current
     val glassBlurEnabled = LocalLiquidGlassBlur.current
@@ -522,13 +524,27 @@ fun SuvoGlassNavBar(
         }
     }
 
-    val surfaceMod = if (isMaterialMode) {
-        Modifier
-            .shadow(12.dp, CircleShape, clip = false)
-            .clip(CircleShape)
+    val barShape = if (isFloating) CircleShape else androidx.compose.foundation.shape.RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    val surfaceMod = when (style) {
+        UiThemeStyle.MATERIAL_COMPOSE -> Modifier
+            .shadow(if (isFloating) 12.dp else 0.dp, barShape, clip = false)
+            .clip(barShape)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.96f))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape)
-    } else {
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), barShape)
+        UiThemeStyle.AMOLED_MINIMAL -> Modifier
+            .clip(barShape)
+            .background(Color(0xF5050507))
+            .border(1.dp, Color.White.copy(alpha = 0.14f), barShape)
+        UiThemeStyle.NEON_CYBER -> Modifier
+            .shadow(if (isFloating) 14.dp else 0.dp, barShape, clip = false)
+            .clip(barShape)
+            .background(Color(0xF20D0D1C))
+            .border(1.2.dp, palette.primary.copy(alpha = 0.65f), barShape)
+        UiThemeStyle.CLASSIC_TUBE -> Modifier
+            .clip(barShape)
+            .background(Color(0xFA161616))
+            .border(0.8.dp, Color.White.copy(alpha = 0.08f), barShape)
+        UiThemeStyle.LIQUID_GLASS ->
         Modifier.suvoLiquidGlass(
             backdrop = backdrop,
             cornerRadius = (barHeightDp / 2f).dp,
@@ -550,7 +566,7 @@ fun SuvoGlassNavBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = barInsetXDp.dp, vertical = barInsetYDp.dp)
+            .padding(horizontal = if (isFloating) barInsetXDp.dp else 0.dp, vertical = if (isFloating) barInsetYDp.dp else 0.dp)
             .height(barHeightDp.dp)
             .onGloballyPositioned { coords ->
                 barPosInWindow = coords.positionInWindow()

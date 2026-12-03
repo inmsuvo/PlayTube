@@ -31,6 +31,9 @@ import com.suvo.playtube.data.model.SubscribedChannel
 import com.suvo.playtube.data.model.UiThemeStyle
 import com.suvo.playtube.data.extras.SuvoSpotifyImporter
 import com.suvo.playtube.data.innertube.SuvoDeviceAuthClient
+import com.suvo.playtube.data.model.ListItemDensity
+import com.suvo.playtube.data.model.RepeatModeOption
+import com.suvo.playtube.data.model.SpatialAudioMode
 import com.suvo.playtube.data.model.StreamEngine
 import com.suvo.playtube.data.model.VideoItem
 import com.suvo.playtube.player.PlayTubeDownloadHub
@@ -202,8 +205,22 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             preferences.settingsFlow.collect { s ->
                 repository.setStreamEngine(s.streamEngine)
+                app.innerTubeClient.dohDns.enabled = s.cloudflareDnsEnabled
                 playerController.sponsorBlockEnabled = s.sponsorBlockEnabled
                 playerController.returnYouTubeDislikeEnabled = s.returnYouTubeDislikeEnabled
+                playerController.deArrowEnabled = s.deArrowEnabled
+                playerController.crossfadeSeconds = s.crossfadeSeconds
+                playerController.preferredWifiQualityHeight = s.preferredWifiQualityHeight
+                playerController.preferredMobileQualityHeight = s.preferredMobileQualityHeight
+                playerController.setVocalRemover(s.vocalRemoverEnabled)
+                playerController.setSpatialAudioMode(s.spatialAudioMode)
+                if (!playerController.uiState.value.slowedReverbActive) {
+                    playerController.setReverbAmount(s.reverbAmount)
+                }
+                playerController.setHeadphoneProfile(s.headphoneProfileId)
+                playerController.setSkipSilence(s.skipSilenceEnabled)
+                playerController.setRepeatMode(s.repeatMode)
+                playerController.autoplayEnabled = s.autoplayEnabled
             }
         }
         viewModelScope.launch {
@@ -1135,7 +1152,7 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
             refreshUsageRecommendations(isFirstLoad = true)
         }
         viewModelScope.launch { preferences.recordHistory(video) }
-        playerController.playVideo(video, settings.value.preferredQualityHeight)
+        playerController.playVideo(video, playerController.effectivePreferredQualityHeight())
         if (expandPlayer) _isPlayerExpanded.value = true
     }
 
@@ -1355,6 +1372,36 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
     fun setStreamEngine(engine: StreamEngine) = viewModelScope.launch { preferences.setStreamEngine(engine) }
     fun setSponsorBlock(enabled: Boolean) = viewModelScope.launch { preferences.setSponsorBlock(enabled) }
     fun setReturnYouTubeDislike(enabled: Boolean) = viewModelScope.launch { preferences.setReturnYouTubeDislike(enabled) }
+    fun setAmoledBlack(enabled: Boolean) = viewModelScope.launch { preferences.setAmoledBlack(enabled) }
+    fun setCustomAccentHex(hex: String) = viewModelScope.launch { preferences.setCustomAccentHex(hex) }
+    fun setCompactNavOnScroll(enabled: Boolean) = viewModelScope.launch { preferences.setCompactNavOnScroll(enabled) }
+    fun setShowHomeFollowing(enabled: Boolean) = viewModelScope.launch { preferences.setShowHomeFollowing(enabled) }
+    fun setShowHomeQuickPicks(enabled: Boolean) = viewModelScope.launch { preferences.setShowHomeQuickPicks(enabled) }
+    fun setShowHomeForYou(enabled: Boolean) = viewModelScope.launch { preferences.setShowHomeForYou(enabled) }
+    fun setShowHomeSpotifyMix(enabled: Boolean) = viewModelScope.launch { preferences.setShowHomeSpotifyMix(enabled) }
+    fun setWifiQuality(height: Int) = viewModelScope.launch { preferences.setWifiQuality(height) }
+    fun setMobileQuality(height: Int) = viewModelScope.launch { preferences.setMobileQuality(height) }
+    fun setDeArrow(enabled: Boolean) = viewModelScope.launch { preferences.setDeArrow(enabled) }
+    fun setVocalRemover(enabled: Boolean) = viewModelScope.launch { preferences.setVocalRemover(enabled) }
+    fun setCrossfadeSeconds(seconds: Int) = viewModelScope.launch { preferences.setCrossfadeSeconds(seconds) }
+    fun setSeekIntervalSeconds(seconds: Int) = viewModelScope.launch { preferences.setSeekIntervalSeconds(seconds) }
+    fun setCloudflareDns(enabled: Boolean) = viewModelScope.launch { preferences.setCloudflareDns(enabled) }
+    fun setFloatingBottomNav(enabled: Boolean) = viewModelScope.launch { preferences.setFloatingBottomNav(enabled) }
+    fun setCardCornerRadiusDp(dp: Int) = viewModelScope.launch { preferences.setCardCornerRadiusDp(dp) }
+    fun setListItemDensity(density: ListItemDensity) = viewModelScope.launch { preferences.setListItemDensity(density) }
+    fun setShowChannelAvatars(enabled: Boolean) = viewModelScope.launch { preferences.setShowChannelAvatars(enabled) }
+    fun setShowViewCounts(enabled: Boolean) = viewModelScope.launch { preferences.setShowViewCounts(enabled) }
+    fun setShowDurationBadges(enabled: Boolean) = viewModelScope.launch { preferences.setShowDurationBadges(enabled) }
+    fun setShowGlassOnListItems(enabled: Boolean) = viewModelScope.launch { preferences.setShowGlassOnListItems(enabled) }
+    fun setSpatialAudioMode(mode: SpatialAudioMode) = viewModelScope.launch { preferences.setSpatialAudioMode(mode) }
+    fun setReverbAmount(amount: Float) = viewModelScope.launch { preferences.setReverbAmount(amount) }
+    fun setHeadphoneProfileId(id: String) = viewModelScope.launch { preferences.setHeadphoneProfileId(id) }
+    fun setSkipSilence(enabled: Boolean) = viewModelScope.launch { preferences.setSkipSilence(enabled) }
+    fun setCaptionsEnabled(enabled: Boolean) = viewModelScope.launch { preferences.setCaptionsEnabled(enabled) }
+    fun setRepeatMode(mode: RepeatModeOption) = viewModelScope.launch { preferences.setRepeatMode(mode) }
+    fun setAutoplayEnabled(enabled: Boolean) = viewModelScope.launch { preferences.setAutoplayEnabled(enabled) }
+    suspend fun exportSettingsBackup(): String = preferences.exportBackupJson()
+    suspend fun importSettingsBackup(raw: String): Boolean = preferences.importBackupJson(raw)
 
     fun importSpotifyLink(rawUrl: String) {
         if (rawUrl.isBlank()) return

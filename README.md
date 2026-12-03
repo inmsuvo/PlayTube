@@ -1,176 +1,52 @@
-# PlayTube
+# PlayTube — Suvo Max Edition
 
-An Android YouTube video and music player built with **Jetpack Compose**, **Media3 ExoPlayer**, **NewPipeExtractor**, and a custom AGSL **Suvo Liquid Glass** design system.
+A modern, deeply customizable Android YouTube video & music player built with **Kotlin**, **Jetpack Compose**, and **Media3 ExoPlayer**, featuring a custom AGSL **Liquid Glass** UI engine, 5 switchable UI themes, pro audio DSP, closed captions (CC), and a 6-client Multi-Client Ring stream resolver.
 
-| Attribute | Details |
-| :--- | :--- |
-| **Application ID** | `com.suvo.playtube` |
-| **Version** | `2.1.0` (`versionCode = 5`) |
-| **Minimum SDK** | Android 12 (`minSdk = 31`) |
-| **Target / Compile SDK** | `targetSdk = 35` / `compileSdk = 36` |
-| **Language & Runtime** | Kotlin `2.3.10`, Java 17, Coroutines `1.10.1` |
+## Key Features
 
----
+### Multi-Theme UI Engine & Deep Customization Studio
+- **5 Switchable UI Themes**:
+  - **Liquid Glass**: Real-time AGSL optical refraction & frosted blur surfaces
+  - **Material 3**: Dynamic tonal surfaces adapting to active thumbnail artwork
+  - **AMOLED Minimal**: True `#000000` pure black OLED canvas with crisp dividers
+  - **Neon Cyber**: Electric cyan & magenta high-contrast accents
+  - **Classic Tube**: Clean dark cinema aesthetic
+- **Full List & Card Customization**:
+  - Floating Capsule vs. Docked Full-Width Bottom Navigation (with optional Compact on Scroll)
+  - Glass on List Items toggle
+  - Card Corner Radius selector (`Sharp 10dp`, `Balanced 20dp`, `Rounded 28dp`)
+  - List Item Density (`Compact`, `Balanced`, `Spacious`)
+  - Toggleable **Channel Avatars**, **View Counts**, and **Duration Badges**
+  - Custom Accent Color swatches, Pure AMOLED Black, Thumbnail Dynamic UI, and Beat Sync Glow
+  - Home Feed section visibility toggles (`Following`, `Quick Picks`, `For You`, `Spotify Mix`)
+- **Settings & Library Backup / Restore**: Export and restore all settings, UI customization, and local playlists via JSON clipboard backup.
 
-## Features
+### Complete Video Player Controls
+- **Closed Captions (CC)**: One-tap CC toggle and multi-language subtitle track picker (`WebVTT` side-loaded via Media3 `MergingMediaSource`).
+- **Loop & Playback Modes**: Repeat (`Off`, `Repeat One`, `Repeat All`), **A-B Loop** (mark A → mark B → clear), and **Autoplay Next** toggle.
+- **Fullscreen Frame Modes**: Switch cleanly between `Fit`, `Crop`, `Fill`, `Fit Width`, and `Fit Height`.
+- **Precision Controls**: Hold-to-2x speed, configurable double-tap seek (`5s`–`30s`), screen lock, Picture-in-Picture (PiP), Background Audio mode, and fixed theme-independent frosted video overlay controls.
+- **Zero Shorts**: Focused strictly on full-length videos, music, and playlists.
 
-### Playback & Streaming
-- **Media3 ExoPlayer Engine**: Adaptive HLS and DASH playback with fast-start buffering, `MediaLibraryService` (`PlaybackService`) integration, and continuous foreground media notifications across background track transitions.
-- **Dual Stream Extraction Engine (Switchable in Settings)**: Choose between **Standard** (`NewPipeExtractor` + InnerTube fallbacks) and **Multi-Client Ring** (6-client 2026 InnerTube ring: `VISIONOS`, `ANDROID_VR`, `IOS`, `TVHTML5`, `WEB_EMBEDDED_PLAYER`, `ANDROID` with `visitorData`, `cpn`, and `supportXhr=false` with HD adaptive pairing) inside `StreamResolver`.
-- **SponsorBlock, Return YouTube Dislike & Synced Lyrics**: Built-in `SuvoExtrasClient` auto-skips Sponsor/Intro/Outro/Self-Promo segments, displays community dislike counts on the player Dislike button, and opens a live tap-to-seek Synced Lyrics sheet (`LRCLIB`).
-- **Reliable Up Next Queue**: Deduplicated, song-synchronized Up Next queue that refreshes immediately on every track change and clears stale playlist queues when starting a new video directly.
-- **Full Player Controls & Gestures**: Double-tap ±10s seek, hold-to-2x speed, theme-independent frosted video overlay controls, fullscreen frame cycling (`Fit`, `Crop`, `Fill`, `Fit Width`, `Fit Height`), auto-PiP, and custom PiP controls.
-- **Deep Links & Share Sheet**: Handles `youtube.com`, `m.youtube.com`, `music.youtube.com`, and `youtu.be` links directly as well as shared URLs via the Android Share Sheet.
-- **Sleep Timer**: Countdown timer with a smooth 3-second volume fade-out or a **Stop at end of video** option (`SleepTimerManager`).
+### Pro Audio DSP Engine
+- **12-Band Parametric Equalizer** + Bass Boost & Loudness Enhancer.
+- **Spatial Audio DSP**: `Off`, `Studio`, and `Cinema` Haas stereo widening & room acoustics.
+- **AutoEq Headphone Correction**: 13 built-in 12-band Harman target compensation curves (Sony WH-1000XM5/XM4, AirPods Pro 2, Galaxy Buds2 Pro, OnePlus Buds Pro 2, Nothing Ear (2), Sennheiser HD 650, Audio-Technica M50x, Moondrop Chu II, KZ ZSN Pro X, and more).
+- **Slowed + Reverb** one-tap preset (`0.85x` speed & pitch + Schroeder comb-filter reverb).
+- **Karaoke Vocal Remover**, **Skip Silence**, **Crossfade** (`0s`–`12s`), and independent playback speed (`0.25x`–`4.0x`).
+- **Live Synced Lyrics** powered by LRCLIB.
 
-### AI-Powered "For You" Feed
-- **Personalized Endless Feed**: Combines in-app watch telemetry, favorites, searches, and time-of-day context via `ForYouLlmClient`, `ForYouProfileStore`, and `ForYouFeedMixer`.
-- **Resilient Ranking**: Queries the Kilo AI Gateway (`kilo-auto/free`) for keyword generation and candidate re-ranking, with deterministic local scoring as an automatic fallback and tie-breaker, channel diversity enforcement, and ~20% time-of-day exploration.
-- **Collapsible Header Filters**: Tap the **PlayTube** title in the Home top bar to reveal the animated horizontal feed filter bar (`All`, `Music`, `Mixes`, `Gaming`, etc.); selecting a filter automatically collapses the bar.
-- **Signed-In Experience**: Optional WebView-based YouTube sign-in (`WebSignInScreen`) unlocks the **Following** feed and signed-in video actions.
+### Streaming, Account & Community Enhancements
+- **Default 6-Client Multi-Client Ring** (`VISIONOS`, `ANDROID_VR`, `IOS`, `TVHTML5`, `WEB_EMBEDDED_PLAYER`, `ANDROID`) with automatic fallback and optional `Standard` mode.
+- **Separate Wi-Fi & Mobile Data Quality** preferences + optional **Cloudflare `1.1.1.1` DNS-over-HTTPS**.
+- **Official YouTube Account Sign-In**: Chrome Custom Tab OAuth Device-Code flow with automatic token refresh (plus fallback Web Sign-In).
+- **SponsorBlock Auto-Skip**, **Return YouTube Dislike**, **DeArrow Clean Titles**, and **Spotify Playlist / Track Importer**.
 
-### Custom 12-Band DSP Equalizer
-- **In-Pipeline Audio Processing**: `EqAudioProcessor` runs directly inside ExoPlayer's audio pipeline (`BaseAudioProcessor`), removing any dependency on device-specific vendor equalizer effects.
-- **12 Peaking Bands**: `31 Hz`, `62 Hz`, `125 Hz`, `250 Hz`, `500 Hz`, `1 kHz`, `2 kHz`, `4 kHz`, `6 kHz`, `8 kHz`, `12 kHz`, and `16 kHz` with an interactive frequency curve editor (`EqCurveEditor`).
-- **Rotary Effects & Limiter**: Dedicated circular rotary knobs (`EqRotaryKnob`) for **Preamp Gain** (`-12` to `+12 dB`), **Bass Shelf** (up to `+10 dB` @ `110 Hz`), **Loudness** (up to `+9 dB`), **Stereo Widen** (virtualizer), and a built-in soft **Limiter**.
-- **15 Built-In Presets**: Flat, Bass Boost, Bass Reducer, Treble Boost, Vocal, Rock, Pop, Hip Hop, Electronic, Dance, Jazz, Acoustic, Classical, Heavy Metal, Relaxed, plus automatic `Custom` detection.
-
-### Suvo Liquid Glass UI & Floating Navigation
-- **Custom AGSL Liquid Glass Engine (`SuvoLiquidGlass.kt`)**: Zero third-party backdrop dependency — captures live Compose `GraphicsLayer` backdrops (`SuvoBackdrop`, `suvoBackdropSource`) and applies chained saturation, blur, AGSL edge lens refraction with 7-tap chromatic dispersion, and diagonal specular rim highlights on Android 13+ (with hardware blur + rim fallback on Android 12).
-- **Dual Theme Architecture**: Switch between **Liquid Glass** (with optional frosted blur toggle) and **Material 3** (`PlayTubeDesign.kt`).
-- **Floating Capsule Bottom Navigation (`SuvoBottomNav.kt`)**: Shared floating capsule bar for both Liquid Glass and Material 3 themes featuring 2nd-order damped spring physics, horizontal drag scrubbing with segment haptics, scroll-to-compact behavior (`SuvoNavScrollState`), procedural animated vector icons (`SuvoAnimatedNavIcon`), and an AGSL circular wave tab reveal (`SuvoTabRevealHost`).
-- **Dynamic Visuals**: Thumbnail-driven dynamic color palettes (`ThumbnailDynamicTheme.kt` via `androidx.palette`) and real-time audio-reactive ambient glow (`BeatAnalyzer`, `BeatSyncEngine`, `BeatGlow`).
-- **Windowed Lists & Grids**: Custom `WindowedLazyList` / `WindowedLazyRow` (`WindowedLazyList.kt`) with bounded sliding windows and hysteresis (`WindowSlideCalculator`) for smooth scrolling across Home, Search, Up Next, Library, and Comments, paired with List/Grid layout toggles and Voice Search (`VoiceSearchButton.kt`).
-
-### Library & Offline Downloads
-- **Offline Downloads**: Foreground Media3 `PlayTubeDownloadService` with progress tracking and management in `DownloadsScreen`.
-- **Local Library & Spotify Import**: Persistent Favorites, custom Local Playlists, Watch History, and one-tap **Spotify Playlist / Album / Track Import** (`SuvoSpotifyImporter`) that resolves public Spotify links directly into playable PlayTube playlists.
-- **Chrome Custom Tabs & Web Sign-In**: Sign in to YouTube via **Chrome Custom Tabs** (`androidx.browser`) or in-app WebView session sync (`WebSignInScreen`).
-
----
-
-## Tech Stack
-
-| Layer | Libraries & Versions |
-| :--- | :--- |
-| **UI & Design** | Jetpack Compose BOM `2026.02.00`, Material 3 `1.5.0-alpha14`, Custom AGSL `SuvoLiquidGlass` + `SuvoBottomNav`, Coil Compose `2.7.0`, AndroidX Palette `1.0.0` |
-| **Media & Audio** | AndroidX Media3 `1.5.1` (`exoplayer`, `exoplayer-hls`, `exoplayer-dash`, `session`, `ui`), custom `EqAudioProcessor` DSP |
-| **Extraction & Networking** | NewPipeExtractor `v0.27.1`, OkHttp `4.12.0`, Kotlinx Serialization JSON `1.8.0` |
-| **State & Persistence** | AndroidX Lifecycle / ViewModel Compose `2.8.7`, Jetpack DataStore Preferences `1.1.1` |
-| **Build & Tooling** | Android Gradle Plugin `8.13.2`, Gradle `8.13`, Core Library Desugaring (`desugar_jdk_libs_nio:2.1.3`), JUnit `4.13.2` |
+## Build & Tech Stack
+- **Language**: Kotlin `2.3.10`
+- **UI**: Jetpack Compose BOM `2026.02.00` + Material 3 + custom AGSL RuntimeShader (`minSdk 31`, `targetSdk 35`, `compileSdk 36`)
+- **Media**: AndroidX Media3 ExoPlayer `1.5.1`
+- **CI**: Automated GitHub Actions release APK workflow (`.github/workflows/build.yml`, JDK 17, Gradle 8.13)
 
 ---
-
-## Project Structure
-
-```text
-PlayTube/
-├── .github/workflows/
-│   └── build.yml                  # CI workflow: SDK 36, font fetch, signed Release APK
-├── app/
-│   ├── build.gradle.kts           # App config (minSdk 31, targetSdk 35, compileSdk 36)
-│   ├── proguard-rules.pro         # R8/ProGuard keep rules for release minification
-│   └── src/
-│       ├── main/
-│       │   ├── AndroidManifest.xml
-│       │   ├── java/com/suvo/playtube/
-│       │   │   ├── MainActivity.kt
-│       │   │   ├── PlayTubeApp.kt
-│       │   │   ├── data/
-│       │   │   │   ├── foryou/        # AI feed config, LLM client, mixer, profile, policy
-│       │   │   │   ├── innertube/     # InnerTubeClient, StreamResolver, parsers
-│       │   │   │   ├── model/         # Video & comment data models
-│       │   │   │   ├── prefs/         # DataStore preferences & local library
-│       │   │   │   └── repository/    # PlayTubeRepository
-│       │   │   ├── player/            # ExoPlayer controller, PlaybackService, DSP EQ, BeatAnalyzer, downloads, sleep timer
-│       │   │   ├── ui/
-│       │   │   │   ├── components/    # WindowedLazyList, comments sheet, voice search
-│       │   │   │   ├── screens/       # Home, Player, Downloads, Equalizer, Settings, WebSignIn
-│       │   │   │   ├── theme/         # SuvoLiquidGlass, SuvoBottomNav, PlayTubeDesign, BeatGlow, knobs, sliders, dynamic theme
-│       │   │   │   └── EqualizerActivity.kt
-│       │   │   └── viewmodel/         # PlayTubeViewModel
-│       │   └── res/
-│       └── test/java/com/suvo/playtube/
-│           ├── data/foryou/ForYouRefreshPolicyTest.kt
-│           └── ui/components/WindowedListLogicTest.kt
-├── gradle/libs.versions.toml      # Version catalog
-├── build.gradle.kts
-├── gradle.properties
-└── settings.gradle.kts
-```
-
----
-
-## Getting Started
-
-### Prerequisites
-- **JDK 17** (Temurin or compatible)
-- **Android SDK 36** (`platforms;android-36`, `build-tools;36.0.0`)
-- **Gradle 8.13** (or Android Studio with Gradle 8.13+)
-
-### 1. Download Required Fonts
-The app references three Google Fonts in `app/src/main/res/font/` that are fetched at build time in CI:
-- `outfit_semibold.ttf` (Outfit 600)
-- `plus_jakarta_sans_medium.ttf` (Plus Jakarta Sans 500)
-- `manrope_regular.ttf` (Manrope 400)
-
-You can download them automatically with the same Python snippet used in `.github/workflows/build.yml`:
-
-```bash
-mkdir -p app/src/main/res/font
-python3 - << 'PYEOF'
-import re, urllib.request
-fonts = [
-    ("Outfit:wght@600", "app/src/main/res/font/outfit_semibold.ttf"),
-    ("Plus+Jakarta+Sans:wght@500", "app/src/main/res/font/plus_jakarta_sans_medium.ttf"),
-    ("Manrope:wght@400", "app/src/main/res/font/manrope_regular.ttf"),
-]
-for fam, out_path in fonts:
-    css_url = f"https://fonts.googleapis.com/css2?family={fam}"
-    req = urllib.request.Request(css_url, headers={"User-Agent": "curl/8.0"})
-    css = urllib.request.urlopen(req, timeout=20).read().decode("utf-8")
-    urls = re.findall(r"url\((https://[^)]+\.ttf)\)", css)
-    urllib.request.urlretrieve(urls[-1], out_path)
-    print(f"Downloaded {out_path}")
-PYEOF
-```
-
-### 2. Build the APK
-
-```bash
-# Debug build
-./gradlew assembleDebug
-
-# Minified Release build (signed with debug keystore by default in app/build.gradle.kts)
-./gradlew assembleRelease
-```
-
-The release APK is generated under `app/build/outputs/apk/release/`.
-
-### 3. Run Unit Tests
-
-```bash
-./gradlew testDebugUnitTest
-```
-
----
-
-## Permissions
-
-| Permission | Purpose |
-| :--- | :--- |
-| `INTERNET`, `ACCESS_NETWORK_STATE` | Streaming, search, InnerTube requests, and AI feed updates |
-| `WAKE_LOCK`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Uninterrupted background audio playback and media controls |
-| `FOREGROUND_SERVICE_DATA_SYNC` | Background offline video/audio downloads |
-| `POST_NOTIFICATIONS` | Playback and download status notifications on Android 13+ |
-| `RECORD_AUDIO` | Voice search input (`VoiceSearchButton`) |
-
----
-
-## CI/CD
-
-GitHub Actions (`.github/workflows/build.yml`) runs on pushes and pull requests to `main` / `master` (and manual `workflow_dispatch`):
-1. Configures JDK 17, Android SDK 36, and Gradle 8.13.
-2. Downloads the required Google Fonts into `app/src/main/res/font/`.
-3. Builds the minified Release APK (`gradle assembleRelease --no-daemon`).
-4. Uploads the artifact as `PlayTube-Release-APK`.
+Built by **Suvo** ([@inmsuvo](https://github.com/inmsuvo))
