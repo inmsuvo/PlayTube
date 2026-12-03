@@ -663,6 +663,8 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
             repository.setOAuthToken(accessToken)
             _showWebSignIn.value = false
             refreshHome()
+            refreshYoutubePlaylists()
+            refreshSubscribedChannels()
             refreshUserProfile()
         }
     }

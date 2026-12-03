@@ -103,7 +103,7 @@ fun WebSignInScreen(
         val deadline = System.currentTimeMillis() + session.expiresInSec * 1000L
         while (System.currentTimeMillis() < deadline) {
             delay(pollMs)
-            when (val res = authClient.pollForToken(session.deviceCode)) {
+            when (val res = authClient.pollForToken(session)) {
                 is DeviceTokenPollResult.Pending -> Unit
                 is DeviceTokenPollResult.SlowDown -> pollMs = (pollMs + 2000L).coerceAtMost(10_000L)
                 is DeviceTokenPollResult.Expired -> {

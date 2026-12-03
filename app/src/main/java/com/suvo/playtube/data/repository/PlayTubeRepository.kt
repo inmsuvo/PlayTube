@@ -69,7 +69,7 @@ class PlayTubeRepository(
     }
 
     suspend fun loadYoutubePlaylists(): List<PlaylistSummary> {
-        if (innerTubeClient.cookie.isBlank()) return emptyList()
+        if (innerTubeClient.cookie.isBlank() && innerTubeClient.oauthAccessToken.isBlank()) return emptyList()
         return runCatching {
             val resp = innerTubeClient.browseUserPlaylists()
             YouTubeParser.parseUserPlaylists(resp)
@@ -114,7 +114,7 @@ class PlayTubeRepository(
     }
 
     suspend fun loadSubscribedChannels(): List<SubscribedChannel> {
-        if (innerTubeClient.cookie.isBlank()) return emptyList()
+        if (innerTubeClient.cookie.isBlank() && innerTubeClient.oauthAccessToken.isBlank()) return emptyList()
         return runCatching {
             val resp = innerTubeClient.browseSubscribedChannels()
             YouTubeParser.parseSubscribedChannels(resp)
