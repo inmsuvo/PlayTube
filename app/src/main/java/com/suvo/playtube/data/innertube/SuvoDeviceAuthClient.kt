@@ -41,9 +41,10 @@ sealed interface DeviceTokenPollResult {
 
 /**
  * YouTube TV OAuth 2.0 Device Flow client for official youtube.com Chrome Custom Tab sign-in.
- * Dynamically extracts live YouTube TV OAuth client credentials from youtube.com/tv so they
- * never go stale (preventing HTTP 401 invalid_client), requests a pairing code, polls every ~3s,
- * and returns OAuth tokens so PlayTube automatically closes the Chrome tab and returns to the app.
+ * Dynamically extracts the live base-js URL from youtube.com/tv (Cobalt path), parses the live
+ * clientId + obfuscated secret property, calls /o/oauth2/device/code with model_name="ytlr::"
+ * and YouTube TV scope, polls /o/oauth2/token every 3s, and returns OAuth tokens so PlayTube
+ * automatically closes the Chrome Custom Tab and returns to the app.
  */
 class SuvoDeviceAuthClient {
 
@@ -51,7 +52,7 @@ class SuvoDeviceAuthClient {
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
@@ -61,71 +62,68 @@ class SuvoDeviceAuthClient {
     private fun extractLiveTvCredentials(): Pair<String, String> {
         cachedCreds?.let { return it }
 
-        val tvHtml = runCatching {
-            val req = Request.Builder()
+        val tvHtml = http.newCall(
+            Request.Builder()
                 .url("https://www.youtube.com/tv")
                 .header("User-Agent", TV_USER_AGENT)
                 .header("Accept-Language", "en-US,en;q=0.9")
                 .build()
-            http.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+        ).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw IllegalStateException("Could not reach youtube.com/tv (HTTP ${resp.code})")
             }
-        }.getOrDefault("")
+            resp.body?.string().orEmpty()
+        }
 
-        // Find all JS bundle URLs referenced by youtube.com/tv
-        val scriptUrls = Regex("""["']((?:https://www\.youtube\.com)?/s/[^"']+?\.js)["']""")
-            .findAll(tvHtml)
-            .map { m ->
-                val u = m.groupValues[1]
-                if (u.startsWith("http")) u else "https://www.youtube.com$u"
-            }
-            .distinct()
-            .sortedByDescending { it.contains("tv") || it.contains("base") || it.contains("app") }
-            .take(6)
-            .toList()
-
-        val idRegex = Regex("""(\d{10,15}-[a-zA-Z0-9_-]{20,45}\.apps\.googleusercontent\.com)""")
-        val secretPairRegex = Regex(
-            """(\d{10,15}-[a-zA-Z0-9_-]{20,45}\.apps\.googleusercontent\.com)["']?\s*[,;:\s\w="']*?(?:client_?secret|secret)["']?\s*[:=]\s*["']([a-zA-Z0-9_-]{18,45})["']""",
-            RegexOption.IGNORE_CASE
+        val baseJsPatterns = listOf(
+            Regex("""id="base-js"\s+src="(.*?)""""),
+            Regex("""\.src\s*=\s*'(.*?m=base)'"""),
+            Regex("""\.src\s*=\s*'(.*?)';\s*.\.id\s*=\s*'base-js'"""),
+            Regex("""["']((?:https://www\.youtube\.com)?/s/[^"']+?(?:base|main|tv-player)[^"']*?\.js)["']""")
         )
 
-        for (jsUrl in scriptUrls) {
+        val candidateUrls = LinkedHashSet<String>()
+        for (pattern in baseJsPatterns) {
+            pattern.findAll(tvHtml).forEach { m ->
+                val raw = m.groupValues[1].trim()
+                if (raw.isNotBlank()) {
+                    val normalized = when {
+                        raw.startsWith("http://") || raw.startsWith("https://") -> raw
+                        raw.startsWith("//") -> "https:$raw"
+                        raw.startsWith("/") -> "https://www.youtube.com$raw"
+                        else -> "https://www.youtube.com/$raw"
+                    }
+                    candidateUrls.add(normalized)
+                }
+            }
+        }
+
+        // Exact pattern from YouTube TV base-js: clientId:"xxx.apps.googleusercontent.com",<minVar>:"<secret>"
+        val exactCredRegex = Regex(
+            """clientId:"([-\w]+\.apps\.googleusercontent\.com)",\n?[$\w]+:"([\w-]+)""""
+        )
+
+        for (jsUrl in candidateUrls.take(6)) {
             val js = runCatching {
-                val req = Request.Builder()
-                    .url(jsUrl)
-                    .header("User-Agent", TV_USER_AGENT)
-                    .build()
-                http.newCall(req).execute().use { resp ->
+                http.newCall(
+                    Request.Builder()
+                        .url(jsUrl)
+                        .header("User-Agent", TV_USER_AGENT)
+                        .build()
+                ).execute().use { resp ->
                     if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
                 }
             }.getOrDefault("")
             if (js.isBlank()) continue
 
-            secretPairRegex.find(js)?.let { m ->
+            exactCredRegex.find(js)?.let { m ->
                 val pair = m.groupValues[1] to m.groupValues[2]
                 cachedCreds = pair
                 return pair
             }
-
-            // Fallback: look near any matched client_id for a GOCSPX- or standard secret
-            idRegex.findAll(js).forEach { idMatch ->
-                val start = (idMatch.range.first - 200).coerceAtLeast(0)
-                val end = (idMatch.range.last + 350).coerceAtMost(js.length)
-                val window = js.substring(start, end)
-                val secMatch = Regex("""["'](GOCSPX-[a-zA-Z0-9_-]{20,40}|[a-zA-Z0-9_-]{24})["']""")
-                    .findAll(window)
-                    .map { it.groupValues[1] }
-                    .firstOrNull { !it.contains("apps.googleusercontent") && it != idMatch.groupValues[1] }
-                if (secMatch != null) {
-                    val pair = idMatch.groupValues[1] to secMatch
-                    cachedCreds = pair
-                    return pair
-                }
-            }
         }
 
-        throw IllegalStateException("Could not load live YouTube TV sign-in credentials. Tap Use Web Sign-In below.")
+        throw IllegalStateException("Could not extract live YouTube TV sign-in credentials. Tap Use Web Sign-In below.")
     }
 
     suspend fun requestDeviceCode(): DeviceCodeSession = withContext(Dispatchers.IO) {
@@ -133,16 +131,15 @@ class SuvoDeviceAuthClient {
 
         val payload = buildJsonObject {
             put("client_id", clientId)
-            put("scope", YOUTUBE_SCOPE)
             put("device_id", UUID.randomUUID().toString())
-            put("device_model", "ytlr::")
+            put("model_name", MODEL_NAME)
+            put("scope", APP_SCOPE)
         }.toString()
 
         val req = Request.Builder()
             .url("https://www.youtube.com/o/oauth2/device/code")
             .header("User-Agent", TV_USER_AGENT)
-            .header("Origin", "https://www.youtube.com")
-            .header("Referer", "https://www.youtube.com/tv")
+            .header("Content-Type", "application/json")
             .post(payload.toRequestBody(jsonMediaType))
             .build()
 
@@ -159,14 +156,16 @@ class SuvoDeviceAuthClient {
                 ?: throw IllegalStateException("Missing user_code")
             val verificationUrl = obj["verification_url"]?.jsonPrimitive?.contentOrNull
                 ?: "https://www.youtube.com/activate"
+            val completeUrl = obj["verification_url_complete"]?.jsonPrimitive?.contentOrNull
+                ?.takeIf { it.isNotBlank() }
+                ?: "https://www.youtube.com/activate?user_code=$userCode"
             val interval = (obj["interval"]?.jsonPrimitive?.intOrNull ?: 3).coerceIn(3, 10)
             val expiresIn = obj["expires_in"]?.jsonPrimitive?.intOrNull ?: 1800
-            val fullUrl = "https://www.youtube.com/activate?user_code=$userCode"
             DeviceCodeSession(
                 deviceCode = deviceCode,
                 userCode = userCode,
                 verificationUrl = verificationUrl,
-                fullVerificationUrl = fullUrl,
+                fullVerificationUrl = completeUrl,
                 intervalSec = interval,
                 expiresInSec = expiresIn,
                 clientId = clientId,
@@ -178,17 +177,16 @@ class SuvoDeviceAuthClient {
     suspend fun pollForToken(session: DeviceCodeSession): DeviceTokenPollResult = withContext(Dispatchers.IO) {
         runCatching {
             val payload = buildJsonObject {
+                put("code", session.deviceCode)
                 put("client_id", session.clientId)
                 put("client_secret", session.clientSecret)
-                put("code", session.deviceCode)
-                put("grant_type", "http://oauth.net/grant_type/device/1.0")
+                put("grant_type", GRANT_TYPE_DEVICE)
             }.toString()
 
             val req = Request.Builder()
                 .url("https://www.youtube.com/o/oauth2/token")
                 .header("User-Agent", TV_USER_AGENT)
-                .header("Origin", "https://www.youtube.com")
-                .header("Referer", "https://www.youtube.com/tv")
+                .header("Content-Type", "application/json")
                 .post(payload.toRequestBody(jsonMediaType))
                 .build()
 
@@ -221,7 +219,9 @@ class SuvoDeviceAuthClient {
     }
 
     companion object {
-        private const val YOUTUBE_SCOPE = "http://gdata.youtube.com https://www.googleapis.com/auth/youtube"
+        private const val APP_SCOPE = "http://gdata.youtube.com https://www.googleapis.com/auth/youtube-paid-content"
+        private const val GRANT_TYPE_DEVICE = "http://oauth.net/grant_type/device/1.0"
+        private const val MODEL_NAME = "ytlr::"
         private const val TV_USER_AGENT = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version"
     }
 }
