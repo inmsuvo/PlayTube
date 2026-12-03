@@ -327,6 +327,7 @@ class PlayTubePreferences(private val context: Context) {
         }
     }
     suspend fun getYoutubeOAuthToken(): String = context.dataStore.data.first()[Keys.YT_OAUTH_TOKEN].orEmpty()
+    suspend fun getYoutubeOAuthRefreshToken(): String = context.dataStore.data.first()[Keys.YT_OAUTH_REFRESH].orEmpty()
 
     suspend fun createPlaylistWithVideos(name: String, videos: List<VideoItem>) {
         val clean = name.trim().ifBlank { "Spotify Import" }

@@ -117,7 +117,20 @@ class PlayTubeRepository(
         if (innerTubeClient.cookie.isBlank() && innerTubeClient.oauthAccessToken.isBlank()) return emptyList()
         return runCatching {
             val resp = innerTubeClient.browseSubscribedChannels()
-            YouTubeParser.parseSubscribedChannels(resp)
+            val direct = YouTubeParser.parseSubscribedChannels(resp)
+            if (direct.isNotEmpty()) return@runCatching direct
+            // On TV OAuth, FEsubscriptions returns subscribed videos; derive channels from them if channel tiles are absent
+            val videos = YouTubeParser.parseHomeResponse(resp).videos
+            videos
+                .filter { it.channelName.isNotBlank() && it.channelName != "YouTube" }
+                .distinctBy { it.channelId.ifBlank { it.channelName.lowercase() } }
+                .map { v ->
+                    SubscribedChannel(
+                        channelId = v.channelId.ifBlank { v.channelName },
+                        name = v.channelName,
+                        avatarUrl = v.channelAvatarUrl.orEmpty().ifBlank { v.thumbnailUrl }
+                    )
+                }
         }.getOrDefault(emptyList())
     }
 
@@ -130,31 +143,31 @@ class PlayTubeRepository(
     }
 
     suspend fun likeVideo(videoId: String): Boolean = runCatching {
-        if (innerTubeClient.cookie.isBlank()) return false
+        if (innerTubeClient.cookie.isBlank() && innerTubeClient.oauthAccessToken.isBlank()) return false
         innerTubeClient.likeVideo(videoId)
         true
     }.getOrDefault(false)
 
     suspend fun dislikeVideo(videoId: String): Boolean = runCatching {
-        if (innerTubeClient.cookie.isBlank()) return false
+        if (innerTubeClient.cookie.isBlank() && innerTubeClient.oauthAccessToken.isBlank()) return false
         innerTubeClient.dislikeVideo(videoId)
         true
     }.getOrDefault(false)
 
     suspend fun removeLikeVideo(videoId: String): Boolean = runCatching {
-        if (innerTubeClient.cookie.isBlank()) return false
+        if (innerTubeClient.cookie.isBlank() && innerTubeClient.oauthAccessToken.isBlank()) return false
         innerTubeClient.removeLikeVideo(videoId)
         true
     }.getOrDefault(false)
 
     suspend fun subscribeChannel(channelId: String): Boolean = runCatching {
-        if (innerTubeClient.cookie.isBlank() || channelId.isBlank()) return false
+        if ((innerTubeClient.cookie.isBlank() && innerTubeClient.oauthAccessToken.isBlank()) || channelId.isBlank()) return false
         innerTubeClient.subscribeChannel(channelId)
         true
     }.getOrDefault(false)
 
     suspend fun unsubscribeChannel(channelId: String): Boolean = runCatching {
-        if (innerTubeClient.cookie.isBlank() || channelId.isBlank()) return false
+        if ((innerTubeClient.cookie.isBlank() && innerTubeClient.oauthAccessToken.isBlank()) || channelId.isBlank()) return false
         innerTubeClient.unsubscribeChannel(channelId)
         true
     }.getOrDefault(false)

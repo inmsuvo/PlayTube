@@ -358,7 +358,8 @@ class InnerTubeClient(
                 if (!params.isNullOrBlank()) put("params", params)
             }
         },
-        includeAuth = true
+        includeAuth = true,
+        useTvOAuth = isOAuthOnly()
     )
 
     suspend fun browseTrending(): JsonObject = postInnerTube(
@@ -384,7 +385,8 @@ class InnerTubeClient(
                             put("returnPersonaAccounts", false)
                         }
                     },
-                    includeAuth = true
+                    includeAuth = true,
+                    useTvOAuth = true
                 )
                 var foundName: String? = null
                 var foundAvatar: String? = null
@@ -461,18 +463,20 @@ class InnerTubeClient(
         endpoint = "browse",
         payload = buildJsonObject {
             put("context", authContext())
-            put("browseId", "FEplaylist_aggregation")
+            put("browseId", if (isOAuthOnly()) "FElibrary" else "FEplaylist_aggregation")
         },
-        includeAuth = true
+        includeAuth = true,
+        useTvOAuth = isOAuthOnly()
     )
 
     suspend fun browseSubscribedChannels(): JsonObject = postInnerTube(
         endpoint = "browse",
         payload = buildJsonObject {
             put("context", authContext())
-            put("browseId", "FEchannels")
+            put("browseId", if (isOAuthOnly()) "FEsubscriptions" else "FEchannels")
         },
-        includeAuth = true
+        includeAuth = true,
+        useTvOAuth = isOAuthOnly()
     )
 
     suspend fun browseChannelVideos(channelId: String): JsonObject = postInnerTube(
@@ -481,52 +485,58 @@ class InnerTubeClient(
             put("context", authContext())
             put("browseId", channelId)
         },
-        includeAuth = true
+        includeAuth = true,
+        useTvOAuth = isOAuthOnly()
     )
 
     suspend fun likeVideo(videoId: String): JsonObject = postInnerTube(
         endpoint = "like/like",
         payload = buildJsonObject {
-            put("context", webContext())
+            put("context", authContext())
             putJsonObject("target") { put("videoId", videoId) }
         },
-        includeAuth = true
+        includeAuth = true,
+        useTvOAuth = isOAuthOnly()
     )
 
     suspend fun dislikeVideo(videoId: String): JsonObject = postInnerTube(
         endpoint = "like/dislike",
         payload = buildJsonObject {
-            put("context", webContext())
+            put("context", authContext())
             putJsonObject("target") { put("videoId", videoId) }
         },
-        includeAuth = true
+        includeAuth = true,
+        useTvOAuth = isOAuthOnly()
     )
 
     suspend fun removeLikeVideo(videoId: String): JsonObject = postInnerTube(
         endpoint = "like/removelike",
         payload = buildJsonObject {
-            put("context", webContext())
+            put("context", authContext())
             putJsonObject("target") { put("videoId", videoId) }
         },
-        includeAuth = true
+        includeAuth = true,
+        useTvOAuth = isOAuthOnly()
     )
 
     suspend fun subscribeChannel(channelId: String): JsonObject = postInnerTube(
         endpoint = "subscription/subscribe",
         payload = buildJsonObject {
-            put("context", webContext())
+            put("context", authContext())
             putJsonArray("channelIds") { add(JsonPrimitive(channelId)) }
         },
-        includeAuth = true
+        includeAuth = true,
+        useTvOAuth = isOAuthOnly()
     )
 
     suspend fun unsubscribeChannel(channelId: String): JsonObject = postInnerTube(
         endpoint = "subscription/unsubscribe",
         payload = buildJsonObject {
-            put("context", webContext())
+            put("context", authContext())
             putJsonArray("channelIds") { add(JsonPrimitive(channelId)) }
         },
-        includeAuth = true
+        includeAuth = true,
+        useTvOAuth = isOAuthOnly()
     )
 
     suspend fun browsePlaylist(playlistId: String): JsonObject {
@@ -868,10 +878,12 @@ class InnerTubeClient(
         payload: JsonObject,
         userAgent: String = WEB_USER_AGENT,
         extraHeaders: Map<String, String> = emptyMap(),
-        includeAuth: Boolean = true
+        includeAuth: Boolean = true,
+        useTvOAuth: Boolean = false
     ): JsonObject = withContext(Dispatchers.IO) {
-        val useOAuth = includeAuth && isOAuthOnly()
-        val url = if (useOAuth) {
+        val useOAuth = useTvOAuth && isOAuthOnly()
+        val isPlayerCall = endpoint == "player"
+        val url = if (useOAuth || isPlayerCall) {
             "https://www.youtube.com/youtubei/v1/$endpoint?prettyPrint=false"
         } else {
             "https://m.youtube.com/youtubei/v1/$endpoint?prettyPrint=false"
@@ -880,9 +892,12 @@ class InnerTubeClient(
             .url(url)
             .header("User-Agent", if (useOAuth) "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version" else userAgent)
             .header("Content-Type", "application/json")
-            .header("Origin", if (useOAuth) "https://www.youtube.com" else "https://m.youtube.com")
-            .header("Referer", if (useOAuth) "https://www.youtube.com/tv" else "https://m.youtube.com/")
+            .header("Origin", if (useOAuth || isPlayerCall) "https://www.youtube.com" else "https://m.youtube.com")
             .post(payload.toString().toRequestBody(jsonMediaType))
+
+        if (!isPlayerCall) {
+            builder.header("Referer", if (useOAuth) "https://www.youtube.com/tv" else "https://m.youtube.com/")
+        }
 
         if (useOAuth) {
             builder.header("X-YouTube-Client-Name", "7")

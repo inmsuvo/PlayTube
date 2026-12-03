@@ -218,6 +218,30 @@ class SuvoDeviceAuthClient {
         }
     }
 
+    suspend fun refreshAccessToken(refreshToken: String): String? = withContext(Dispatchers.IO) {
+        if (refreshToken.isBlank()) return@withContext null
+        runCatching {
+            val (clientId, clientSecret) = extractLiveTvCredentials()
+            val payload = buildJsonObject {
+                put("refresh_token", refreshToken)
+                put("client_id", clientId)
+                put("client_secret", clientSecret)
+                put("grant_type", "refresh_token")
+            }.toString()
+            val req = Request.Builder()
+                .url("https://www.youtube.com/o/oauth2/token")
+                .header("User-Agent", TV_USER_AGENT)
+                .header("Content-Type", "application/json")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val obj = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+                obj["access_token"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            }
+        }.getOrNull()
+    }
+
     companion object {
         private const val APP_SCOPE = "http://gdata.youtube.com https://www.googleapis.com/auth/youtube-paid-content"
         private const val GRANT_TYPE_DEVICE = "http://oauth.net/grant_type/device/1.0"

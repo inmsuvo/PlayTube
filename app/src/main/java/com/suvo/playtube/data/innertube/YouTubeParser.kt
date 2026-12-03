@@ -51,6 +51,9 @@ object YouTubeParser {
             obj["lockupViewModel"]?.jsonObject?.let { lockup ->
                 parseLockupViewModel(lockup)?.let { videos.putIfAbsent(it.videoId, it) }
             }
+            obj["tileRenderer"]?.jsonObject?.let { tile ->
+                parseTileRenderer(tile)?.let { videos.putIfAbsent(it.videoId, it) }
+            }
 
             if (continuation == null) {
                 obj["continuationItemRenderer"]?.jsonObject
@@ -58,6 +61,11 @@ object YouTubeParser {
                     ?.get("continuationCommand")?.jsonObject
                     ?.get("token")?.jsonPrimitive?.contentOrNull
                     ?.let { continuation = it }
+                if (continuation == null) {
+                    obj["nextContinuationData"]?.jsonObject
+                        ?.get("continuation")?.jsonPrimitive?.contentOrNull
+                        ?.let { continuation = it }
+                }
             }
         }
 
@@ -93,6 +101,26 @@ object YouTubeParser {
                         ?.lastOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull.orEmpty()
                     if (title.isNotBlank()) {
                         result.putIfAbsent(id, PlaylistSummary(id, title, "YouTube Playlist", thumb, 0, isLocal = false))
+                    }
+                }
+            }
+            obj["tileRenderer"]?.jsonObject?.let { tile ->
+                val rawBrowseId = tile["onSelectCommand"]?.jsonObject
+                    ?.get("browseEndpoint")?.jsonObject
+                    ?.get("browseId")?.jsonPrimitive?.contentOrNull.orEmpty()
+                val plId = tile["onSelectCommand"]?.jsonObject
+                    ?.get("watchPlaylistEndpoint")?.jsonObject
+                    ?.get("playlistId")?.jsonPrimitive?.contentOrNull
+                    ?: rawBrowseId.removePrefix("VL").takeIf { rawBrowseId.startsWith("VL") || rawBrowseId.startsWith("PL") }
+                if (!plId.isNullOrBlank()) {
+                    val meta = tile["metadata"]?.jsonObject?.get("tileMetadataRenderer")?.jsonObject
+                    val title = readText(meta?.get("title")).trim()
+                    val rawThumb = tile["header"]?.jsonObject?.get("tileHeaderRenderer")?.jsonObject
+                        ?.get("thumbnail")?.jsonObject?.get("thumbnails")?.jsonArray
+                        ?.lastOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val thumb = if (rawThumb.startsWith("//")) "https:$rawThumb" else rawThumb
+                    if (title.isNotBlank()) {
+                        result.putIfAbsent(plId, PlaylistSummary(plId, title, "YouTube Playlist", thumb, 0, isLocal = false))
                     }
                 }
             }
@@ -133,12 +161,76 @@ object YouTubeParser {
                     }
                 }
             }
+            obj["tileRenderer"]?.jsonObject?.let { tile ->
+                val browseId = tile["onSelectCommand"]?.jsonObject
+                    ?.get("browseEndpoint")?.jsonObject
+                    ?.get("browseId")?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (browseId.startsWith("UC")) {
+                    val meta = tile["metadata"]?.jsonObject?.get("tileMetadataRenderer")?.jsonObject
+                    val name = readText(meta?.get("title")).trim()
+                    val rawAvatar = tile["header"]?.jsonObject?.get("tileHeaderRenderer")?.jsonObject
+                        ?.get("thumbnail")?.jsonObject?.get("thumbnails")?.jsonArray
+                        ?.lastOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val avatar = if (rawAvatar.startsWith("//")) "https:$rawAvatar" else rawAvatar
+                    if (name.isNotBlank()) {
+                        result.putIfAbsent(browseId, SubscribedChannel(browseId, name, avatar))
+                    }
+                }
+            }
         }
         return result.values.toList()
     }
 
     fun parseSearchResponse(root: JsonObject): HomeFeedResult = parseHomeResponse(root)
     fun parseRelatedVideos(root: JsonObject): List<VideoItem> = parseHomeResponse(root).videos
+
+
+    private fun parseTileRenderer(tile: JsonObject): VideoItem? {
+        val watchEndpoint = tile["onSelectCommand"]?.jsonObject?.get("watchEndpoint")?.jsonObject
+        val videoId = watchEndpoint?.get("videoId")?.jsonPrimitive?.contentOrNull
+            ?: tile["contentId"]?.jsonPrimitive?.contentOrNull?.takeIf { it.length == 11 }
+            ?: return null
+        if (videoId.isBlank()) return null
+
+        val meta = tile["metadata"]?.jsonObject?.get("tileMetadataRenderer")?.jsonObject
+        val title = readText(meta?.get("title")).trim()
+        if (title.isBlank()) return null
+
+        val lineTexts = mutableListOf<String>()
+        (meta?.get("lines") as? JsonArray)?.forEach { lineEl ->
+            val items = (lineEl as? JsonObject)?.get("lineRenderer")?.jsonObject?.get("items") as? JsonArray
+            items?.forEach { itemEl ->
+                val t = readText((itemEl as? JsonObject)?.get("lineItemRenderer")?.jsonObject?.get("text")).trim()
+                if (t.isNotBlank()) lineTexts += t
+            }
+        }
+        val channelName = lineTexts.firstOrNull()?.substringBefore("•")?.trim().orEmpty().ifBlank { "YouTube" }
+        val secondary = lineTexts.drop(1).joinToString(" • ")
+
+        val header = tile["header"]?.jsonObject?.get("tileHeaderRenderer")?.jsonObject
+        val rawThumb = header?.get("thumbnail")?.jsonObject?.get("thumbnails")?.jsonArray
+            ?.lastOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull.orEmpty()
+        val thumb = when {
+            rawThumb.startsWith("//") -> "https:$rawThumb"
+            rawThumb.isNotBlank() -> rawThumb
+            else -> "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+        }
+        val duration = (header?.get("thumbnailOverlays") as? JsonArray)
+            ?.mapNotNull { (it as? JsonObject)?.get("thumbnailOverlayTimeStatusRenderer")?.jsonObject }
+            ?.firstOrNull()
+            ?.let { readText(it["text"]) }
+            .orEmpty()
+
+        return VideoItem(
+            videoId = videoId,
+            title = title,
+            channelName = channelName,
+            thumbnailUrl = thumb,
+            durationText = duration,
+            viewCountText = secondary,
+            isLive = duration.equals("LIVE", ignoreCase = true)
+        )
+    }
 
     private fun parseLockupViewModel(lockup: JsonObject): VideoItem? {
         val contentType = lockup["contentType"]?.jsonPrimitive?.contentOrNull.orEmpty()

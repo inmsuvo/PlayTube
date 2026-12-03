@@ -30,6 +30,7 @@ import com.suvo.playtube.data.model.StreamOption
 import com.suvo.playtube.data.model.SubscribedChannel
 import com.suvo.playtube.data.model.UiThemeStyle
 import com.suvo.playtube.data.extras.SuvoSpotifyImporter
+import com.suvo.playtube.data.innertube.SuvoDeviceAuthClient
 import com.suvo.playtube.data.model.StreamEngine
 import com.suvo.playtube.data.model.VideoItem
 import com.suvo.playtube.player.PlayTubeDownloadHub
@@ -211,7 +212,14 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
             playerController.sponsorBlockEnabled = initialSettings.sponsorBlockEnabled
             playerController.returnYouTubeDislikeEnabled = initialSettings.returnYouTubeDislikeEnabled
             repository.setCookie(initialSettings.youtubeCookie)
-            repository.setOAuthToken(preferences.getYoutubeOAuthToken())
+            val savedRefresh = preferences.getYoutubeOAuthRefreshToken()
+            val savedAccess = preferences.getYoutubeOAuthToken()
+            val freshAccess = if (savedRefresh.isNotBlank()) {
+                SuvoDeviceAuthClient().refreshAccessToken(savedRefresh)?.also { fresh ->
+                    preferences.setYoutubeOAuth(fresh, savedRefresh)
+                } ?: savedAccess
+            } else savedAccess
+            repository.setOAuthToken(freshAccess)
             refreshHome()
             if (initialSettings.isSignedIn) {
                 refreshYoutubePlaylists()
