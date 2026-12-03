@@ -14,6 +14,8 @@ import android.widget.Toast
 import androidx.browser.customtabs.CustomTabColorSchemeParams
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,7 +85,6 @@ fun WebSignInScreen(
     var isSignedInSuccess by remember { mutableStateOf(false) }
     var retryCounter by remember { mutableIntStateOf(0) }
 
-    // Request official YouTube TV device activation code & poll in background
     LaunchedEffect(useWebFallback, retryCounter) {
         if (useWebFallback) return@LaunchedEffect
         deviceSession = null
@@ -117,55 +118,70 @@ fun WebSignInScreen(
                 is DeviceTokenPollResult.Success -> {
                     isSignedInSuccess = true
                     onOAuthSignedIn(res.accessToken, res.refreshToken)
-                    // Relaunch MainActivity with CLEAR_TOP | SINGLE_TOP to automatically pop Chrome Custom Tab back to PlayTube!
                     runCatching {
                         val backIntent = Intent(context, MainActivity::class.java).apply {
                             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                         }
                         context.startActivity(backIntent)
                     }
-                    delay(700L)
+                    delay(600L)
                     onClose()
                     return@LaunchedEffect
                 }
             }
         }
-        authError = "Activation code expired. Tap Retry."
+        authError = "Code expired. Tap Retry."
     }
 
-    fun launchPinnedChromeTab(url: String) {
-        val toolbarColor = palette.surfaceLow.toArgb()
+    fun launchChromeCustomTab(url: String): Boolean {
+        val uri = Uri.parse(url)
         val colorParams = CustomTabColorSchemeParams.Builder()
-            .setToolbarColor(toolbarColor)
+            .setToolbarColor(palette.surfaceLow.toArgb())
             .build()
-        val customTabs = CustomTabsIntent.Builder()
-            .setDefaultColorSchemeParams(colorParams)
-            .setShowTitle(true)
-            .build()
-        // Pin to Chrome first so the YouTube app doesn't hijack youtube.com/activate into a separate task
-        val chromeInstalled = runCatching {
-            context.packageManager.getPackageInfo("com.android.chrome", 0)
+
+        // 1. Try Chrome Custom Tab pinned to Chrome
+        val chromeOpened = runCatching {
+            val ct = CustomTabsIntent.Builder()
+                .setDefaultColorSchemeParams(colorParams)
+                .setShowTitle(true)
+                .build()
+            ct.intent.setPackage("com.android.chrome")
+            ct.launchUrl(context, uri)
             true
         }.getOrDefault(false)
-        if (chromeInstalled) {
-            customTabs.intent.setPackage("com.android.chrome")
-        }
-        runCatching {
-            customTabs.launchUrl(context, Uri.parse(url))
-        }.onFailure {
-            runCatching {
-                customTabs.intent.setPackage(null)
-                customTabs.launchUrl(context, Uri.parse(url))
-            }.onFailure {
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        if (chromeOpened) return true
+
+        // 2. Try default Custom Tabs provider
+        val defaultTabOpened = runCatching {
+            val ct = CustomTabsIntent.Builder()
+                .setDefaultColorSchemeParams(colorParams)
+                .setShowTitle(true)
+                .build()
+            ct.launchUrl(context, uri)
+            true
+        }.getOrDefault(false)
+        if (defaultTabOpened) return true
+
+        // 3. Fallback to standard browser VIEW intent
+        return runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-        }
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
     }
 
+    // Consume touches on root so background screen never scrolls underneath
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
             .statusBarsPadding()
     ) {
         Row(
@@ -179,18 +195,12 @@ fun WebSignInScreen(
                 Icon(Icons.Rounded.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onBackground)
             }
             Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "Sign in to YouTube",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    if (useWebFallback) "Web session sign-in" else "Official youtube.com Chrome sign-in",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(
+                text = "Sign in",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f)
+            )
             LiquidPillButton(
                 label = if (useWebFallback) "Chrome" else "Web",
                 icon = if (useWebFallback) Icons.Rounded.OpenInBrowser else Icons.Rounded.Language,
@@ -204,7 +214,7 @@ fun WebSignInScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = 24.dp),
                 contentAlignment = Alignment.Center
             ) {
                 SuvoGlassSurface(
@@ -216,9 +226,9 @@ fun WebSignInScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(24.dp),
+                            .padding(horizontal = 22.dp, vertical = 26.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
                         when {
                             isSignedInSuccess -> {
@@ -226,17 +236,12 @@ fun WebSignInScreen(
                                     imageVector = Icons.Rounded.CheckCircle,
                                     contentDescription = "Signed in",
                                     tint = Color(0xFF22C55E),
-                                    modifier = Modifier.size(56.dp)
+                                    modifier = Modifier.size(52.dp)
                                 )
                                 Text(
-                                    text = "Signed in!",
-                                    style = MaterialTheme.typography.headlineSmall,
+                                    text = "Signed in",
+                                    style = MaterialTheme.typography.titleLarge,
                                     color = Color.White
-                                )
-                                Text(
-                                    text = "Returning to PlayTube...",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             authError != null -> {
@@ -254,7 +259,7 @@ fun WebSignInScreen(
                                         onClick = { retryCounter++ }
                                     )
                                     LiquidPillButton(
-                                        label = "Use Web Sign-In",
+                                        label = "Web Sign-In",
                                         icon = Icons.Rounded.Language,
                                         active = false,
                                         onClick = { useWebFallback = true }
@@ -263,30 +268,12 @@ fun WebSignInScreen(
                             }
                             deviceSession == null -> {
                                 CircularProgressIndicator(color = palette.primary)
-                                Text(
-                                    text = "Connecting to YouTube...",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                             else -> {
                                 val session = deviceSession!!
-                                Text(
-                                    text = "Continue with Google",
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = "1. Tap below to open official youtube.com in Chrome\n2. Confirm the code below & tap Allow\n3. PlayTube will return automatically",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
-
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.padding(vertical = 4.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Text(
                                         text = session.userCode,
@@ -300,22 +287,31 @@ fun WebSignInScreen(
                                         size = 36.dp,
                                         onClick = {
                                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                            cm?.setPrimaryClip(ClipData.newPlainText("YouTube Code", session.userCode))
-                                            Toast.makeText(context, "Code copied", Toast.LENGTH_SHORT).show()
+                                            cm?.setPrimaryClip(ClipData.newPlainText("Code", session.userCode))
+                                            Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
                                         }
                                     ) {
-                                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy Code", tint = palette.primary, modifier = Modifier.size(18.dp))
+                                        Icon(
+                                            Icons.Rounded.ContentCopy,
+                                            contentDescription = "Copy",
+                                            tint = palette.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                     }
                                 }
 
                                 LiquidPillButton(
-                                    label = if (isWaitingForChrome) "Waiting for Chrome approval..." else "Continue with Google in Chrome",
+                                    label = if (isWaitingForChrome) "Open Chrome Again" else "Continue with Google",
                                     icon = Icons.Rounded.OpenInBrowser,
                                     active = true,
                                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                                     onClick = {
-                                        isWaitingForChrome = true
-                                        launchPinnedChromeTab(session.fullVerificationUrl)
+                                        val opened = launchChromeCustomTab(session.fullVerificationUrl)
+                                        if (opened) {
+                                            isWaitingForChrome = true
+                                        } else {
+                                            Toast.makeText(context, "No browser found to open sign-in", Toast.LENGTH_SHORT).show()
+                                        }
                                     },
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -324,15 +320,9 @@ fun WebSignInScreen(
                                     CircularProgressIndicator(
                                         color = palette.primary,
                                         strokeWidth = 2.dp,
-                                        modifier = Modifier.size(22.dp)
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
-
-                                Text(
-                                    text = "Manual link: ${session.verificationUrl}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                         }
                     }
