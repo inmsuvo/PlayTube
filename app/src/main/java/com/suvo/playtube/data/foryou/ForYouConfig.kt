@@ -9,21 +9,29 @@ object ForYouConfig {
     const val INITIAL_VISIBLE_COUNT: Int = 18
     const val PAGE_BATCH_SIZE: Int = 12
     const val MIN_RESHUFFLE_UNSEEN: Int = 6
-    const val MAX_RECENT_KEYWORDS: Int = 12
-    const val EXPLORATION_RATIO: Double = 0.20
+    const val MAX_RECENT_KEYWORDS: Int = 16
+    const val EXPLORATION_RATIO: Double = 0.25
     const val RERANK_MAX_CANDIDATES: Int = 24
 
     const val KILO_ENDPOINT: String = "https://ai-gateway.kilo.ai/api/v1/chat/completions"
     const val KILO_MODEL: String = "kilo-auto/free"
-    const val LLM_TEMPERATURE: Double = 0.7
+    const val LLM_TEMPERATURE: Double = 0.85
     const val LLM_MAX_TOKENS: Int = 160
     const val RERANK_MAX_TOKENS: Int = 240
 
     val DEFAULT_COLD_START_KEYWORDS: List<String> = listOf(
-        "trending music videos",
-        "popular songs india",
+        "trending music videos india",
+        "latest bollywood punjabi hits",
+        "tech reviews gadgets india",
+        "top gaming highlights 2026",
+        "popular hindi podcasts clips",
+        "cricket highlights match moments",
+        "official movie trailers 2026",
         "4k travel cinematic vlog",
-        "lofi chill beats mix"
+        "science mysteries documentary",
+        "lofi chill beats mix",
+        "stand up comedy india",
+        "indie music live session"
     )
 
     val EXPLORATION_BY_TIME_OF_DAY: Map<String, List<String>> = mapOf(

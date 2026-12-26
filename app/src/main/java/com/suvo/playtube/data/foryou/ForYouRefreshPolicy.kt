@@ -19,7 +19,8 @@ data class RefreshPolicyInput(
     val lastProfileHash: String,
     val cachedKeywords: List<String>,
     val cachedKeywordsAtMs: Long,
-    val unseenPoolCount: Int
+    val unseenPoolCount: Int,
+    val forceRefresh: Boolean = false
 )
 
 object ForYouRefreshPolicy {
@@ -33,9 +34,14 @@ object ForYouRefreshPolicy {
             return ForYouRefreshPath.COLD_START
         }
 
+        // Explicit pull-to-refresh always fetches fresh related content
+        if (input.forceRefresh) {
+            return ForYouRefreshPath.LLM
+        }
+
         val hasEverRefreshed = input.lastRefreshAtMs > 0L
         val elapsedSinceRefresh = if (hasEverRefreshed) (input.nowMs - input.lastRefreshAtMs).coerceAtLeast(0L) else Long.MAX_VALUE
-        val hasValidCachedKeywords = input.cachedKeywords.size == 3
+        val hasValidCachedKeywords = input.cachedKeywords.size >= 3
         val keywordsAgeMs = if (input.cachedKeywordsAtMs > 0L) (input.nowMs - input.cachedKeywordsAtMs).coerceAtLeast(0L) else Long.MAX_VALUE
         val keywordsExpired = !hasValidCachedKeywords || keywordsAgeMs >= ForYouConfig.KEYWORD_TTL_MS
         val hashChanged = input.currentProfileHash != input.lastProfileHash

@@ -53,6 +53,7 @@ class PlayTubePreferences(private val context: Context) {
         val FOR_YOU_CACHED_KW = stringPreferencesKey("for_you_cached_kw_json")
         val FOR_YOU_CACHED_KW_AT = longPreferencesKey("for_you_cached_kw_at")
         val FOR_YOU_RECENT_KW = stringPreferencesKey("for_you_recent_kw_json")
+        val SHOWN_FEED_IDS = stringPreferencesKey("shown_feed_ids_json")
         val BG_PLAY = booleanPreferencesKey("background_play_enabled")
         val AUTO_PIP = booleanPreferencesKey("auto_pip_on_leave")
         val QUALITY = intPreferencesKey("preferred_quality_height")
@@ -303,20 +304,35 @@ class PlayTubePreferences(private val context: Context) {
         val recentKw = prefs[Keys.FOR_YOU_RECENT_KW]?.let {
             runCatching { json.decodeFromString<List<String>>(it) }.getOrDefault(emptyList())
         }.orEmpty()
-        return ForYouDiskCache(pool, cachedKw, cachedKwAt, recentKw)
+        val shownIds = prefs[Keys.SHOWN_FEED_IDS]?.let {
+            runCatching { json.decodeFromString<List<String>>(it) }.getOrDefault(emptyList())
+        }.orEmpty()
+        return ForYouDiskCache(pool, cachedKw, cachedKwAt, recentKw, shownIds)
     }
 
     suspend fun saveForYouCache(
         pool: List<VideoItem>,
         cachedKeywords: List<String>,
         cachedKeywordsAtMs: Long,
-        recentKeywordsUsed: List<String>
+        recentKeywordsUsed: List<String>,
+        shownFeedIds: List<String> = emptyList()
     ) {
         context.dataStore.edit { prefs ->
-            prefs[Keys.FOR_YOU_POOL] = json.encodeToString(pool.take(30))
-            prefs[Keys.FOR_YOU_CACHED_KW] = json.encodeToString(cachedKeywords.take(3))
+            prefs[Keys.FOR_YOU_POOL] = json.encodeToString(pool.take(40))
+            prefs[Keys.FOR_YOU_CACHED_KW] = json.encodeToString(cachedKeywords.take(4))
             prefs[Keys.FOR_YOU_CACHED_KW_AT] = cachedKeywordsAtMs
-            prefs[Keys.FOR_YOU_RECENT_KW] = json.encodeToString(recentKeywordsUsed.take(6))
+            prefs[Keys.FOR_YOU_RECENT_KW] = json.encodeToString(recentKeywordsUsed.take(16))
+            if (shownFeedIds.isNotEmpty()) {
+                prefs[Keys.SHOWN_FEED_IDS] = json.encodeToString(shownFeedIds.distinct().takeLast(250))
+            }
+        }
+    }
+
+    suspend fun saveShownFeedIds(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val clean = ids.filter { it.isNotBlank() }.distinct().takeLast(250)
+            prefs[Keys.SHOWN_FEED_IDS] = json.encodeToString(clean)
         }
     }
 
@@ -483,5 +499,6 @@ data class ForYouDiskCache(
     val pool: List<VideoItem> = emptyList(),
     val cachedKeywords: List<String> = emptyList(),
     val cachedKeywordsAtMs: Long = 0L,
-    val recentKeywordsUsed: List<String> = emptyList()
+    val recentKeywordsUsed: List<String> = emptyList(),
+    val shownFeedIds: List<String> = emptyList()
 )

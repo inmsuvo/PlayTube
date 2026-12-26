@@ -15,6 +15,7 @@ import kotlin.math.roundToInt
 
 data class ForYouActivitySignals(
     val playedVideos: List<PlayedVideoTelemetry> = emptyList(),
+    val watchHistory: List<VideoItem> = emptyList(),
     val favoriteMeta: List<FavoriteMeta> = emptyList(),
     val likedVideos: List<VideoItem> = emptyList(),
     val followedChannels: List<SubscribedChannel> = emptyList(),
@@ -24,6 +25,7 @@ data class ForYouActivitySignals(
 ) {
     val isColdStart: Boolean
         get() = playedVideos.isEmpty() &&
+            watchHistory.isEmpty() &&
             favoriteMeta.isEmpty() &&
             likedVideos.isEmpty() &&
             followedChannels.isEmpty() &&
@@ -90,6 +92,10 @@ object ForYouProfileStore {
             append('|')
             signals.recentSearches.take(5).forEach { q ->
                 append(q.trim().lowercase()).append(',')
+            }
+            append('|')
+            signals.watchHistory.take(6).forEach { h ->
+                append(h.videoId).append(',')
             }
             append('|').append(signals.timeOfDay)
         }
@@ -199,12 +205,31 @@ object ForYouProfileStore {
         return pool[step.coerceAtLeast(0) % pool.size]
     }
 
+    fun pickColdStartKeywords(
+        recentKeywordsUsed: List<String>,
+        timeOfDay: String = currentTimeOfDay(),
+        step: Int = 0
+    ): List<String> {
+        val usedLower = recentKeywordsUsed.map { it.trim().lowercase() }.toSet()
+        val freshPool = ForYouConfig.DEFAULT_COLD_START_KEYWORDS
+            .filter { it.lowercase() !in usedLower }
+            .shuffled()
+        val backupPool = ForYouConfig.DEFAULT_COLD_START_KEYWORDS.shuffled()
+        val chosen = (freshPool + backupPool).distinctBy { it.lowercase() }.take(3).toMutableList()
+        val exploration = pickExplorationKeyword(timeOfDay, recentKeywordsUsed + chosen, step)
+        if (chosen.none { it.equals(exploration, ignoreCase = true) }) {
+            chosen += exploration
+        }
+        return chosen.take(4)
+    }
+
     /**
      * Generates personalized + exploration keywords locally from all in-app activity:
-     * 1) User's recent search query + channel names of played videos
-     * 2) Topic extraction from strongly watched videos
+     * 1) User's recent search query + channel names of played/watched videos
+     * 2) Topic extraction from strongly watched videos & watch history
      * 3) Liked/favorite videos & followed channels
-     * 4) Time-of-day exploration keyword (~20% exploration lane)
+     * 4) Time-of-day exploration keyword (~25% exploration lane)
+     * Always avoids [ForYouActivitySignals.recentKeywordsUsed] so repeated refreshes stay fresh.
      */
     fun extractFallbackKeywords(
         signals: ForYouActivitySignals,
@@ -214,7 +239,7 @@ object ForYouProfileStore {
         val usedLower = signals.recentKeywordsUsed.map { it.trim().lowercase() }.toHashSet()
         val out = mutableListOf<String>()
 
-        fun tryAdd(raw: String): Boolean {
+        fun tryAdd(raw: String, allowUsed: Boolean = false): Boolean {
             val clean = raw.trim()
                 .replace(Regex("""[#"'`.,!?;:()\[\]]"""), " ")
                 .replace(Regex("""\s+"""), " ")
@@ -223,7 +248,7 @@ object ForYouProfileStore {
             if (words.size !in 2..6) return false
             val lower = clean.lowercase()
             if (out.any { it.equals(clean, ignoreCase = true) }) return false
-            if (step > 0 && lower in usedLower) return false
+            if (!allowUsed && lower in usedLower) return false
             out += clean
             return true
         }
@@ -235,12 +260,17 @@ object ForYouProfileStore {
                 ratio * 100.0 + (p.playedAtMs / 1_000_000_000.0)
             }
 
-        val topPlayedChannels = strongPlayed
-            .map { it.channel.trim() }
+        val historyCandidates = signals.watchHistory
+            .filter { it.title.isNotBlank() && it.title != "Loading video..." }
+
+        val topPlayedChannels = (
+            strongPlayed.map { it.channel.trim() } +
+                historyCandidates.map { it.channelName.trim() }
+            )
             .filter { it.lowercase() !in GENERIC_CHANNELS }
             .distinctBy { it.lowercase() }
 
-        // 1. User's recent search query combined with played channel name
+        // 1. User's recent search query combined with played/watched channel or rotated variation
         val searches = signals.recentSearches.map { it.trim() }.filter { it.isNotBlank() }
         if (searches.isNotEmpty() && topPlayedChannels.isNotEmpty()) {
             val q = searches[step % searches.size]
@@ -250,50 +280,85 @@ object ForYouProfileStore {
             }
         }
         if (out.isEmpty() && searches.isNotEmpty()) {
-            val q = searches[step % searches.size]
-            if (!tryAdd(q)) {
-                tryAdd("$q ${signals.timeOfDay} mix")
+            val variations = listOf("latest", "best", "mix", "2026", "${signals.timeOfDay} mix")
+            for (i in searches.indices) {
+                val q = searches[(step + i) % searches.size]
+                if (tryAdd(q)) break
+                val v = variations[(step + i) % variations.size]
+                if (tryAdd("$q $v")) break
             }
         }
 
-        // 2. Topic extraction from strongly watched videos
-        for (p in strongPlayed) {
-            if (out.size >= 2) break
-            val tokens = extractTopicTokens(p.title, maxTokens = 3)
-            val topic = tokens.joinToString(" ")
-            if (!tryAdd(topic) && p.channel.isNotBlank() && p.channel.lowercase() !in GENERIC_CHANNELS) {
-                tryAdd("${p.channel} ${tokens.firstOrNull() ?: "latest"}")
+        // 2. Topic extraction from strongly watched videos (rotated by step)
+        if (strongPlayed.isNotEmpty()) {
+            val offset = step % strongPlayed.size
+            val rotated = strongPlayed.drop(offset) + strongPlayed.take(offset)
+            for (p in rotated) {
+                if (out.size >= 2) break
+                val tokens = extractTopicTokens(p.title, maxTokens = 3)
+                val topic = tokens.joinToString(" ")
+                if (!tryAdd(topic) && p.channel.isNotBlank() && p.channel.lowercase() !in GENERIC_CHANNELS) {
+                    if (!tryAdd("${p.channel} ${tokens.firstOrNull() ?: "latest"}")) {
+                        tryAdd("${p.channel} best videos")
+                    }
+                }
+            }
+        }
+
+        // 2b. Watch history topics (immediate personalization even before telemetry builds up)
+        if (out.size < 2 && historyCandidates.isNotEmpty()) {
+            val offset = step % historyCandidates.size
+            val rotated = historyCandidates.drop(offset) + historyCandidates.take(offset)
+            for (h in rotated) {
+                if (out.size >= 2) break
+                val tokens = extractTopicTokens(h.title, maxTokens = 3)
+                val topic = tokens.joinToString(" ")
+                if (!tryAdd(topic) && h.channelName.isNotBlank() && h.channelName.lowercase() !in GENERIC_CHANNELS) {
+                    tryAdd("${h.channelName} latest")
+                }
             }
         }
 
         // 3. Liked videos, favorites, and followed channels
-        for (liked in signals.likedVideos) {
+        for (liked in signals.likedVideos.shuffled()) {
             if (out.size >= 3) break
             val topic = extractTopicTokens(liked.title, maxTokens = 3).joinToString(" ")
             if (!tryAdd(topic) && liked.channelName.isNotBlank()) {
-                tryAdd("${liked.channelName} songs")
+                tryAdd("${liked.channelName} hits")
             }
         }
-        for (fav in signals.favoriteMeta) {
+        for (fav in signals.favoriteMeta.shuffled()) {
             if (out.size >= 3) break
             val topic = extractTopicTokens(fav.title, maxTokens = 3).joinToString(" ")
             tryAdd(topic)
         }
-        for (ch in signals.followedChannels.drop(step % signals.followedChannels.size.coerceAtLeast(1))) {
-            if (out.size >= 3) break
-            tryAdd("${ch.name} latest videos")
-        }
-
-        // Fill up to 3 personalized keywords from cached or defaults if needed
-        if (out.size < 3 && step == 0) {
-            for (kw in cachedKeywords) {
+        if (signals.followedChannels.isNotEmpty()) {
+            val rotatedCh = signals.followedChannels.drop(step % signals.followedChannels.size) +
+                signals.followedChannels.take(step % signals.followedChannels.size)
+            for (ch in rotatedCh) {
                 if (out.size >= 3) break
-                tryAdd(kw)
+                tryAdd("${ch.name} latest videos")
             }
         }
-        for (def in ForYouConfig.DEFAULT_COLD_START_KEYWORDS) {
-            if (out.size >= 3) break
-            tryAdd(def)
+
+        // Fill up to 3 from fresh cold-start pool (avoiding recently used)
+        if (out.size < 3) {
+            for (def in ForYouConfig.DEFAULT_COLD_START_KEYWORDS.shuffled()) {
+                if (out.size >= 3) break
+                tryAdd(def)
+            }
+        }
+
+        // Last resort fallback if every keyword was recently used
+        if (out.size < 3) {
+            for (kw in cachedKeywords) {
+                if (out.size >= 3) break
+                tryAdd(kw, allowUsed = true)
+            }
+            for (def in ForYouConfig.DEFAULT_COLD_START_KEYWORDS.shuffled()) {
+                if (out.size >= 3) break
+                tryAdd(def, allowUsed = true)
+            }
         }
 
         // 4. Always add 1 exploration keyword based on time of day

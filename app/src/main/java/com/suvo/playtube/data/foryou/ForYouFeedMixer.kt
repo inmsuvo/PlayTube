@@ -30,24 +30,24 @@ object ForYouFeedMixer {
         excludedIds: Set<String>,
         aiRankedIds: List<String>? = null,
         visibleCount: Int = ForYouConfig.INITIAL_VISIBLE_COUNT,
-        explorationRatio: Double = ForYouConfig.EXPLORATION_RATIO
+        explorationRatio: Double = ForYouConfig.EXPLORATION_RATIO,
+        freshnessSeed: Long = System.currentTimeMillis()
     ): MixedForYouFeed {
         val seen = LinkedHashSet<String>()
-        val cleanPersonalized = personalizedCandidates.filter { v ->
+        val freshPersonalized = personalizedCandidates.filter { v ->
             v.videoId.isNotBlank() && v.videoId !in excludedIds && seen.add(v.videoId)
         }
-        val cleanExploration = explorationCandidates.filter { v ->
+        val freshExploration = explorationCandidates.filter { v ->
             v.videoId.isNotBlank() && v.videoId !in excludedIds && seen.add(v.videoId)
         }
 
-        // If strict exclusion filtered everything, allow deduped raw items not in played/hard-excluded
-        val effectivePersonalized = cleanPersonalized.ifEmpty {
-            personalizedCandidates.distinctBy { it.videoId }
-        }
-        val effectiveExploration = cleanExploration.ifEmpty {
-            val pIds = effectivePersonalized.map { it.videoId }.toSet()
-            explorationCandidates.distinctBy { it.videoId }.filter { it.videoId !in pIds }
-        }
+        // Only recycle excluded items as a trailing fallback (never ahead of unseen videos!)
+        val fallbackPersonalized = if (freshPersonalized.size < visibleCount) {
+            personalizedCandidates.filter { v -> v.videoId.isNotBlank() && seen.add(v.videoId) }
+        } else emptyList()
+        val fallbackExploration = if (freshExploration.size < 4) {
+            explorationCandidates.filter { v -> v.videoId.isNotBlank() && seen.add(v.videoId) }
+        } else emptyList()
 
         val aiRankPosition: Map<String, Int> = aiRankedIds
             ?.withIndex()
@@ -55,35 +55,107 @@ object ForYouFeedMixer {
             .orEmpty()
         val usedAi = aiRankPosition.isNotEmpty()
 
-        val scoredPersonalized = effectivePersonalized.sortedWith(
-            compareBy<VideoItem> { aiRankPosition[it.videoId] ?: Int.MAX_VALUE }
-                .thenByDescending { scoreCandidateLocally(it, signals) }
-        )
-        val scoredExploration = effectiveExploration.sortedWith(
-            compareBy<VideoItem> { aiRankPosition[it.videoId] ?: Int.MAX_VALUE }
-                .thenByDescending { scoreCandidateLocally(it, signals) }
-        )
+        val rng = kotlin.random.Random(freshnessSeed)
+        fun scoreWithJitter(video: VideoItem): Double {
+            return scoreCandidateLocally(video, signals) + rng.nextDouble(0.0, 2.2)
+        }
 
-        val diversifiedPersonalized = enforceChannelDiversity(scoredPersonalized)
-        val diversifiedExploration = enforceChannelDiversity(scoredExploration)
+        val freshPScore = freshPersonalized.associate { it.videoId to scoreWithJitter(it) }
+        val freshEScore = freshExploration.associate { it.videoId to scoreWithJitter(it) }
+        val fbPScore = fallbackPersonalized.associate { it.videoId to scoreWithJitter(it) }
+        val fbEScore = fallbackExploration.associate { it.videoId to scoreWithJitter(it) }
 
-        // Mix ~20% exploration (1 exploration item for every 4 personalized items)
-        val mixed = interleaveWithExploration(
+        val scoredPersonalized = freshPersonalized.sortedWith(
+            compareBy<VideoItem> { aiRankPosition[it.videoId] ?: Int.MAX_VALUE }
+                .thenByDescending { freshPScore[it.videoId] ?: 0.0 }
+        )
+        val scoredExploration = freshExploration.sortedWith(
+            compareBy<VideoItem> { aiRankPosition[it.videoId] ?: Int.MAX_VALUE }
+                .thenByDescending { freshEScore[it.videoId] ?: 0.0 }
+        )
+        val scoredFallbackP = fallbackPersonalized.sortedByDescending { fbPScore[it.videoId] ?: 0.0 }
+        val scoredFallbackE = fallbackExploration.sortedByDescending { fbEScore[it.videoId] ?: 0.0 }
+
+        val diversifiedPersonalized = enforceChannelDiversity(scoredPersonalized, maxPerChannelInWindow = 2)
+        val diversifiedExploration = enforceChannelDiversity(scoredExploration, maxPerChannelInWindow = 1)
+        val freshMixed = interleaveWithExploration(
             personalized = diversifiedPersonalized,
             exploration = diversifiedExploration,
             explorationRatio = explorationRatio
         )
+        val fallbackMixed = interleaveWithExploration(
+            personalized = enforceChannelDiversity(scoredFallbackP, maxPerChannelInWindow = 2),
+            exploration = enforceChannelDiversity(scoredFallbackE, maxPerChannelInWindow = 1),
+            explorationRatio = explorationRatio
+        )
+        val combined = (freshMixed + fallbackMixed).distinctBy { it.videoId }
 
         return MixedForYouFeed(
-            visible = mixed.take(visibleCount),
-            fullPool = mixed,
+            visible = combined.take(visibleCount),
+            fullPool = combined,
             usedAiRerank = usedAi
         )
     }
 
     /**
+     * Merges Home/trending feed with personalized related-to-watched, user-interest search picks,
+     * and exploration picks. Unseen videos always appear first, already-seen/watched videos are
+     * pushed to the back, and channel diversity prevents clustered repeats.
+     */
+    fun mixHomeFeed(
+        baseFeed: List<VideoItem>,
+        relatedToRecent: List<VideoItem>,
+        personalizedSearch: List<VideoItem>,
+        signals: ForYouActivitySignals,
+        excludedIds: Set<String>,
+        freshnessSeed: Long = System.currentTimeMillis()
+    ): List<VideoItem> {
+        val rng = kotlin.random.Random(freshnessSeed)
+        val seen = LinkedHashSet<String>()
+
+        fun takeUnique(source: List<VideoItem>, skipExcluded: Boolean): List<VideoItem> =
+            source.filter { v ->
+                v.videoId.isNotBlank() &&
+                    (!skipExcluded || v.videoId !in excludedIds) &&
+                    seen.add(v.videoId)
+            }
+
+        // First collect truly unseen items prioritized by relevance
+        val freshRelated = takeUnique(relatedToRecent, skipExcluded = true)
+            .sortedByDescending { scoreCandidateLocally(it, signals) + rng.nextDouble(0.0, 2.5) }
+        val freshPersonalized = takeUnique(personalizedSearch, skipExcluded = true)
+            .sortedByDescending { scoreCandidateLocally(it, signals) + rng.nextDouble(0.0, 2.5) }
+        val freshBase = takeUnique(baseFeed, skipExcluded = true)
+            .sortedByDescending { scoreCandidateLocally(it, signals) + rng.nextDouble(0.0, 3.0) }
+
+        val freshCombined = mutableListOf<VideoItem>()
+        val rIter = freshRelated.iterator()
+        val pIter = freshPersonalized.iterator()
+        val bIter = freshBase.iterator()
+        while (rIter.hasNext() || pIter.hasNext() || bIter.hasNext()) {
+            // Interleave: related -> personalized -> home/trending -> related -> base
+            if (rIter.hasNext()) freshCombined += rIter.next()
+            if (pIter.hasNext()) freshCombined += pIter.next()
+            if (bIter.hasNext()) freshCombined += bIter.next()
+            if (rIter.hasNext()) freshCombined += rIter.next()
+            if (bIter.hasNext()) freshCombined += bIter.next()
+        }
+
+        val diversifiedFresh = enforceChannelDiversity(freshCombined, maxPerChannelInWindow = 2)
+
+        // Trailing recycled fallback (shuffled) only if fresh pool is small
+        val fallbackPool = if (diversifiedFresh.size < 20) {
+            (relatedToRecent + personalizedSearch + baseFeed)
+                .filter { v -> v.videoId.isNotBlank() && seen.add(v.videoId) }
+                .shuffled(rng)
+        } else emptyList()
+
+        return (diversifiedFresh + fallbackPool).distinctBy { it.videoId }
+    }
+
+    /**
      * Local deterministic scoring fallback using all in-app signals:
-     * watch duration/ratio, liked & favorite videos, followed channels,
+     * watch duration/ratio, watch history, liked & favorite videos, followed channels,
      * recent searches, played channel names, and time of day.
      */
     fun scoreCandidateLocally(video: VideoItem, signals: ForYouActivitySignals): Double {
@@ -110,25 +182,35 @@ object ForYouFeedMixer {
                 score -= overlap * 2.5
                 if (sameChannel) score -= 3.0
             } else {
-                val weight = if (ratio >= 0.6) 3.5 else 1.8
+                val weight = if (ratio >= 0.6) 3.8 else 2.0
                 score += overlap * weight
                 if (sameChannel) score += weight * 1.6
+            }
+        }
+
+        // 1b. Watch history (helps immediately when a user taps videos even with short telemetry)
+        signals.watchHistory.take(8).forEachIndexed { idx, hist ->
+            val recency = (8 - idx) * 0.25
+            val hTokens = ForYouProfileStore.extractTopicTokens(hist.title, maxTokens = 8).map { it.lowercase() }.toSet()
+            score += titleTokens.intersect(hTokens).size * (1.2 + recency)
+            if (channelLower.isNotBlank() && channelLower == hist.channelName.trim().lowercase()) {
+                score += 2.2 + recency
             }
         }
 
         // 2. Liked videos & favorites (strong positive signal)
         for (liked in signals.likedVideos) {
             val tokens = ForYouProfileStore.extractTopicTokens(liked.title, maxTokens = 8).map { it.lowercase() }.toSet()
-            score += titleTokens.intersect(tokens).size * 3.0
+            score += titleTokens.intersect(tokens).size * 3.2
             if (channelLower.isNotBlank() && channelLower == liked.channelName.trim().lowercase()) {
-                score += 4.5
+                score += 4.8
             }
         }
         for (fav in signals.favoriteMeta) {
             val tokens = ForYouProfileStore.extractTopicTokens(fav.title, maxTokens = 8).map { it.lowercase() }.toSet()
-            score += titleTokens.intersect(tokens).size * 2.6
+            score += titleTokens.intersect(tokens).size * 2.8
             if (channelLower.isNotBlank() && channelLower == fav.channel.trim().lowercase()) {
-                score += 4.0
+                score += 4.2
             }
         }
 
@@ -137,15 +219,15 @@ object ForYouFeedMixer {
             (video.channelId.isNotBlank() && video.channelId == ch.channelId) ||
                 (channelLower.isNotBlank() && channelLower == ch.name.trim().lowercase())
         }
-        if (followedMatch) score += 5.0
+        if (followedMatch) score += 5.2
 
         // 4. Recent searches boost
         signals.recentSearches.take(6).forEachIndexed { idx, query ->
-            val recencyWeight = (6 - idx).toDouble() * 0.6
+            val recencyWeight = (6 - idx).toDouble() * 0.65
             val qTokens = ForYouProfileStore.extractTopicTokens(query, maxTokens = 6).map { it.lowercase() }.toSet()
             score += titleTokens.intersect(qTokens).size * recencyWeight
             if (channelLower.isNotBlank() && query.contains(channelLower, ignoreCase = true)) {
-                score += recencyWeight * 1.5
+                score += recencyWeight * 1.6
             }
         }
 
@@ -156,13 +238,21 @@ object ForYouFeedMixer {
         return score
     }
 
-    private fun enforceChannelDiversity(items: List<VideoItem>): List<VideoItem> {
+    private fun enforceChannelDiversity(items: List<VideoItem>, maxPerChannelInWindow: Int = 2): List<VideoItem> {
         if (items.size <= 2) return items
         val remaining = items.toMutableList()
         val result = mutableListOf<VideoItem>()
+        val windowSize = 10
         while (remaining.isNotEmpty()) {
             val lastChannel = result.lastOrNull()?.channelName?.trim()?.lowercase()
-            val pickIdx = remaining.indexOfFirst { it.channelName.trim().lowercase() != lastChannel }
+            val recentWindow = result.takeLast(windowSize)
+            val pickIdx = remaining.indexOfFirst { cand ->
+                val ch = cand.channelName.trim().lowercase()
+                if (ch.isBlank()) return@indexOfFirst true
+                val countInWindow = recentWindow.count { it.channelName.trim().lowercase() == ch }
+                ch != lastChannel && countInWindow < maxPerChannelInWindow
+            }.takeIf { it >= 0 }
+                ?: remaining.indexOfFirst { it.channelName.trim().lowercase() != lastChannel }
             val chosen = if (pickIdx >= 0) remaining.removeAt(pickIdx) else remaining.removeAt(0)
             result += chosen
         }
@@ -179,7 +269,7 @@ object ForYouFeedMixer {
 
         val stride = ((1.0 - explorationRatio) / explorationRatio.coerceIn(0.05, 0.50))
             .roundToInt()
-            .coerceAtLeast(1) // 0.20 -> 4 personalized per 1 exploration
+            .coerceAtLeast(1)
 
         val out = mutableListOf<VideoItem>()
         var pIdx = 0

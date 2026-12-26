@@ -8,8 +8,16 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -245,6 +253,7 @@ fun PlayerScreen(
     var controlsVisible by remember { mutableStateOf(true) }
     var controlsLocked by remember { mutableStateOf(false) }
     var seekFeedback by remember { mutableStateOf<String?>(null) }
+    var seekSide by remember { mutableStateOf(0) } // -1 left rewind, +1 right forward, 0 none
     LaunchedEffect(playback.lastSkippedSponsorLabel) {
         val label = playback.lastSkippedSponsorLabel
         if (!label.isNullOrBlank()) {
@@ -292,10 +301,11 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(seekFeedback) {
-        if (seekFeedback != null) {
-            delay(650L)
+    LaunchedEffect(seekFeedback, seekSide) {
+        if (seekFeedback != null && !isHolding2x) {
+            delay(700L)
             seekFeedback = null
+            seekSide = 0
         }
     }
 
@@ -327,7 +337,7 @@ fun PlayerScreen(
                 .fillMaxSize()
                 .then(if (!isFullscreen) Modifier.statusBarsPadding() else Modifier)
         ) {
-            // Pro Gesture Video Container (Drag Down = Minimize, Drag Up = Fullscreen, Double-Tap = ±10s)
+            // Pro Gesture Video Container (Drag Down = Minimize, Drag Up = Fullscreen, Double-Tap = ±seekInterval)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -354,6 +364,7 @@ fun PlayerScreen(
                                     isHolding2x = false
                                     onSelectSpeed(speedBeforeHold)
                                     seekFeedback = null
+                                    seekSide = 0
                                 }
                             },
                             onLongPress = {
@@ -361,7 +372,8 @@ fun PlayerScreen(
                                     speedBeforeHold = latestPlayback.playbackSpeed
                                     isHolding2x = true
                                     onSelectSpeed(2.0f)
-                                    seekFeedback = "2.0x ▶▶"
+                                    seekSide = 0
+                                    seekFeedback = "2x ▸▸"
                                 }
                             },
                             onDoubleTap = { offset ->
@@ -369,10 +381,12 @@ fun PlayerScreen(
                                 val deltaMs = seekIntervalSeconds * 1000L
                                 if (offset.x < size.width / 2f) {
                                     onSeekBy(-deltaMs)
-                                    seekFeedback = "-${seekIntervalSeconds}s"
+                                    seekSide = -1
+                                    seekFeedback = "${seekIntervalSeconds} seconds"
                                 } else {
                                     onSeekBy(deltaMs)
-                                    seekFeedback = "+${seekIntervalSeconds}s"
+                                    seekSide = 1
+                                    seekFeedback = "${seekIntervalSeconds} seconds"
                                 }
                             }
                         )
@@ -441,165 +455,448 @@ fun PlayerScreen(
                     }
                 }
 
-                if (playback.isBuffering && playback.errorMessage == null) {
-                    CircularProgressIndicator(color = palette.primary, modifier = Modifier.align(Alignment.Center))
+                val ytDur = playback.durationMs.coerceAtLeast(1L)
+                val ytBufFrac = (playback.bufferedMs.toFloat() / ytDur.toFloat()).coerceIn(0f, 1f)
+                val ytPlayedFrac = ((if (isScrubbing) scrubPositionMs else playback.positionMs.toFloat()) / ytDur.toFloat()).coerceIn(0f, 1f)
+
+                if (playback.isBuffering && playback.errorMessage == null && !controlsVisible) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(44.dp).align(Alignment.Center)
+                    )
                 }
 
-                seekFeedback?.let { fb ->
-                    SuvoGlassSurface(cornerRadius = PlayTubeTokens.PillRadius, elevated = true, modifier = Modifier.align(Alignment.Center)) {
-                        Text(fb, style = MaterialTheme.typography.titleMedium, color = Color.White, modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
+                // YouTube-style left / right double-tap seek ripple overlay
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = seekSide != 0 && seekFeedback != null,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .then(
+                                    if (seekSide == -1) {
+                                        Modifier.clip(RoundedCornerShape(topEnd = 120.dp, bottomEnd = 120.dp))
+                                            .background(Color.White.copy(alpha = 0.16f))
+                                    } else Modifier
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (seekSide == -1) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(Icons.Rounded.FastRewind, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(seekFeedback.orEmpty(), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
+                                }
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .then(
+                                    if (seekSide == 1) {
+                                        Modifier.clip(RoundedCornerShape(topStart = 120.dp, bottomStart = 120.dp))
+                                            .background(Color.White.copy(alpha = 0.16f))
+                                    } else Modifier
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (seekSide == 1) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(Icons.Rounded.FastForward, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(seekFeedback.orEmpty(), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
+                                }
+                            }
+                        }
                     }
                 }
 
+                // YouTube-style top-center pill for 2x hold or SponsorBlock skip toast
+                if (seekSide == 0 && seekFeedback != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 14.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xD9000000))
+                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = seekFeedback.orEmpty(),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White
+                        )
+                    }
+                }
+
+                // Razor-thin YouTube red progress bar along bottom edge when controls are hidden (portrait)
+                if (!controlsVisible && !isFullscreen && playback.errorMessage == null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(2.5.dp)
+                            .background(Color.White.copy(alpha = 0.25f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(ytBufFrac)
+                                .height(2.5.dp)
+                                .background(Color.White.copy(alpha = 0.50f))
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(ytPlayedFrac)
+                                .height(2.5.dp)
+                                .background(Color(0xFFFF0033))
+                        )
+                    }
+                }
+
+                // Main YouTube-style overlay controls
                 androidx.compose.animation.AnimatedVisibility(
                     visible = controlsVisible && playback.errorMessage == null,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier.fillMaxSize()
                 ) {
+                    val openPlayerSettingsSheet: () -> Unit = {
+                        overlayHost.showSheet(title = "Player Settings") {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                // Quality row
+                                Text("Quality", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val qOpts = playback.resolvedStream?.videoOptions.orEmpty()
+                                if (qOpts.isNotEmpty()) {
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(qOpts) { opt ->
+                                            val sel = opt.label == playback.selectedQuality?.label
+                                            LiquidPillButton(
+                                                label = opt.label,
+                                                active = sel,
+                                                onClick = {
+                                                    onSelectQuality(opt)
+                                                    overlayHost.dismiss()
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Text("Auto (${playback.selectedQuality?.label ?: "Default"})", style = MaterialTheme.typography.bodySmall, color = Color.White)
+                                }
+
+                                // Speed row
+                                Text("Playback speed", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f)) { spd ->
+                                        val sel = playback.playbackSpeed == spd
+                                        LiquidPillButton(
+                                            label = if (spd == 1.0f) "Normal" else "${spd}x",
+                                            active = sel,
+                                            onClick = {
+                                                onSelectSpeed(spd)
+                                                overlayHost.dismiss()
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                                        )
+                                    }
+                                }
+
+                                // Quick actions
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    LiquidPillButton(
+                                        label = if (controlsLocked) "Unlock" else "Lock screen",
+                                        icon = if (controlsLocked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+                                        active = controlsLocked,
+                                        onClick = {
+                                            controlsLocked = !controlsLocked
+                                            overlayHost.dismiss()
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    LiquidPillButton(
+                                        label = if (playback.isAudioOnlyMode) "Video" else "Audio only",
+                                        icon = Icons.Rounded.Headphones,
+                                        active = playback.isAudioOnlyMode,
+                                        onClick = {
+                                            onToggleAudioOnly(!playback.isAudioOnlyMode)
+                                            overlayHost.dismiss()
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    LiquidPillButton(
+                                        label = "Equalizer",
+                                        icon = Icons.Rounded.Equalizer,
+                                        active = eqState.enabled,
+                                        onClick = {
+                                            overlayHost.dismiss()
+                                            onOpenEqualizer()
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    LiquidPillButton(
+                                        label = if (sleepState.active) "Sleep ON" else "Sleep timer",
+                                        icon = Icons.Rounded.Bedtime,
+                                        active = sleepState.active,
+                                        onClick = {
+                                            overlayHost.showSheet(title = "Sleep Timer") {
+                                                SleepTimerSheetContent(
+                                                    sleepState = sleepState,
+                                                    manager = sleepManager,
+                                                    onDismiss = { overlayHost.dismiss() }
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color(0x55000000))
-                            .padding(12.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to Color(0xB8000000),
+                                        0.32f to Color(0x28000000),
+                                        0.66f to Color(0x36000000),
+                                        1.0f to Color(0xCC000000)
+                                    )
+                                )
+                            )
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (!controlsLocked) {
-                                LiquidIconButton(useLiveBackdrop = true, 
-                                    onClick = if (isFullscreen) onToggleFullscreen else onCollapse,
-                                    transparentVideoControl = true,
-                                    modifier = Modifier.size(38.dp)
-                                ) {
-                                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Minimize", tint = Color.White)
-                                }
-                            } else Spacer(modifier = Modifier.size(38.dp))
-
+                        // Top bar (YouTube layout)
+                        if (!controlsLocked) {
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.TopCenter)
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (!controlsLocked && !playback.isAudioOnlyMode) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .clickable(onClick = if (isFullscreen) onToggleFullscreen else onCollapse),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = "Minimize",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+
+                                if (isFullscreen) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(horizontal = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = video.title,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = video.channelName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White.copy(alpha = 0.78f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                } else {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+
+                                // Repeat toggle
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            val next = onCycleRepeatMode()
+                                            seekSide = 0
+                                            seekFeedback = when (next) {
+                                                RepeatModeOption.OFF -> "Repeat off"
+                                                RepeatModeOption.REPEAT_ONE -> "Repeat one"
+                                                RepeatModeOption.REPEAT_ALL -> "Repeat all"
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (playback.repeatMode == RepeatModeOption.REPEAT_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                        contentDescription = "Repeat",
+                                        tint = if (playback.repeatMode != RepeatModeOption.OFF) Color(0xFFFF0033) else Color.White,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+
+                                // CC button with signature YouTube underline when enabled
+                                if (!playback.isAudioOnlyMode) {
                                     val ccAvailable = playback.resolvedStream?.captionTracks.orEmpty().isNotEmpty()
-                                    LiquidIconButton(
-                                        useLiveBackdrop = true,
-                                        onClick = {
-                                            val tracks = playback.resolvedStream?.captionTracks.orEmpty()
-                                            if (tracks.size > 1 && !playback.captionsEnabled) {
-                                                overlayHost.showSheet(title = "Captions (CC)") {
-                                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                        LiquidPillButton(
-                                                            label = "Off",
-                                                            active = !playback.captionsEnabled,
-                                                            onClick = {
-                                                                onSelectCaptionTrack(null)
-                                                                overlayHost.dismiss()
-                                                            },
-                                                            modifier = Modifier.fillMaxWidth()
-                                                        )
-                                                        tracks.forEach { tr ->
+                                    Column(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .clickable {
+                                                val tracks = playback.resolvedStream?.captionTracks.orEmpty()
+                                                if (tracks.size > 1 && !playback.captionsEnabled) {
+                                                    overlayHost.showSheet(title = "Captions (CC)") {
+                                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                                             LiquidPillButton(
-                                                                label = tr.label,
-                                                                active = playback.captionsEnabled && playback.selectedCaption?.languageCode == tr.languageCode,
+                                                                label = "Off",
+                                                                active = !playback.captionsEnabled,
                                                                 onClick = {
-                                                                    onSelectCaptionTrack(tr)
-                                                                    seekFeedback = "CC: ${tr.label}"
+                                                                    onSelectCaptionTrack(null)
                                                                     overlayHost.dismiss()
                                                                 },
                                                                 modifier = Modifier.fillMaxWidth()
                                                             )
+                                                            tracks.forEach { tr ->
+                                                                LiquidPillButton(
+                                                                    label = tr.label,
+                                                                    active = playback.captionsEnabled && playback.selectedCaption?.languageCode == tr.languageCode,
+                                                                    onClick = {
+                                                                        onSelectCaptionTrack(tr)
+                                                                        seekSide = 0
+                                                                        seekFeedback = "CC: ${tr.label}"
+                                                                        overlayHost.dismiss()
+                                                                    },
+                                                                    modifier = Modifier.fillMaxWidth()
+                                                                )
+                                                            }
                                                         }
                                                     }
+                                                } else {
+                                                    seekSide = 0
+                                                    seekFeedback = onToggleCaptions()
                                                 }
-                                            } else {
-                                                seekFeedback = onToggleCaptions()
-                                            }
-                                        },
-                                        transparentVideoControl = true,
-                                        modifier = Modifier.size(38.dp)
+                                            },
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
                                     ) {
                                         Icon(
                                             imageVector = if (playback.captionsEnabled) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionDisabled,
                                             contentDescription = "Captions",
-                                            tint = when {
-                                                playback.captionsEnabled -> palette.primary
-                                                ccAvailable -> Color.White
-                                                else -> Color.White.copy(alpha = 0.55f)
-                                            }
+                                            tint = if (playback.captionsEnabled || ccAvailable) Color.White else Color.White.copy(alpha = 0.55f),
+                                            modifier = Modifier.size(22.dp)
                                         )
-                                    }
-
-                                    LiquidIconButton(
-                                        useLiveBackdrop = true,
-                                        onClick = {
-                                            val next = onCycleRepeatMode()
-                                            seekFeedback = when (next) {
-                                                RepeatModeOption.OFF -> "Repeat Off"
-                                                RepeatModeOption.REPEAT_ONE -> "Repeat One"
-                                                RepeatModeOption.REPEAT_ALL -> "Repeat All"
-                                            }
-                                        },
-                                        transparentVideoControl = true,
-                                        modifier = Modifier.size(38.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (playback.repeatMode == RepeatModeOption.REPEAT_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                                            contentDescription = "Repeat",
-                                            tint = if (playback.repeatMode != RepeatModeOption.OFF) palette.primary else Color.White
-                                        )
+                                        if (playback.captionsEnabled) {
+                                            Spacer(modifier = Modifier.height(1.dp))
+                                            Box(modifier = Modifier.width(16.dp).height(2.dp).background(Color(0xFFFF0033)))
+                                        }
                                     }
                                 }
 
-                                LiquidIconButton(
-                                    useLiveBackdrop = true,
-                                    onClick = { controlsLocked = !controlsLocked },
-                                    transparentVideoControl = true,
-                                    modifier = Modifier.size(38.dp)
+                                // Settings gear (YouTube style)
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .clickable(onClick = openPlayerSettingsSheet),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = if (controlsLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                                        contentDescription = "Lock",
-                                        tint = if (controlsLocked) palette.primary else Color.White
+                                        imageVector = Icons.Rounded.Settings,
+                                        contentDescription = "Player settings",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
                             }
                         }
 
+                        // Center YouTube transport buttons: Prev — Big Play/Pause — Next
                         if (!controlsLocked) {
-                            // Transparent Blurry Transport Buttons
                             Row(
                                 modifier = Modifier.align(Alignment.Center),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(if (isFullscreen) 42.dp else 28.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                LiquidIconButton(useLiveBackdrop = true, onClick = onPlayPrevious, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
-                                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color.White)
-                                }
-                                LiquidIconButton(useLiveBackdrop = true, onClick = { onSeekBy(-seekIntervalSeconds * 1000L) }, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
-                                    Icon(Icons.Rounded.Replay10, contentDescription = "-10s", tint = Color.White)
-                                }
-                                LiquidIconButton(useLiveBackdrop = true, onClick = onTogglePlayPause, transparentVideoControl = true, modifier = Modifier.size(56.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0x4D000000))
+                                        .clickable(onClick = onPlayPrevious),
+                                    contentAlignment = Alignment.Center
+                                ) {
                                     Icon(
-                                        imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                        contentDescription = "Play/Pause",
+                                        imageVector = Icons.Rounded.SkipPrevious,
+                                        contentDescription = "Previous",
                                         tint = Color.White,
-                                        modifier = Modifier.size(30.dp)
+                                        modifier = Modifier.size(28.dp)
                                     )
                                 }
-                                LiquidIconButton(useLiveBackdrop = true, onClick = { onSeekBy(seekIntervalSeconds * 1000L) }, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
-                                    Icon(Icons.Rounded.Forward10, contentDescription = "+10s", tint = Color.White)
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(64.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0x73000000))
+                                        .clickable(onClick = onTogglePlayPause),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (playback.isBuffering) {
+                                        CircularProgressIndicator(
+                                            color = Color.White,
+                                            strokeWidth = 3.dp,
+                                            modifier = Modifier.size(34.dp)
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                            contentDescription = "Play/Pause",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(38.dp)
+                                        )
+                                    }
                                 }
-                                LiquidIconButton(useLiveBackdrop = true, onClick = onPlayNext, transparentVideoControl = true, modifier = Modifier.size(42.dp)) {
-                                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White)
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0x4D000000))
+                                        .clickable(onClick = onPlayNext),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SkipNext,
+                                        contentDescription = "Next",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(28.dp)
+                                    )
                                 }
                             }
 
-                            Column(modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
-                                val dur = playback.durationMs.coerceAtLeast(1L)
-                                val bufFrac = (playback.bufferedMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+                            // Bottom YouTube time row + Red progress bar scrubber
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.BottomCenter)
+                                    .padding(horizontal = if (isFullscreen) 18.dp else 10.dp)
+                                    .padding(bottom = if (isFullscreen) 10.dp else 2.dp)
+                            ) {
                                 val displayedPosMs = if (isScrubbing) scrubPositionMs.toLong() else playback.positionMs
                                 val deltaSec = ((displayedPosMs - playback.positionMs) / 1000L)
                                 val deltaText = if (isScrubbing && deltaSec != 0L) {
@@ -607,18 +904,45 @@ fun PlayerScreen(
                                     val absSec = kotlin.math.abs(deltaSec)
                                     " ($sign${absSec / 60}:${"%02d".format(absSec % 60)})"
                                 } else ""
+
+                                // Floating time preview badge while dragging (like YouTube)
+                                if (isScrubbing) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.CenterHorizontally)
+                                            .padding(bottom = 6.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xDD000000))
+                                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = "${formatTimeMs(displayedPosMs)}$deltaText / ${formatTimeMs(playback.durationMs)}",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = "${formatTimeMs(displayedPosMs)}$deltaText / ${formatTimeMs(playback.durationMs)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (isScrubbing) palette.primary else Color.White
-                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = formatTimeMs(displayedPosMs),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = Color.White
+                                        )
+                                        Text(
+                                            text = " / ${formatTimeMs(playback.durationMs)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White.copy(alpha = 0.72f)
+                                        )
+                                    }
+
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         if (isFullscreen) {
@@ -630,7 +954,10 @@ fun PlayerScreen(
                                             SuvoVideoOverlayPill(
                                                 label = abLabel,
                                                 icon = Icons.Rounded.Loop,
-                                                onClick = { seekFeedback = onCycleAbLoop() }
+                                                onClick = {
+                                                    seekSide = 0
+                                                    seekFeedback = onCycleAbLoop()
+                                                }
                                             )
                                         }
                                         if (isFullscreen && !playback.isAudioOnlyMode) {
@@ -639,29 +966,59 @@ fun PlayerScreen(
                                                 icon = Icons.Rounded.AspectRatio,
                                                 onClick = {
                                                     videoResizeOption = videoResizeOption.next()
+                                                    seekSide = 0
                                                     seekFeedback = videoResizeOption.label
                                                 }
                                             )
                                         }
-                                        LiquidIconButton(onClick = onToggleFullscreen, size = 32.dp, transparentVideoControl = true) {
-                                            Icon(if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, contentDescription = "Fullscreen", tint = Color.White, modifier = Modifier.size(18.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .clickable(onClick = onToggleFullscreen),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                                contentDescription = "Fullscreen",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(24.dp)
+                                            )
                                         }
                                     }
                                 }
-                                SuvoLiquidSlider(
+
+                                YouTubeRedScrubber(
                                     value = if (isScrubbing) scrubPositionMs else playback.positionMs.toFloat(),
+                                    valueRange = 0f..ytDur.toFloat(),
+                                    bufferedFraction = ytBufFrac,
                                     onValueChange = { newVal ->
                                         isScrubbing = true
                                         scrubPositionMs = newVal
                                     },
                                     onValueChangeFinished = {
-                                        val targetMs = scrubPositionMs.toLong().coerceIn(0L, dur)
+                                        val targetMs = scrubPositionMs.toLong().coerceIn(0L, ytDur)
                                         isScrubbing = false
                                         onSeekTo(targetMs)
-                                    },
-                                    valueRange = 0f..dur.toFloat(),
-                                    bufferedFraction = bufFrac
+                                    }
                                 )
+                            }
+                        } else {
+                            // YouTube Screen Lock state — sleek unlock pill
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 22.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xD9000000))
+                                    .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                                    .clickable { controlsLocked = false }
+                                    .padding(horizontal = 18.dp, vertical = 10.dp)
+                            ) {
+                                Icon(Icons.Rounded.LockOpen, contentDescription = "Unlock", tint = Color.White, modifier = Modifier.size(18.dp))
+                                Text("Screen locked · Tap to unlock", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
                             }
                         }
                     }
@@ -1255,6 +1612,96 @@ private fun SuvoVideoOverlayPill(
     ) {
         Icon(imageVector = icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(16.dp))
         Text(text = label, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
+    }
+}
+
+@Composable
+private fun YouTubeRedScrubber(
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    bufferedFraction: Float,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ytRed = Color(0xFFFF0033)
+    var widthPx by remember { mutableFloatStateOf(1f) }
+    var dragging by remember { mutableStateOf(false) }
+
+    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
+    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+    val thumbScale by animateFloatAsState(
+        targetValue = if (dragging) 1.45f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 500f),
+        label = "ytThumbScale"
+    )
+    val trackHeightDp = if (dragging) 4.dp else 3.dp
+    val thumbPx = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.toPx() }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(26.dp)
+            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .pointerInput(valueRange) {
+                detectTapGestures { pos ->
+                    val frac = (pos.x / widthPx).coerceIn(0f, 1f)
+                    onValueChange(valueRange.start + frac * span)
+                    onValueChangeFinished()
+                }
+            }
+            .pointerInput(valueRange) {
+                detectHorizontalDragGestures(
+                    onDragStart = { dragging = true },
+                    onDragEnd = { dragging = false; onValueChangeFinished() },
+                    onDragCancel = { dragging = false },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val frac = (change.position.x / widthPx).coerceIn(0f, 1f)
+                        onValueChange(valueRange.start + frac * span)
+                    }
+                )
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        // Track background
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(trackHeightDp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.28f))
+        ) {
+            if (bufferedFraction > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(bufferedFraction.coerceIn(0f, 1f))
+                        .height(trackHeightDp)
+                        .background(Color.White.copy(alpha = 0.56f))
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .height(trackHeightDp)
+                    .background(ytRed)
+            )
+        }
+        // Signature YouTube red thumb dot
+        Box(
+            modifier = Modifier
+                .offset {
+                    val x = (fraction * widthPx - thumbPx / 2f).coerceIn(0f, (widthPx - thumbPx).coerceAtLeast(0f))
+                    IntOffset(x.roundToInt(), 0)
+                }
+                .size(12.dp)
+                .graphicsLayer {
+                    scaleX = thumbScale
+                    scaleY = thumbScale
+                }
+                .clip(CircleShape)
+                .background(ytRed)
+        )
     }
 }
 
