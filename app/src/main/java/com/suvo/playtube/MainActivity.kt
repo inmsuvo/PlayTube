@@ -54,11 +54,17 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -546,12 +552,18 @@ class MainActivity : ComponentActivity() {
                             }
 
                             // Sub-route: Dedicated Channel Profile Screen
+                            var lastActiveChannel by remember { mutableStateOf<SubscribedChannel?>(null) }
+                            LaunchedEffect(activeChannel) {
+                                if (activeChannel != null) lastActiveChannel = activeChannel
+                            }
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = activeChannel != null,
                                 enter = slideInHorizontally(tween(260)) { it } + fadeIn(tween(180)),
-                                exit = slideOutHorizontally(tween(220)) { it } + fadeOut(tween(160))
+                                exit = slideOutHorizontally(tween(220)) { it } + fadeOut(tween(160)),
+                                modifier = Modifier.fillMaxSize().zIndex(2f)
                             ) {
-                                activeChannel?.let { ch ->
+                                val ch = activeChannel ?: lastActiveChannel
+                                if (ch != null) {
                                     val chKey = viewModel.channelKey(ch.channelId, ch.name)
                                     val isSub = chKey in subscribedChannelKeys || (ch.channelId.isNotBlank() && ch.channelId in subscribedChannelKeys)
                                     ChannelScreen(
@@ -561,7 +573,46 @@ class MainActivity : ComponentActivity() {
                                         onToggleSubscribe = { viewModel.toggleSubscribe(ch.channelId, ch.name) },
                                         onPlayVideo = { viewModel.playVideo(it, expandPlayer = true) },
                                         onPlayAll = { vids -> viewModel.playPlaylist(vids, 0) },
-                                        onLoadVideos = { target -> viewModel.fetchChannelVideos(target) }
+                                        onLoadVideos = { target -> viewModel.fetchChannelVideos(target) },
+                                        onMoreClick = { vid, anchor ->
+                                            val isFav = vid.videoId in favoriteIds
+                                            overlayHost.showPopup(
+                                                anchorInWindow = anchor,
+                                                actions = listOf(
+                                                    com.suvo.playtube.ui.theme.GlassPopupAction(
+                                                        label = "Play Next",
+                                                        icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.PlaylistPlay,
+                                                        onClick = {
+                                                            viewModel.enqueuePlayNext(vid)
+                                                            Toast.makeText(this@MainActivity, "Playing next: ${vid.title}", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    ),
+                                                    com.suvo.playtube.ui.theme.GlassPopupAction(
+                                                        label = "Add to Queue",
+                                                        icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                                        onClick = {
+                                                            viewModel.enqueueLast(vid)
+                                                            Toast.makeText(this@MainActivity, "Added to queue", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    ),
+                                                    com.suvo.playtube.ui.theme.GlassPopupAction(
+                                                        label = if (isFav) "Remove Favorite" else "Add to Favorites",
+                                                        icon = if (isFav) androidx.compose.material.icons.Icons.Rounded.Favorite else androidx.compose.material.icons.Icons.Rounded.FavoriteBorder,
+                                                        onClick = { viewModel.toggleFavorite(vid) }
+                                                    ),
+                                                    com.suvo.playtube.ui.theme.GlassPopupAction(
+                                                        label = "Share Video",
+                                                        icon = androidx.compose.material.icons.Icons.Rounded.Share,
+                                                        onClick = { shareVideo(vid) }
+                                                    ),
+                                                    com.suvo.playtube.ui.theme.GlassPopupAction(
+                                                        label = "Download Offline",
+                                                        icon = androidx.compose.material.icons.Icons.Rounded.Download,
+                                                        onClick = { viewModel.downloadVideo(vid) }
+                                                    )
+                                                )
+                                            )
+                                        }
                                     )
                                 }
                             }

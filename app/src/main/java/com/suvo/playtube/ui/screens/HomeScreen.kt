@@ -294,9 +294,12 @@ fun HomeScreen(
                             )
                         }
                     } else {
+                        val uniqueChannels = remember(filteredChannels) {
+                            filteredChannels.distinctBy { it.channelId.ifBlank { it.name.trim().lowercase() } }
+                        }
                         WindowedLazyList(
-                            items = filteredChannels,
-                            itemKey = { "sheet_ch_${it.channelId}" },
+                            items = uniqueChannels,
+                            itemKey = { "sheet_ch_${it.channelId.ifBlank { it.name.trim().lowercase() }}" },
                             state = sheetWindowedState,
                             layoutMode = FeedLayoutMode.LIST,
                             estimatedListItemHeightDp = 66,

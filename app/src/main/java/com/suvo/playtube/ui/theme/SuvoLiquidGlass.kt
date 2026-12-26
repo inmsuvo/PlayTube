@@ -543,27 +543,35 @@ fun Modifier.suvoLiquidGlass(
                         shaderFailed = true
                     }.getOrNull()
 
-                    if (glassLayer.renderEffect !== effect) {
-                        glassLayer.renderEffect = effect
-                    }
-                    glassLayer.record(size = IntSize(sw, sh)) {
-                        if (downscale != 1f) {
-                            scale(scaleX = downscale, scaleY = downscale, pivot = Offset.Zero) {
+                    val recordedOk = runCatching {
+                        if (glassLayer.renderEffect !== effect) {
+                            glassLayer.renderEffect = effect
+                        }
+                        glassLayer.record(size = IntSize(sw, sh)) {
+                            if (downscale != 1f) {
+                                scale(scaleX = downscale, scaleY = downscale, pivot = Offset.Zero) {
+                                    backdrop.drawInto(this, myPosInWindow)
+                                }
+                            } else {
                                 backdrop.drawInto(this, myPosInWindow)
                             }
-                        } else {
-                            backdrop.drawInto(this, myPosInWindow)
                         }
-                    }
-                    if (downscale != 1f) {
-                        val inv = 1f / downscale
-                        scale(scaleX = inv, scaleY = inv, pivot = Offset.Zero) {
+                        if (downscale != 1f) {
+                            val inv = 1f / downscale
+                            scale(scaleX = inv, scaleY = inv, pivot = Offset.Zero) {
+                                drawLayer(glassLayer)
+                            }
+                        } else {
                             drawLayer(glassLayer)
                         }
-                    } else {
-                        drawLayer(glassLayer)
+                        drawRect(tintColor)
+                        true
+                    }.onFailure {
+                        shaderFailed = true
+                    }.getOrDefault(false)
+                    if (!recordedOk) {
+                        drawRect(flatFallbackColor)
                     }
-                    drawRect(tintColor)
                 } else {
                     drawRect(flatFallbackColor)
                 }

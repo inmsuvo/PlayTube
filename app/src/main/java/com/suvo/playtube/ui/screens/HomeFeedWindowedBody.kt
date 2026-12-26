@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -315,9 +316,12 @@ internal fun HomeMainWindowedFeed(
                     }
                 }
                 item(key = "subs_row") {
+                    val uniqueSubs = remember(state.subscribedChannels) {
+                        state.subscribedChannels.distinctBy { it.channelId.ifBlank { it.name.trim().lowercase() } }.take(15)
+                    }
                     WindowedLazyRow(
-                        items = state.subscribedChannels.take(15),
-                        itemKey = { "sub_${it.channelId}" },
+                        items = uniqueSubs,
+                        itemKey = { "sub_${it.channelId.ifBlank { it.name.trim().lowercase() }}" },
                         state = channelsRowState,
                         estimatedItemWidthDp = 82,
                         modifier = Modifier

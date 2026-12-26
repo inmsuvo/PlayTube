@@ -1,6 +1,7 @@
 package com.suvo.playtube.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,12 +41,16 @@ import com.suvo.playtube.data.model.SubscribedChannel
 import com.suvo.playtube.data.model.VideoItem
 import com.suvo.playtube.ui.components.WindowedLazyList
 import com.suvo.playtube.ui.components.rememberWindowedListState
+import com.suvo.playtube.ui.theme.LiquidGlassIntensity
 import com.suvo.playtube.ui.theme.LiquidIconButton
 import com.suvo.playtube.ui.theme.LiquidPillButton
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
 import com.suvo.playtube.ui.theme.PlayTubeTokens
 import com.suvo.playtube.ui.theme.ShimmerSkeletonBox
 import com.suvo.playtube.ui.theme.SuvoGlassSurface
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Dedicated Channel Profile sub-screen — opens on top of the back stack without overwriting
@@ -63,26 +68,39 @@ fun ChannelScreen(
     onMoreClick: (VideoItem, Offset) -> Unit = { _, _ -> }
 ) {
     val palette = LocalDynamicPalette.current
-    var videos by remember(channel.channelId, channel.name) { mutableStateOf<List<VideoItem>>(emptyList()) }
-    var isLoading by remember(channel.channelId, channel.name) { mutableStateOf(true) }
+    val safeChannelKey = remember(channel.channelId, channel.name) {
+        channel.channelId.ifBlank { channel.name.trim().lowercase().ifBlank { "channel" } }
+    }
+    var videos by remember(safeChannelKey) { mutableStateOf<List<VideoItem>>(emptyList()) }
+    var isLoading by remember(safeChannelKey) { mutableStateOf(true) }
     var layoutMode by remember { mutableStateOf(FeedLayoutMode.LIST) }
-    val windowedState = rememberWindowedListState(key = "channel_${channel.channelId}_${channel.name}")
+    val windowedState = rememberWindowedListState(key = "channel_$safeChannelKey")
 
-    LaunchedEffect(channel.channelId, channel.name) {
+    LaunchedEffect(safeChannelKey) {
         isLoading = true
-        videos = runCatching { onLoadVideos(channel) }.getOrDefault(emptyList())
+        val loaded = try {
+            withContext(Dispatchers.IO) { onLoadVideos(channel) }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        videos = loaded.filter { it.videoId.isNotBlank() }.distinctBy { it.videoId }
         isLoading = false
     }
+
+    val safeHeaderCount = if (isLoading || videos.isEmpty()) 4 else 3
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.background)
+            .clickable(enabled = false) {}
             .statusBarsPadding()
     ) {
         WindowedLazyList(
             items = videos,
-            itemKey = { "ch_${channel.channelId}_${it.videoId}" },
+            itemKey = { "ch_${safeChannelKey}_${it.videoId}" },
             state = windowedState,
             layoutMode = layoutMode,
             gridColumns = 2,
@@ -90,6 +108,7 @@ fun ChannelScreen(
             gridHorizontalSpacing = 12.dp,
             estimatedListItemHeightDp = 104,
             estimatedGridRowHeightDp = 204,
+            headerCount = safeHeaderCount,
             modifier = Modifier.fillMaxSize().navigationBarsPadding(),
             contentPadding = PaddingValues(top = 8.dp, bottom = 148.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -110,7 +129,7 @@ fun ChannelScreen(
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = channel.name,
+                            text = channel.name.ifBlank { "Channel" },
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
@@ -124,7 +143,7 @@ fun ChannelScreen(
                     SuvoGlassSurface(
                         cornerRadius = 26.dp,
                         elevated = true,
-                        useAmbientBackdrop = true,
+                        intensity = LiquidGlassIntensity.ITEM,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = PlayTubeTokens.HorizontalPadding)
@@ -136,13 +155,13 @@ fun ChannelScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 ChannelAvatarCircle(
                                     avatarUrl = channel.avatarUrl,
-                                    name = channel.name,
+                                    name = channel.name.ifBlank { "Channel" },
                                     sizeDp = 64
                                 )
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = channel.name,
+                                        text = channel.name.ifBlank { "YouTube Channel" },
                                         style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 2,
