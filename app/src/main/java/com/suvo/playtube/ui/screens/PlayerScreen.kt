@@ -3,8 +3,13 @@ package com.suvo.playtube.ui.screens
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +30,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,18 +41,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.rememberUpdatedState
 import com.suvo.playtube.data.model.CommentItem
 import com.suvo.playtube.data.model.CommentSortMode
 import com.suvo.playtube.data.model.CommentsUiState
 import com.suvo.playtube.ui.components.CollapsedCommentsCard
 import com.suvo.playtube.ui.components.CommentsBottomSheetContent
+import com.suvo.playtube.ui.components.YouTubeCommentsPanel
 import com.suvo.playtube.ui.components.WindowedLazyList
 import com.suvo.playtube.ui.components.rememberWindowedListState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Equalizer
@@ -254,6 +267,10 @@ fun PlayerScreen(
     }
     var controlsVisible by remember { mutableStateOf(true) }
     var controlsLocked by remember { mutableStateOf(false) }
+    var fsPanel by remember(video.videoId) { mutableStateOf(0) } // 0=none, 1=Up Next, 2=Comments
+    LaunchedEffect(isFullscreen) {
+        if (!isFullscreen) fsPanel = 0
+    }
     var seekFeedback by remember { mutableStateOf<String?>(null) }
     var seekSide by remember { mutableStateOf(0) } // -1 left rewind, +1 right forward, 0 none
     LaunchedEffect(playback.lastSkippedSponsorLabel) {
@@ -897,13 +914,14 @@ fun PlayerScreen(
                                 }
                             }
 
-                            // Bottom YouTube time row + Fullscreen (sits right above permanent progress bar)
+                            // Bottom YouTube time row + Fullscreen Up Next / Comments / Exit (sits cleanly above permanent progress bar)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .align(Alignment.BottomCenter)
-                                    .padding(horizontal = if (isFullscreen) 18.dp else 12.dp)
-                                    .padding(bottom = if (isFullscreen) 18.dp else 12.dp),
+                                    .then(if (isFullscreen) Modifier.navigationBarsPadding().displayCutoutPadding() else Modifier)
+                                    .padding(horizontal = if (isFullscreen) 20.dp else 12.dp)
+                                    .padding(bottom = if (isFullscreen) 40.dp else 12.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -921,19 +939,79 @@ fun PlayerScreen(
                                     )
                                 }
 
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .clickable(onClick = onToggleFullscreen),
-                                    contentAlignment = Alignment.Center
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                        contentDescription = "Fullscreen",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(24.dp)
-                                    )
+                                    if (isFullscreen) {
+                                        val cleanFsCmt = commentsState.totalCountText
+                                            .replace(Regex("(?i)\\s*comments?"), "")
+                                            .trim()
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(if (fsPanel == 1) palette.primary.copy(alpha = 0.85f) else Color(0x66000000))
+                                                .border(0.7.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                                                .clickable {
+                                                    fsPanel = if (fsPanel == 1) 0 else 1
+                                                    controlsVisible = false
+                                                }
+                                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                                                contentDescription = "Up Next",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Text(
+                                                text = "Up Next",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = Color.White
+                                            )
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(if (fsPanel == 2) palette.primary.copy(alpha = 0.85f) else Color(0x66000000))
+                                                .border(0.7.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                                                .clickable {
+                                                    fsPanel = if (fsPanel == 2) 0 else 2
+                                                    controlsVisible = false
+                                                }
+                                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ChatBubbleOutline,
+                                                contentDescription = "Comments",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = if (cleanFsCmt.isNotBlank()) cleanFsCmt else "Comments",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .clickable(onClick = onToggleFullscreen),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                            contentDescription = "Fullscreen",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
                                 }
                             }
                         } else {
@@ -957,8 +1035,8 @@ fun PlayerScreen(
                     }
                 }
 
-                // Single permanent progress bar along bottom edge — razor-thin when controls hidden, shows thumb when controls visible
-                if (playback.errorMessage == null && !controlsLocked && (!isFullscreen || controlsVisible || isScrubbing)) {
+                // Single permanent progress bar — flush bottom edge in portrait, safely inset & centered in fullscreen
+                if (playback.errorMessage == null && !controlsLocked && fsPanel == 0 && (!isFullscreen || controlsVisible || isScrubbing)) {
                     val displayedPosMs = if (isScrubbing) scrubPositionMs.toLong() else playback.positionMs
                     val deltaSec = ((displayedPosMs - playback.positionMs) / 1000L)
                     val deltaText = if (isScrubbing && deltaSec != 0L) {
@@ -971,6 +1049,14 @@ fun PlayerScreen(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
+                            .then(
+                                if (isFullscreen) {
+                                    Modifier
+                                        .navigationBarsPadding()
+                                        .displayCutoutPadding()
+                                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                                } else Modifier
+                            )
                     ) {
                         if (isScrubbing) {
                             Box(
@@ -995,6 +1081,7 @@ fun PlayerScreen(
                             bufferedFraction = ytBufFrac,
                             showThumb = controlsVisible || isScrubbing,
                             interactive = controlsVisible || isScrubbing,
+                            flushBottom = !isFullscreen,
                             onValueChange = { newVal ->
                                 isScrubbing = true
                                 scrubPositionMs = newVal
@@ -1005,6 +1092,180 @@ fun PlayerScreen(
                                 onSeekTo(targetMs)
                             }
                         )
+                    }
+                }
+
+                // Fullscreen right-side slide-in drawer for Up Next & Mini Comments
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = isFullscreen && fsPanel != 0,
+                    enter = fadeIn(tween(180)),
+                    exit = fadeOut(tween(150)),
+                    modifier = Modifier.fillMaxSize().zIndex(4f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0x66000000))
+                            .clickable { fsPanel = 0 }
+                    )
+                }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = isFullscreen && fsPanel != 0,
+                    enter = slideInHorizontally(tween(240)) { it } + fadeIn(tween(180)),
+                    exit = slideOutHorizontally(tween(200)) { it } + fadeOut(tween(140)),
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .zIndex(5f)
+                ) {
+                    if (fsPanel == 1) {
+                        Column(
+                            modifier = Modifier
+                                .width(340.dp)
+                                .fillMaxHeight()
+                                .background(Color(0xEC0F0F12))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp))
+                                .navigationBarsPadding()
+                                .displayCutoutPadding()
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .clickable(enabled = false) {}
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "Up Next",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.10f))
+                                        .clickable { fsPanel = 0 },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Close panel",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            LazyColumn(
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(playback.relatedVideos, key = { "fs_up_${it.videoId}" }) { rel ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(G2SquircleShape(12.dp))
+                                            .clickable {
+                                                onPlayRelated(rel)
+                                                fsPanel = 0
+                                            }
+                                            .padding(vertical = 2.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(116.dp)
+                                                .aspectRatio(16f / 9f)
+                                                .clip(G2SquircleShape(10.dp))
+                                                .background(Color.White.copy(alpha = 0.08f))
+                                        ) {
+                                            AsyncImage(
+                                                model = rel.thumbnailUrl,
+                                                contentDescription = rel.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            if (rel.durationText.isNotBlank()) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomEnd)
+                                                        .padding(4.dp)
+                                                        .clip(RoundedCornerShape(4.dp))
+                                                        .background(Color(0xCC000000))
+                                                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                                                ) {
+                                                    Text(
+                                                        text = rel.durationText,
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                        color = Color.White
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = rel.title,
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = Color.White,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Spacer(modifier = Modifier.height(3.dp))
+                                            Text(
+                                                text = rel.channelName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White.copy(alpha = 0.7f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        val promptFsSignIn: (String) -> Unit = { reason ->
+                            overlayHost.showDialog(
+                                title = "Sign in required",
+                                confirmLabel = "Sign In",
+                                dismissLabel = "Cancel",
+                                onConfirm = {
+                                    overlayHost.dismiss()
+                                    onRequestSignIn()
+                                }
+                            ) {
+                                Text(
+                                    text = reason,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(360.dp)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp))
+                                .displayCutoutPadding()
+                                .clickable(enabled = false) {}
+                        ) {
+                            YouTubeCommentsPanel(
+                                commentsState = latestCommentsState,
+                                isSignedIn = isSignedIn,
+                                onClose = { fsPanel = 0 },
+                                onSwitchSort = onSwitchCommentSort,
+                                onLoadMore = onLoadMoreComments,
+                                onRetry = { onLoadComments(video.videoId) },
+                                onToggleReplies = onToggleCommentReplies,
+                                onToggleLikeComment = onToggleLikeComment,
+                                onPostComment = onPostComment,
+                                onRequestSignIn = promptFsSignIn
+                            )
+                        }
                     }
                 }
 
@@ -1034,10 +1295,11 @@ fun PlayerScreen(
                         onLoadLyrics()
                     }
                 }
-                val upNextItems = if (lowerTab == 0 && !(playback.isRelatedLoading && playback.relatedVideos.isEmpty())) {
+                val upNextItems = if (!(playback.isRelatedLoading && playback.relatedVideos.isEmpty())) {
                     playback.relatedVideos
                 } else emptyList()
                 var titleExpanded by remember(video.videoId) { mutableStateOf(false) }
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 WindowedLazyList(
                     items = upNextItems,
                     itemKey = { "upnext_${it.videoId}" },
@@ -1047,7 +1309,7 @@ fun PlayerScreen(
                     gridHorizontalSpacing = 12.dp,
                     estimatedListItemHeightDp = 86,
                     estimatedGridRowHeightDp = 166,
-                    headerCount = if (lowerTab == 0) 4 else 5,
+                    headerCount = 4,
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier
@@ -1519,57 +1781,9 @@ fun PlayerScreen(
                         }
                     }
 
-                    if (lowerTab == 1) {
-                        item(key = "inline_comments_panel") {
-                            val promptCommentSignIn: (String) -> Unit = { reason ->
-                                overlayHost.showDialog(
-                                    title = "Sign in required",
-                                    confirmLabel = "Sign In",
-                                    dismissLabel = "Cancel",
-                                    onConfirm = {
-                                        overlayHost.dismiss()
-                                        onRequestSignIn()
-                                    }
-                                ) {
-                                    Text(
-                                        text = reason,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            CommentsBottomSheetContent(
-                                commentsState = latestCommentsState,
-                                isSignedIn = isSignedIn,
-                                onSwitchSort = onSwitchCommentSort,
-                                onLoadMore = onLoadMoreComments,
-                                onRetry = { onLoadComments(video.videoId) },
-                                onToggleReplies = onToggleCommentReplies,
-                                onToggleLikeComment = onToggleLikeComment,
-                                onPostComment = onPostComment,
-                                onRequestSignIn = promptCommentSignIn
-                            )
-                        }
-                    } else if (lowerTab == 2) {
-                        item(key = "inline_lyrics_panel") {
-                            SuvoGlassSurface(
-                                cornerRadius = 20.dp,
-                                useAmbientBackdrop = true,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Box(modifier = Modifier.padding(14.dp)) {
-                                    SyncedLyricsSheetContent(
-                                        playbackFlow = playbackFlow,
-                                        onSeekTo = onSeekTo
-                                    )
-                                }
-                            }
-                        }
-                    }
-
                     },
                     footerContent = {
-                        if (lowerTab == 0 && playback.isRelatedLoading && playback.relatedVideos.isEmpty()) {
+                        if (playback.isRelatedLoading && playback.relatedVideos.isEmpty()) {
                             items(4, key = { "upnext_skel_$it" }) {
                                 ShimmerSkeletonBox(modifier = Modifier.fillMaxWidth().height(76.dp), cornerRadius = 14.dp)
                             }
@@ -1691,6 +1905,121 @@ fun PlayerScreen(
                         }
                     }
                 )
+
+                // Fixed full-height YouTube-style Comments panel directly below the 16:9 video
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = lowerTab == 1,
+                    enter = slideInVertically(tween(240)) { it } + fadeIn(tween(180)),
+                    exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(140)),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    val promptCommentSignIn: (String) -> Unit = { reason ->
+                        overlayHost.showDialog(
+                            title = "Sign in required",
+                            confirmLabel = "Sign In",
+                            dismissLabel = "Cancel",
+                            onConfirm = {
+                                overlayHost.dismiss()
+                                onRequestSignIn()
+                            }
+                        ) {
+                            Text(
+                                text = reason,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    YouTubeCommentsPanel(
+                        commentsState = latestCommentsState,
+                        isSignedIn = isSignedIn,
+                        onClose = { lowerTab = 0 },
+                        onSwitchSort = onSwitchCommentSort,
+                        onLoadMore = onLoadMoreComments,
+                        onRetry = { onLoadComments(video.videoId) },
+                        onToggleReplies = onToggleCommentReplies,
+                        onToggleLikeComment = onToggleLikeComment,
+                        onPostComment = onPostComment,
+                        onRequestSignIn = promptCommentSignIn
+                    )
+                }
+
+                // Fixed full-height Lyrics panel directly below the 16:9 video
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = lowerTab == 2,
+                    enter = slideInVertically(tween(240)) { it } + fadeIn(tween(180)),
+                    exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(140)),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                            .navigationBarsPadding()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp, bottom = 2.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(38.dp)
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.22f))
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Lyrics",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Spacer(modifier = Modifier.weight(1f))
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .clickable { lowerTab = 0 },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Close lyrics",
+                                    tint = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(Color.White.copy(alpha = 0.08f))
+                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            SyncedLyricsSheetContent(
+                                playbackFlow = playbackFlow,
+                                onSeekTo = onSeekTo
+                            )
+                        }
+                    }
+                }
+                } // end lower Box
             }
         }
 
@@ -1932,6 +2261,7 @@ private fun YouTubeRedScrubber(
     bufferedFraction: Float,
     showThumb: Boolean = true,
     interactive: Boolean = true,
+    flushBottom: Boolean = true,
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
     modifier: Modifier = Modifier
@@ -1983,16 +2313,17 @@ private fun YouTubeRedScrubber(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(22.dp)
+            .height(if (flushBottom) 22.dp else 28.dp)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
             .then(gestureMod),
-        contentAlignment = Alignment.BottomStart
+        contentAlignment = if (flushBottom) Alignment.BottomStart else Alignment.CenterStart
     ) {
-        // Permanent bottom-edge track
+        // Permanent track (flush bottom in portrait, safely centered in fullscreen)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(trackHeightDp)
+                .then(if (!flushBottom) Modifier.clip(CircleShape) else Modifier)
                 .background(Color.White.copy(alpha = if (showThumb) 0.30f else 0.24f))
         ) {
             if (bufferedFraction > 0f) {
@@ -2015,7 +2346,8 @@ private fun YouTubeRedScrubber(
             modifier = Modifier
                 .offset {
                     val x = (fraction * widthPx - thumbPx / 2f).coerceIn(0f, (widthPx - thumbPx).coerceAtLeast(0f))
-                    IntOffset(x.roundToInt(), with(this) { 4.5.dp.roundToPx() })
+                    val y = if (flushBottom) with(this) { 4.5.dp.roundToPx() } else 0
+                    IntOffset(x.roundToInt(), y)
                 }
                 .size(12.dp)
                 .graphicsLayer {

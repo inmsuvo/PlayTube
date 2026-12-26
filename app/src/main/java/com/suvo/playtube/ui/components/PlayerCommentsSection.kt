@@ -12,10 +12,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -23,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Person
@@ -42,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -416,6 +421,336 @@ fun CommentsBottomSheetContent(
                             if (isSignedIn) onToggleLikeComment(target)
                             else onRequestSignIn("Sign in with your YouTube account to like comments.")
                         }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Real YouTube-style fixed Comments panel filling the entire lower area below the 16:9 video player.
+ * Header + Top/Newest sort chips + full-height scrollable comment list + pinned bottom input bar.
+ */
+@Composable
+fun YouTubeCommentsPanel(
+    commentsState: CommentsUiState,
+    isSignedIn: Boolean,
+    onClose: () -> Unit,
+    onSwitchSort: (CommentSortMode) -> Unit,
+    onLoadMore: () -> Unit,
+    onRetry: () -> Unit,
+    onToggleReplies: (CommentItem) -> Unit,
+    onToggleLikeComment: (CommentItem) -> Unit,
+    onPostComment: (String) -> Unit,
+    onRequestSignIn: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalDynamicPalette.current
+    val windowedState = rememberWindowedListState(key = "yt_panel_comments_${commentsState.videoId}_${commentsState.sortMode}")
+    var draftComment by remember { mutableStateOf("") }
+    val cleanCount = commentsState.totalCountText
+        .replace(Regex("(?i)\\s*comments?"), "")
+        .trim()
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .navigationBarsPadding()
+            .imePadding()
+    ) {
+        // Subtle drag bar pill + Header row (Comments  <count>   [X])
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp, bottom = 2.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(38.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.22f))
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Comments",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            if (cleanCount.isNotBlank()) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = cleanCount,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .clickable(onClick = onClose),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Close comments",
+                    tint = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        // YouTube-style Top / Newest sort chips
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf(CommentSortMode.TOP, CommentSortMode.NEWEST).forEach { mode ->
+                val active = commentsState.sortMode == mode
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (active) MaterialTheme.colorScheme.onBackground else Color.White.copy(alpha = 0.09f)
+                        )
+                        .clickable { onSwitchSort(mode) }
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = mode.label,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (active) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onBackground
+                    )
+                }
+            }
+        }
+
+        // Subtle guideline hairline
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(Color.White.copy(alpha = 0.08f))
+        )
+
+        // Full-height comments list filling all remaining space down to the pinned input bar
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                commentsState.isLoading && commentsState.comments.isEmpty() -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        repeat(6) {
+                            ShimmerSkeletonBox(modifier = Modifier.fillMaxWidth().height(74.dp), cornerRadius = 16.dp)
+                        }
+                    }
+                }
+
+                commentsState.commentsDisabled -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "Comments are turned off for this video.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                commentsState.errorMessage != null && commentsState.comments.isEmpty() -> {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(20.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = commentsState.errorMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        LiquidPillButton(
+                            label = "Retry",
+                            icon = Icons.Rounded.Refresh,
+                            active = true,
+                            onClick = onRetry,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+
+                commentsState.comments.isEmpty() -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "No comments yet",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                else -> {
+                    WindowedLazyList(
+                        items = commentsState.comments,
+                        itemKey = { "ytcmt_${it.commentId}" },
+                        state = windowedState,
+                        layoutMode = FeedLayoutMode.LIST,
+                        estimatedListItemHeightDp = 112,
+                        onLoadMore = if (!commentsState.continuationToken.isNullOrBlank()) onLoadMore else null,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalFadingEdge(topFade = 8.dp, bottomFade = 12.dp),
+                        footerContent = {
+                            if (commentsState.isPaginating) {
+                                item(key = "ytcomments_paginate_shimmer") {
+                                    ShimmerSkeletonBox(
+                                        modifier = Modifier.fillMaxWidth().height(68.dp),
+                                        cornerRadius = 16.dp
+                                    )
+                                }
+                            }
+                        }
+                    ) { comment ->
+                        CommentRowItem(
+                            comment = comment,
+                            isSignedIn = isSignedIn,
+                            repliesExpanded = comment.commentId in commentsState.expandedReplyIds,
+                            isLoadingReplies = comment.commentId in commentsState.loadingReplyIds,
+                            replies = commentsState.repliesByCommentId[comment.commentId].orEmpty(),
+                            onToggleReplies = { onToggleReplies(comment) },
+                            onToggleLike = { target ->
+                                if (isSignedIn) onToggleLikeComment(target)
+                                else onRequestSignIn("Sign in with your YouTube account to like comments.")
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Pinned bottom "Add a comment..." input bar (exact YouTube placement)
+        if (!commentsState.commentsDisabled) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(Color.White.copy(alpha = 0.09f))
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(palette.primary.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Person,
+                        contentDescription = null,
+                        tint = palette.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .then(
+                            if (!isSignedIn) {
+                                Modifier.clickable { onRequestSignIn("Sign in with your YouTube account to post comments.") }
+                            } else Modifier
+                        )
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (!isSignedIn) {
+                        Text(
+                            text = "Add a comment...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    } else {
+                        if (draftComment.isEmpty()) {
+                            Text(
+                                text = "Add a comment...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                        BasicTextField(
+                            value = draftComment,
+                            onValueChange = { draftComment = it },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
+                            cursorBrush = SolidColor(palette.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = {
+                                val clean = draftComment.trim()
+                                if (clean.isNotEmpty() && !commentsState.isPosting) {
+                                    onPostComment(clean)
+                                    draftComment = ""
+                                }
+                            }),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (draftComment.isNotBlank() && isSignedIn) palette.primary.copy(alpha = 0.22f)
+                            else Color.White.copy(alpha = 0.06f)
+                        )
+                        .clickable {
+                            if (!isSignedIn) {
+                                onRequestSignIn("Sign in with your YouTube account to post comments.")
+                            } else {
+                                val clean = draftComment.trim()
+                                if (clean.isNotEmpty() && !commentsState.isPosting) {
+                                    onPostComment(clean)
+                                    draftComment = ""
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                        contentDescription = "Post comment",
+                        tint = if (draftComment.isNotBlank() && isSignedIn) palette.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(17.dp)
                     )
                 }
             }

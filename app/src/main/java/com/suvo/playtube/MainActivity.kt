@@ -52,9 +52,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -643,12 +646,8 @@ class MainActivity : ComponentActivity() {
 
                         // z3: Floating Liquid Glass Mini-Player + Capsule Bottom Nav (SIBLINGS of layerBackdrop -> REAL optical refraction!)
                         val isNavCompact = settings.compactNavOnScroll && navScrollState.minimized
-                        val miniCompact by animateFloatAsState(
-                            targetValue = if (isNavCompact) 1f else 0f,
-                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 220f),
-                            label = "miniPlayerCompact"
-                        )
-                        val miniDropPx = with(LocalDensity.current) { 12.dp.toPx() }
+                        val hasActiveTrack = playback.currentVideo != null
+                        val dockIntoNav = isNavCompact && hasActiveTrack
                         androidx.compose.animation.AnimatedVisibility(
                             visible = !playerExpanded && !showWebSignIn,
                             enter = fadeIn(tween(200)),
@@ -661,9 +660,9 @@ class MainActivity : ComponentActivity() {
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 androidx.compose.animation.AnimatedVisibility(
-                                    visible = playback.currentVideo != null,
-                                    enter = slideInVertically { it } + fadeIn(),
-                                    exit = slideOutVertically { it } + fadeOut()
+                                    visible = hasActiveTrack && !isNavCompact,
+                                    enter = slideInVertically(tween(220)) { it / 2 } + fadeIn(tween(180)),
+                                    exit = slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(140))
                                 ) {
                                     MiniPlayerBar(
                                         playback = playback,
@@ -672,14 +671,7 @@ class MainActivity : ComponentActivity() {
                                         onToggleFavorite = viewModel::toggleFavorite,
                                         onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
                                         onClose = { viewModel.playerController.stopAndClear() },
-                                        modifier = Modifier
-                                            .padding(horizontal = 16.dp)
-                                            .graphicsLayer {
-                                                val s = 1f - 0.08f * miniCompact
-                                                scaleX = s
-                                                scaleY = s
-                                                translationY = miniDropPx * miniCompact
-                                            }
+                                        modifier = Modifier.padding(horizontal = 16.dp)
                                     )
                                 }
 
@@ -687,6 +679,55 @@ class MainActivity : ComponentActivity() {
                                     tabs = navTabs,
                                     selectedIndex = selectedTab,
                                     scrollState = if (settings.compactNavOnScroll) navScrollState else null,
+                                    showTrailingTab = dockIntoNav,
+                                    trailingTabContent = {
+                                        val cur = playback.currentVideo
+                                        if (cur != null) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .clickable { viewModel.setPlayerExpanded(true) },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(40.dp)
+                                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
+                                                        .padding(2.dp)
+                                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                                ) {
+                                                    coil.compose.AsyncImage(
+                                                        model = cur.thumbnailUrl,
+                                                        contentDescription = "Now playing",
+                                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                }
+                                                // Tiny play/pause badge on bottom-right corner
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomEnd)
+                                                        .padding(end = 6.dp, bottom = 10.dp)
+                                                        .size(16.dp)
+                                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                                        .background(MaterialTheme.colorScheme.primary),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (playback.isPlaying) {
+                                                            androidx.compose.material.icons.Icons.Rounded.Pause
+                                                        } else {
+                                                            androidx.compose.material.icons.Icons.Rounded.PlayArrow
+                                                        },
+                                                        contentDescription = null,
+                                                        tint = Color.Black,
+                                                        modifier = Modifier.size(11.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    },
                                     onSelect = { idx, origin ->
                                         activeChannel = null
                                         activePlaylistId = null

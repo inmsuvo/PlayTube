@@ -18,10 +18,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
@@ -352,7 +354,9 @@ fun SuvoGlassNavBar(
     selectedIndex: Int,
     onSelect: (index: Int, originInWindow: Offset) -> Unit,
     modifier: Modifier = Modifier,
-    scrollState: SuvoNavScrollState? = null
+    scrollState: SuvoNavScrollState? = null,
+    showTrailingTab: Boolean = false,
+    trailingTabContent: (@Composable () -> Unit)? = null
 ) {
     val style = LocalUiThemeStyle.current
     val isMaterialMode = style != UiThemeStyle.LIQUID_GLASS
@@ -575,6 +579,16 @@ fun SuvoGlassNavBar(
         )
     }
 
+    val trailingTarget = if (showTrailingTab && trailingTabContent != null) 1f else 0f
+    val trailingFrac by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = trailingTarget,
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 260f),
+        label = "navTrailingTabFrac"
+    )
+    val trailingMaxWidthDp = 58f
+    val trailingPx = trailingMaxWidthDp * density * trailingFrac
+    val latestTrailingPx by rememberUpdatedState(trailingPx)
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -596,8 +610,9 @@ fun SuvoGlassNavBar(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val w = size.width.toFloat()
-                    if (w <= 0f || tabs.isEmpty()) return@awaitEachGesture
-                    val segment = w / tabs.size
+                    val tabsWidth = (w - latestTrailingPx).coerceAtLeast(1f)
+                    if (w <= 0f || tabs.isEmpty() || down.position.x > tabsWidth) return@awaitEachGesture
+                    val segment = tabsWidth / tabs.size
                     val animate = ValueAnimator.areAnimatorsEnabled()
                     val selAtDown = currentSelectedIndex
 
@@ -746,7 +761,8 @@ fun SuvoGlassNavBar(
             val drawTick = frameTick
             if (tabs.isEmpty() || size.width <= 0f || size.height <= 0f) return@Canvas
 
-            val segment = size.width / tabs.size
+            val tabsWidth = (size.width - trailingPx).coerceAtLeast(1f)
+            val segment = tabsWidth / tabs.size
             val pos = travel.value.toFloat().coerceIn(0f, (tabs.size - 1).toFloat())
             val inset = pillInsetDp * density
             val baseW = segment - 2f * inset
@@ -788,6 +804,32 @@ fun SuvoGlassNavBar(
                     val textY = size.height * 0.80f
                     native.drawText(tab.label, cx, textY, labelPaint)
                 }
+            }
+        }
+
+        // 3. Embedded compact Now Playing tab inside the same capsule when scrolling
+        if (trailingFrac > 0.02f && trailingTabContent != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .width((trailingMaxWidthDp * trailingFrac).dp)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        alpha = trailingFrac.coerceIn(0f, 1f)
+                        val sc = 0.7f + 0.3f * trailingFrac
+                        scaleX = sc
+                        scaleY = sc
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .width(1.dp)
+                        .height(30.dp)
+                        .background(Color.White.copy(alpha = 0.16f))
+                )
+                trailingTabContent()
             }
         }
     }
