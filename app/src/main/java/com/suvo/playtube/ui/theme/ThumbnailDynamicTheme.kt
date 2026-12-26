@@ -42,7 +42,7 @@ private suspend fun extractPaletteFromThumbnail(
     url: String
 ): DynamicPaletteColors? = withContext(Dispatchers.IO) {
     runCatching {
-        val loader = ImageLoader(context)
+        val loader = coil.Coil.imageLoader(context)
         val request = ImageRequest.Builder(context).data(url).size(160, 90).allowHardware(false).build()
         val result = loader.execute(request) as? SuccessResult ?: return@runCatching null
         val bitmap = (result.drawable as? BitmapDrawable)?.bitmap ?: return@runCatching null

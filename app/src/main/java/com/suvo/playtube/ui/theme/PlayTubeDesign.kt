@@ -349,23 +349,7 @@ class G2SquircleShape(private val radius: Dp) : Shape {
 }
 
 fun Modifier.topScrollFadingEdge(enabled: Boolean, edgeHeight: Dp = 26.dp): Modifier {
-    if (!enabled) return this
     return this
-        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-        .drawWithContent {
-            drawContent()
-            val px = edgeHeight.toPx()
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    1f to Color.Black,
-                    startY = 0f,
-                    endY = px
-                ),
-                size = Size(size.width, px),
-                blendMode = BlendMode.DstIn
-            )
-        }
 }
 
 private val OutfitSemiBoldFamily = FontFamily(
@@ -527,11 +511,24 @@ fun BlurredArtworkBackdrop(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalDynamicPalette.current
+    val context = LocalContext.current
+    val blurEffect = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            RenderEffect.createBlurEffect(24f, 24f, Shader.TileMode.MIRROR).asComposeRenderEffect()
+        } else null
+    }
     Box(modifier = modifier.fillMaxSize().background(palette.background)) {
         if (enabled && !thumbnailUrl.isNullOrBlank()) {
             Crossfade(targetState = thumbnailUrl, animationSpec = tween(700), label = "bgArtwork") { url ->
+                val request = remember(context, url) {
+                    coil.request.ImageRequest.Builder(context)
+                        .data(url)
+                        .size(160, 90)
+                        .crossfade(false)
+                        .build()
+                }
                 AsyncImage(
-                    model = url,
+                    model = request,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -540,9 +537,7 @@ fun BlurredArtworkBackdrop(
                             alpha = 0.44f
                             scaleX = 1.2f
                             scaleY = 1.2f
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                renderEffect = RenderEffect.createBlurEffect(96f, 96f, Shader.TileMode.MIRROR).asComposeRenderEffect()
-                            }
+                            renderEffect = blurEffect
                         }
                 )
             }
@@ -580,35 +575,28 @@ class InteractiveHighlight(private val scope: CoroutineScope) {
     val pressProgress: Float get() = press.value
     val offset: Offset get() = pos.value - start
 
-    private val shader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        runCatching { RuntimeShader(
-            """
-            uniform float2 size;
-            layout(color) uniform half4 color;
-            uniform float radius;
-            uniform float2 position;
-            half4 main(float2 c) {
-                float d = distance(c, position);
-                return color * smoothstep(radius, radius * 0.5, d);
-            }
-            """.trimIndent()
-        ) }.getOrNull()
-    } else null
-
     fun glowModifier(enabled: Boolean): Modifier = Modifier.drawWithContent {
         drawContent()
         val p = press.value
         if (enabled && p > 0.001f) {
-            if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                drawRect(Color.White.copy(alpha = 0.09f * p), blendMode = BlendMode.Plus)
-                shader.setFloatUniform("size", size.width, size.height)
-                shader.setColorUniform("color", Color.White.copy(alpha = 0.18f * p).toArgb())
-                shader.setFloatUniform("radius", size.minDimension * 1.5f)
-                shader.setFloatUniform("position", pos.value.x.coerceIn(0f, size.width), pos.value.y.coerceIn(0f, size.height))
-                drawRect(ShaderBrush(shader), blendMode = BlendMode.Plus)
-            } else {
-                drawRect(Color.White.copy(alpha = 0.22f * p), blendMode = BlendMode.Plus)
-            }
+            drawRect(Color.White.copy(alpha = 0.09f * p), blendMode = BlendMode.Plus)
+            val radius = (size.minDimension * 1.5f).coerceAtLeast(1f)
+            val center = Offset(
+                pos.value.x.coerceIn(0f, size.width),
+                pos.value.y.coerceIn(0f, size.height)
+            )
+            drawRect(
+                brush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0f to Color.White.copy(alpha = 0.18f * p),
+                        0.5f to Color.White.copy(alpha = 0.18f * p),
+                        1f to Color.Transparent
+                    ),
+                    center = center,
+                    radius = radius
+                ),
+                blendMode = BlendMode.Plus
+            )
         }
     }
 
@@ -676,7 +664,6 @@ fun SuvoGlassSurface(
     val scope = rememberCoroutineScope()
     val hl = remember(scope, needsHighlight) { if (needsHighlight) InteractiveHighlight(scope) else null }
     val shape = remember(cornerRadius) { G2SquircleShape(cornerRadius) }
-    val backdropShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
 
     val clickMod = if (onClick != null) {
         Modifier.clickable(
@@ -711,53 +698,35 @@ fun SuvoGlassSurface(
                 .then(clickMod),
             content = content
         )
-    } else if (style == UiThemeStyle.LIQUID_GLASS && backdrop != null && (intensity != LiquidGlassIntensity.ITEM || LocalUiCustomization.current.showGlassOnListItems)) {
-        val isItem = intensity == LiquidGlassIntensity.ITEM
-        val strength = LiquidGlassTuning.ITEM_STRENGTH.coerceIn(0.15f, 1f)
-        val effBlur = if (isItem) LiquidGlassTuning.ITEM_BLUR_RADIUS * strength else blurRadius.coerceAtLeast(10.dp)
-        val effLensH = if (isItem) LiquidGlassTuning.ITEM_LENS_HEIGHT * strength else lensHeight
-        val effLensA = if (isItem) LiquidGlassTuning.ITEM_LENS_AMOUNT * strength else lensAmount
-        val effDepth = if (isItem) LiquidGlassTuning.ITEM_DEPTH_EFFECT else true
-        val effChromatic = if (isItem) LiquidGlassTuning.ITEM_CHROMATIC_ABERRATION else true
-        val tintAlpha = if (isItem) {
-            if (glassBlurEnabled) {
-                if (elevated) 0.24f else 0.18f
-            } else {
-                if (elevated) 0.14f else 0.10f
-            }
-        } else {
-            if (glassBlurEnabled) {
-                if (elevated) 0.28f else 0.20f
-            } else {
-                if (elevated) 0.14f else 0.10f
-            }
-        }
-
-        val suvoBlur = if (glassBlurEnabled) {
-            effBlur
-        } else if (isItem) {
-            2.dp
+    } else if (style == UiThemeStyle.LIQUID_GLASS && backdrop != null && intensity == LiquidGlassIntensity.FULL) {
+        val effBlur = if (glassBlurEnabled) {
+            blurRadius.coerceIn(6.dp, 12.dp)
         } else {
             SuvoGlassTokens.BACKDROP_BLUR_DP.dp
         }
-        val suvoTint = Color(0xFF121212).copy(alpha = if (isItem) tintAlpha + 0.14f else tintAlpha + 0.22f)
+        val tintAlpha = if (glassBlurEnabled) {
+            if (elevated) 0.28f else 0.20f
+        } else {
+            if (elevated) 0.14f else 0.10f
+        }
+        val suvoTint = Color(0xFF121212).copy(alpha = tintAlpha + 0.22f)
         Box(
             modifier = modifier
                 .then(pressMod)
                 .suvoLiquidGlass(
                     backdrop = backdrop,
                     cornerRadius = cornerRadius,
-                    blurRadius = suvoBlur,
-                    lensHeight = effLensH,
-                    lensAmount = effLensA,
-                    depthEffect = effDepth,
-                    chromaticAberration = effChromatic,
+                    blurRadius = effBlur,
+                    lensHeight = lensHeight,
+                    lensAmount = lensAmount,
+                    depthEffect = true,
+                    chromaticAberration = true,
                     tintColor = suvoTint,
-                    edgeAlpha = if (isItem) 0.10f else SuvoGlassTokens.EDGE_ALPHA,
-                    rimAlpha = if (isItem) 0.28f else SuvoGlassTokens.RIM_ALPHA,
-                    saturation = if (isItem) 1.25f else SuvoGlassTokens.SATURATION
+                    edgeAlpha = SuvoGlassTokens.EDGE_ALPHA,
+                    rimAlpha = SuvoGlassTokens.RIM_ALPHA,
+                    saturation = SuvoGlassTokens.SATURATION
                 )
-                .then(if (liquidStyle != null && hl != null) Modifier.clip(backdropShape).then(hl.glowModifier(liquidStyle.glow)) else Modifier)
+                .then(if (liquidStyle != null && hl != null) hl.glowModifier(liquidStyle.glow) else Modifier)
                 .then(clickMod)
         ) {
             CompositionLocalProvider(LocalInsideGlass provides true) {
@@ -765,27 +734,44 @@ fun SuvoGlassSurface(
             }
         }
     } else if (style == UiThemeStyle.LIQUID_GLASS) {
-        val topColor = if (elevated) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.08f)
-        val bottomColor = if (elevated) palette.surfaceHigh.copy(alpha = 0.78f) else palette.surfaceLow.copy(alpha = 0.74f)
-        val rimBrush = remember(palette.primary) {
-            Brush.linearGradient(
-                listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.08f), palette.primary.copy(alpha = 0.28f))
-            )
-        }
-        Box(
-            modifier = modifier
-                .then(pressMod)
-                .clip(shape)
-                .drawWithCache {
-                    val bgBrush = Brush.verticalGradient(listOf(topColor, bottomColor))
-                    onDrawBehind { drawRect(bgBrush) }
+        val showGlassCard = intensity != LiquidGlassIntensity.ITEM || LocalUiCustomization.current.showGlassOnListItems
+        if (!showGlassCard) {
+            val plainFill = if (elevated) palette.surfaceHigh.copy(alpha = 0.85f) else palette.surfaceLow.copy(alpha = 0.82f)
+            Box(
+                modifier = modifier
+                    .then(pressMod)
+                    .clip(shape)
+                    .background(plainFill)
+                    .then(if (liquidStyle != null && hl != null) hl.glowModifier(liquidStyle.glow) else Modifier)
+                    .then(clickMod)
+            ) {
+                CompositionLocalProvider(LocalInsideGlass provides true) {
+                    content()
                 }
-                .border(0.9.dp, rimBrush, shape)
-                .then(if (liquidStyle != null && hl != null) hl.glowModifier(liquidStyle.glow) else Modifier)
-                .then(clickMod)
-        ) {
-            CompositionLocalProvider(LocalInsideGlass provides true) {
-                content()
+            }
+        } else {
+            val topColor = if (elevated) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.08f)
+            val bottomColor = if (elevated) palette.surfaceHigh.copy(alpha = 0.78f) else palette.surfaceLow.copy(alpha = 0.74f)
+            val rimBrush = remember(palette.primary) {
+                Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.08f), palette.primary.copy(alpha = 0.28f))
+                )
+            }
+            Box(
+                modifier = modifier
+                    .then(pressMod)
+                    .clip(shape)
+                    .drawWithCache {
+                        val bgBrush = Brush.verticalGradient(listOf(topColor, bottomColor))
+                        onDrawBehind { drawRect(bgBrush) }
+                    }
+                    .border(0.9.dp, rimBrush, shape)
+                    .then(if (liquidStyle != null && hl != null) hl.glowModifier(liquidStyle.glow) else Modifier)
+                    .then(clickMod)
+            ) {
+                CompositionLocalProvider(LocalInsideGlass provides true) {
+                    content()
+                }
             }
         }
     } else if (style == UiThemeStyle.AMOLED_MINIMAL) {
@@ -802,9 +788,11 @@ fun SuvoGlassSurface(
         )
     } else if (style == UiThemeStyle.NEON_CYBER) {
         val fill = if (elevated) Color(0xFF141428) else Color(0xFF0C0C1A)
-        val neonBrush = Brush.linearGradient(
-            listOf(palette.primary.copy(alpha = if (elevated) 0.85f else 0.45f), Color(0xFF06B6D4).copy(alpha = 0.45f))
-        )
+        val neonBrush = remember(palette.primary, elevated) {
+            Brush.linearGradient(
+                listOf(palette.primary.copy(alpha = if (elevated) 0.85f else 0.45f), Color(0xFF06B6D4).copy(alpha = 0.45f))
+            )
+        }
         Box(
             modifier = modifier
                 .then(pressMod)
@@ -1350,7 +1338,7 @@ private fun LiquidGlassDialogOverlay(
                 .suvoLiquidGlass(
                     backdrop = backdrop,
                     cornerRadius = 28.dp,
-                    blurRadius = 18.dp,
+                    blurRadius = 12.dp,
                     lensHeight = 24.dp,
                     lensAmount = 28.dp,
                     depthEffect = true,
@@ -1360,7 +1348,6 @@ private fun LiquidGlassDialogOverlay(
                     rimAlpha = SuvoGlassTokens.RIM_ALPHA,
                     saturation = SuvoGlassTokens.SATURATION
                 )
-                .clip(dialogShape)
                 .border(
                     width = 1.dp,
                     brush = Brush.linearGradient(
@@ -1505,7 +1492,6 @@ private fun AnchoredLiquidPopupOverlay(
                     rimAlpha = SuvoGlassTokens.RIM_ALPHA,
                     saturation = SuvoGlassTokens.SATURATION
                 )
-                .clip(popupShape)
         } else {
             Modifier
                 .offset { IntOffset(clampedX.roundToInt(), clampedY.roundToInt()) }
@@ -1607,7 +1593,7 @@ private fun DraggableLiquidBottomSheet(
                 .suvoLiquidGlass(
                     backdrop = backdrop,
                     cornerRadius = PlayTubeTokens.SheetRadius,
-                    blurRadius = if (glassBlurEnabled) 14.dp else SuvoGlassTokens.BACKDROP_BLUR_DP.dp,
+                    blurRadius = if (glassBlurEnabled) 10.dp else SuvoGlassTokens.BACKDROP_BLUR_DP.dp,
                     lensHeight = 24.dp,
                     lensAmount = 28.dp,
                     depthEffect = true,
@@ -1618,7 +1604,6 @@ private fun DraggableLiquidBottomSheet(
                     saturation = SuvoGlassTokens.SATURATION,
                     topCornersOnly = true
                 )
-                .clip(shape)
         } else {
             Modifier
                 .fillMaxWidth()
@@ -1868,60 +1853,8 @@ fun Modifier.verticalFadingEdge(
     topFade: Dp = 20.dp,
     bottomFade: Dp = 28.dp
 ): Modifier = this
-    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-    .drawWithContent {
-        drawContent()
-        val topPx = topFade.toPx().coerceAtMost(size.height * 0.25f)
-        val bottomPx = bottomFade.toPx().coerceAtMost(size.height * 0.25f)
-        if (topPx > 0f && size.height > 0f) {
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color.Transparent, Color.Black),
-                    startY = 0f,
-                    endY = topPx
-                ),
-                blendMode = BlendMode.DstIn
-            )
-        }
-        if (bottomPx > 0f && size.height > 0f) {
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color.Black, Color.Transparent),
-                    startY = size.height - bottomPx,
-                    endY = size.height
-                ),
-                blendMode = BlendMode.DstIn
-            )
-        }
-    }
 
 fun Modifier.horizontalFadingEdge(
     startFade: Dp = 14.dp,
     endFade: Dp = 22.dp
 ): Modifier = this
-    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-    .drawWithContent {
-        drawContent()
-        val startPx = startFade.toPx().coerceAtMost(size.width * 0.2f)
-        val endPx = endFade.toPx().coerceAtMost(size.width * 0.2f)
-        if (startPx > 0f && size.width > 0f) {
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(Color.Transparent, Color.Black),
-                    startX = 0f,
-                    endX = startPx
-                ),
-                blendMode = BlendMode.DstIn
-            )
-        }
-        if (endPx > 0f && size.width > 0f) {
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(Color.Black, Color.Transparent),
-                    startX = size.width - endPx,
-                    endX = size.width
-                ),
-                blendMode = BlendMode.DstIn
-            )
-        }
-    }

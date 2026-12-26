@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -26,6 +27,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.suvo.playtube.data.model.FeedLayoutMode
+import com.suvo.playtube.ui.theme.LocalGlassPerf
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.ceil
 import kotlin.math.max
@@ -273,6 +275,17 @@ fun <T> WindowedLazyList(
     val configuration = LocalConfiguration.current
     val screenHeightDp = configuration.screenHeightDp.coerceAtLeast(480)
     val screenWidthDp = configuration.screenWidthDp.coerceAtLeast(320)
+    val glassPerf = LocalGlassPerf.current
+
+    if (glassPerf != null) {
+        val isScrolling = state.listState.isScrollInProgress
+        DisposableEffect(glassPerf, isScrolling) {
+            if (isScrolling) glassPerf.onScrollStart()
+            onDispose {
+                if (isScrolling) glassPerf.onScrollEnd()
+            }
+        }
+    }
 
     val effectiveColumns = remember(layoutMode, gridColumns, screenWidthDp, gridItemContent) {
         if (layoutMode == FeedLayoutMode.GRID && gridItemContent != null) {
@@ -474,6 +487,17 @@ fun <T> WindowedLazyRow(
 ) {
     val configuration = LocalConfiguration.current
     val screenWidthDp = configuration.screenWidthDp.coerceAtLeast(320)
+    val glassPerf = LocalGlassPerf.current
+
+    if (glassPerf != null) {
+        val isScrolling = state.listState.isScrollInProgress
+        DisposableEffect(glassPerf, isScrolling) {
+            if (isScrolling) glassPerf.onScrollStart()
+            onDispose {
+                if (isScrolling) glassPerf.onScrollEnd()
+            }
+        }
+    }
 
     val params = remember(screenWidthDp, estimatedItemWidthDp, bufferScreens) {
         val visibleCols = ceil(screenWidthDp.toFloat() / estimatedItemWidthDp.coerceAtLeast(48)).toInt()

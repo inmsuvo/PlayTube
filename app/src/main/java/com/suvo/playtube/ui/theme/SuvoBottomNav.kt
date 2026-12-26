@@ -548,7 +548,7 @@ fun SuvoGlassNavBar(
         Modifier.suvoLiquidGlass(
             backdrop = backdrop,
             cornerRadius = (barHeightDp / 2f).dp,
-            blurRadius = if (glassBlurEnabled) 14.dp else SuvoGlassTokens.BACKDROP_BLUR_DP.dp,
+            blurRadius = if (glassBlurEnabled) 10.dp else SuvoGlassTokens.BACKDROP_BLUR_DP.dp,
             lensHeight = SuvoGlassTokens.LENS_DP.dp,
             lensAmount = SuvoGlassTokens.LENS_DP.dp,
             depthEffect = true,
@@ -799,7 +799,9 @@ fun SuvoTabRevealHost(
     content: @Composable (tab: Int) -> Unit
 ) {
     val density = LocalDensity.current.density
+    val glassPerf = LocalGlassPerf.current
     val waveInterpolator = remember { PathInterpolator(0.4f, 0.1f, 0.15f, 1f) }
+    val clipCircle = remember { Path() }
 
     val rimShader = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -844,7 +846,7 @@ fun SuvoTabRevealHost(
         currentTab = targetTab
         progress = 0f
 
-        val durationNs = 900_000_000L
+        val durationNs = 520_000_000L
         val startNs = withFrameNanos { it }
         while (true) {
             val nowNs = withFrameNanos { it }
@@ -857,6 +859,7 @@ fun SuvoTabRevealHost(
     }
 
     val isRevealing = outgoingTab != null && progress < 1f
+    val reducedGlass = glassPerf?.reducedGlassMode == true
     val startR = 26f * density
     val maxR = if (hostWidth > 0f && hostHeight > 0f) {
         hypot(max(activeCx, hostWidth - activeCx), max(activeCy, hostHeight - activeCy)) + 40f * density
@@ -868,32 +871,26 @@ fun SuvoTabRevealHost(
         modifier = modifier
             .fillMaxSize()
             .onGloballyPositioned { coords ->
-                hostPosInWindow = coords.positionInWindow()
-                hostWidth = coords.size.width.toFloat()
-                hostHeight = coords.size.height.toFloat()
+                val pos = coords.positionInWindow()
+                val w = coords.size.width.toFloat()
+                val h = coords.size.height.toFloat()
+                if (hostPosInWindow != pos) hostPosInWindow = pos
+                if (hostWidth != w) hostWidth = w
+                if (hostHeight != h) hostHeight = h
             }
     ) {
-        // Outgoing tab (behind incoming circular wave)
+        // Outgoing tab (behind incoming circular wave) — skip heavy full-screen blur pass
         val outTab = outgoingTab
         if (isRevealing && outTab != null) {
             val k = 1f - 0.08f * progress
             val outAlpha = 1f - 0.55f * progress
-            val outEffect = if (!effectsBroken && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val outEffect = if (!reducedGlass && !effectsBroken && pushShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 runCatching {
-                    var e: RenderEffect? = null
-                    val blurPx = 10f * density * progress
-                    if (blurPx >= 0.5f) {
-                        e = RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
-                    }
-                    if (pushShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        pushShader.setFloatUniform("center", activeCx, activeCy)
-                        pushShader.setFloatUniform("width", 40f * density)
-                        pushShader.setFloatUniform("radius", radius / max(k, 0.1f))
-                        pushShader.setFloatUniform("amount", 48f * density * force)
-                        val pe = RenderEffect.createRuntimeShaderEffect(pushShader, "content")
-                        e = if (e == null) pe else RenderEffect.createChainEffect(e, pe)
-                    }
-                    e?.asComposeRenderEffect()
+                    pushShader.setFloatUniform("center", activeCx, activeCy)
+                    pushShader.setFloatUniform("width", 40f * density)
+                    pushShader.setFloatUniform("radius", radius / max(k, 0.1f))
+                    pushShader.setFloatUniform("amount", 48f * density * force)
+                    RenderEffect.createRuntimeShaderEffect(pushShader, "content").asComposeRenderEffect()
                 }.onFailure { effectsBroken = true }.getOrNull()
             } else null
 
@@ -917,7 +914,7 @@ fun SuvoTabRevealHost(
 
         // Incoming / current tab
         val inScale = if (isRevealing) 1.04f - 0.04f * progress else 1f
-        val inEffect = if (isRevealing && !effectsBroken && rimShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val inEffect = if (isRevealing && !reducedGlass && !effectsBroken && rimShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             runCatching {
                 rimShader.setFloatUniform("center", activeCx, activeCy)
                 rimShader.setFloatUniform("width", 34f * density)
@@ -934,9 +931,8 @@ fun SuvoTabRevealHost(
                     if (isRevealing) {
                         Modifier
                             .drawWithContent {
-                                val clipCircle = Path().apply {
-                                    addOval(Rect(center = Offset(activeCx, activeCy), radius = radius))
-                                }
+                                clipCircle.reset()
+                                clipCircle.addOval(Rect(center = Offset(activeCx, activeCy), radius = radius))
                                 clipPath(clipCircle) {
                                     this@drawWithContent.drawContent()
                                 }
@@ -956,9 +952,8 @@ fun SuvoTabRevealHost(
             content(currentTab)
         }
 
-        // Expanding glowing SweepGradient ring
+        // Expanding glowing accent ring (solid color paints — no redundant constant-color SweepGradient)
         if (isRevealing) {
-            val spinMatrix = remember { Matrix() }
             val glowPaint = remember(density) {
                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
@@ -972,23 +967,13 @@ fun SuvoTabRevealHost(
                 }
             }
             val accentArgb = accentColor.toArgb()
-            val sweep = remember(activeCx, activeCy, accentArgb) {
-                SweepGradient(
-                    activeCx,
-                    activeCy,
-                    intArrayOf(accentArgb, accentArgb, accentArgb, accentArgb, accentArgb),
-                    null
-                )
-            }
 
             Canvas(modifier = Modifier.fillMaxSize()) {
                 if (radius <= 0f || progress >= 1f) return@Canvas
-                spinMatrix.setRotate(180f * progress, activeCx, activeCy)
-                sweep.setLocalMatrix(spinMatrix)
                 val fade = (1f - progress).coerceIn(0f, 1f)
-                glowPaint.shader = sweep
+                glowPaint.color = accentArgb
                 glowPaint.alpha = (55f * fade).roundToInt()
-                linePaint.shader = sweep
+                linePaint.color = accentArgb
                 linePaint.alpha = (200f * fade).roundToInt()
                 drawIntoCanvas { c ->
                     c.nativeCanvas.drawCircle(activeCx, activeCy, radius, glowPaint)

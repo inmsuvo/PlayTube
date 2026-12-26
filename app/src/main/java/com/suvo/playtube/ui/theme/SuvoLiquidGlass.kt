@@ -31,11 +31,13 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RenderEffect as ComposeRenderEffect
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -48,6 +50,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
@@ -77,7 +80,7 @@ object SuvoGlassTokens {
     const val GLOW_ALPHA = 0.25f
     const val GLOW_RADIUS_DP = 64f
 
-    // AGSL rounded-capsule lens refraction shader with chromatic dispersion
+    // AGSL rounded-capsule lens refraction shader with fast 3-tap RGB chromatic dispersion
     const val CAPSULE_SHADER =
         "uniform shader content;\n" +
         "uniform float2 size;\n" +
@@ -89,7 +92,7 @@ object SuvoGlassTokens {
         "float sdRoundedRect(float2 p,float2 hs,float r){float2 q=abs(p)-(hs-float2(r));return length(max(q,0.0))+min(max(q.x,q.y),0.0)-r;}\n" +
         "float2 gradRounded(float2 p,float2 hs,float r){float2 q=abs(p)-(hs-float2(r));if(q.x>=0.0||q.y>=0.0)return sign(p)*normalize(max(q,0.0)+0.0001);float x=step(q.y,q.x);return sign(p)*float2(x,1.0-x);}\n" +
         "float circleMap(float x){return 1.0-sqrt(max(0.0,1.0-x*x));}\n" +
-        "half4 main(float2 p){float2 hs=size*0.5;float2 c=p-hs;float sd=sdRoundedRect(c,hs,radius);if(-sd>=refractionHeight)return content.eval(p);sd=min(sd,0.0);float d=circleMap(clamp(1.0-(-sd)/max(refractionHeight,0.001),0.0,1.0))*refractionAmount;float gr=min(radius*1.5,min(hs.x,hs.y));float2 grad=normalize(gradRounded(c,hs,gr)+depth*c/max(length(c),0.001));float2 q=p+d*grad;float k=chroma*(c.x*c.y)/max(hs.x*hs.y,1.0);if(abs(k)<0.001)return content.eval(q);float2 disp=d*grad*k;half4 a=content.eval(q+disp),b=content.eval(q+disp*0.6667),c0=content.eval(q+disp*0.3333),d0=content.eval(q),e=content.eval(q-disp*0.3333),f=content.eval(q-disp*0.6667),g=content.eval(q-disp);half r=(a.r+b.r+c0.r)/3.5+g.r/7.0;half grn=b.g/7.0+(c0.g+d0.g+e.g)/3.5;half bl=(e.b+f.b+g.b)/3.0;half al=(a.a+b.a+c0.a+d0.a+e.a+f.a+g.a)/7.0;return half4(r,grn,bl,al);}\n"
+        "half4 main(float2 p){float2 hs=size*0.5;float2 c=p-hs;float sd=sdRoundedRect(c,hs,radius);if(-sd>=refractionHeight)return content.eval(p);sd=min(sd,0.0);float d=circleMap(clamp(1.0-(-sd)/max(refractionHeight,0.001),0.0,1.0))*refractionAmount;float gr=min(radius*1.5,min(hs.x,hs.y));float2 grad=normalize(gradRounded(c,hs,gr)+depth*c/max(length(c),0.001));float2 q=p+d*grad;float k=chroma*(c.x*c.y)/max(hs.x*hs.y,1.0);if(abs(k)<0.001)return content.eval(q);float2 disp=d*grad*k;half4 rSample=content.eval(q+disp);half4 gSample=content.eval(q);half4 bSample=content.eval(q-disp);return half4(rSample.r,gSample.g,bSample.b,(rSample.a+gSample.a+bSample.a)*0.3333);}\n"
 
     // AGSL diagonal specular rim shader
     const val RIM_SHADER =
@@ -260,14 +263,19 @@ fun rememberCombinedSuvoBackdrop(
  */
 fun Modifier.suvoBackdropSource(backdrop: LayerSuvoBackdrop): Modifier = this
     .onGloballyPositioned { coords ->
-        backdrop.positionInWindow = coords.positionInWindow()
+        val pos = coords.positionInWindow()
+        if (backdrop.positionInWindow != pos) {
+            backdrop.positionInWindow = pos
+        }
     }
     .drawWithContent {
         if (size.width > 0f && size.height > 0f) {
             backdrop.graphicsLayer.record {
                 this@drawWithContent.drawContent()
             }
-            backdrop.hasRecorded = true
+            if (!backdrop.hasRecorded) {
+                backdrop.hasRecorded = true
+            }
             drawLayer(backdrop.graphicsLayer)
         } else {
             drawContent()
@@ -275,10 +283,168 @@ fun Modifier.suvoBackdropSource(backdrop: LayerSuvoBackdrop): Modifier = this
     }
 
 /**
+ * Per-surface draw-phase cache so steady-state frames allocate zero Paths, Brushes,
+ * ColorMatrices, or RenderEffects.
+ */
+private class SuvoGlassDrawCache {
+    val clipPath = Path()
+    var clipW = -1f
+    var clipH = -1f
+    var clipR = -1f
+    var clipTopOnly = false
+
+    val satMatrix = ColorMatrix()
+    var lastSaturation = Float.NaN
+    var cachedSatEffect: RenderEffect? = null
+
+    var effectValid = false
+    var effW = -1f
+    var effH = -1f
+    var effR = -1f
+    var effBlurPx = -1f
+    var effSat = Float.NaN
+    var effLensH = -1f
+    var effLensA = -1f
+    var effDepth = false
+    var effChroma = false
+    var effUseLens = false
+    var cachedComposeEffect: ComposeRenderEffect? = null
+
+    var rimBrushShader: RuntimeShader? = null
+    var cachedRimShaderBrush: ShaderBrush? = null
+
+    var fbW = -1f
+    var fbH = -1f
+    var fbAlpha = -1f
+    var cachedFallbackRimBrush: Brush? = null
+
+    fun ensureClipPath(w: Float, h: Float, r: Float, topCornersOnly: Boolean): Path {
+        if (clipW != w || clipH != h || clipR != r || clipTopOnly != topCornersOnly) {
+            clipPath.reset()
+            if (topCornersOnly) {
+                clipPath.addRoundRect(
+                    RoundRect(
+                        rect = Rect(0f, 0f, w, h),
+                        topLeft = CornerRadius(r, r),
+                        topRight = CornerRadius(r, r),
+                        bottomRight = CornerRadius.Zero,
+                        bottomLeft = CornerRadius.Zero
+                    )
+                )
+            } else {
+                clipPath.addRoundRect(RoundRect(Rect(0f, 0f, w, h), CornerRadius(r, r)))
+            }
+            clipW = w
+            clipH = h
+            clipR = r
+            clipTopOnly = topCornersOnly
+        }
+        return clipPath
+    }
+
+    fun getSatEffect(saturation: Float): RenderEffect {
+        val existing = cachedSatEffect
+        if (existing != null && lastSaturation == saturation) return existing
+        satMatrix.setSaturation(saturation)
+        val created = RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(satMatrix))
+        lastSaturation = saturation
+        cachedSatEffect = created
+        return created
+    }
+
+    fun getOrBuildComposeEffect(
+        width: Float,
+        height: Float,
+        radius: Float,
+        blurPx: Float,
+        saturation: Float,
+        lensShader: RuntimeShader?,
+        lensHeightPx: Float,
+        lensAmountPx: Float,
+        depthEffect: Boolean,
+        chromaticAberration: Boolean,
+        useLens: Boolean
+    ): ComposeRenderEffect? {
+        if (effectValid &&
+            effW == width &&
+            effH == height &&
+            effR == radius &&
+            effBlurPx == blurPx &&
+            effSat == saturation &&
+            effLensH == lensHeightPx &&
+            effLensA == lensAmountPx &&
+            effDepth == depthEffect &&
+            effChroma == chromaticAberration &&
+            effUseLens == useLens
+        ) {
+            return cachedComposeEffect
+        }
+
+        val built = buildSuvoRenderEffect(
+            width = width,
+            height = height,
+            radius = radius,
+            blurPx = blurPx,
+            saturation = saturation,
+            satEffectProvider = ::getSatEffect,
+            lensShader = if (useLens) lensShader else null,
+            lensHeightPx = lensHeightPx,
+            lensAmountPx = lensAmountPx,
+            depthEffect = depthEffect,
+            chromaticAberration = chromaticAberration
+        )?.asComposeRenderEffect()
+
+        effectValid = true
+        effW = width
+        effH = height
+        effR = radius
+        effBlurPx = blurPx
+        effSat = saturation
+        effLensH = lensHeightPx
+        effLensA = lensAmountPx
+        effDepth = depthEffect
+        effChroma = chromaticAberration
+        effUseLens = useLens
+        cachedComposeEffect = built
+        return built
+    }
+
+    fun getRimShaderBrush(shader: RuntimeShader): ShaderBrush {
+        val existing = cachedRimShaderBrush
+        if (existing != null && rimBrushShader === shader) return existing
+        val created = ShaderBrush(shader)
+        rimBrushShader = shader
+        cachedRimShaderBrush = created
+        return created
+    }
+
+    fun getFallbackRimBrush(w: Float, h: Float, rimAlpha: Float): Brush {
+        val existing = cachedFallbackRimBrush
+        if (existing != null && fbW == w && fbH == h && fbAlpha == rimAlpha) return existing
+        val created = Brush.linearGradient(
+            colorStops = arrayOf(
+                0f to Color.White.copy(alpha = rimAlpha * 0.9f),
+                0.35f to Color.White.copy(alpha = rimAlpha * 0.12f),
+                0.70f to Color.White.copy(alpha = rimAlpha * 0.12f),
+                1f to Color.White.copy(alpha = rimAlpha * 0.50f)
+            ),
+            start = Offset.Zero,
+            end = Offset(min(w, h * 4f), h)
+        )
+        fbW = w
+        fbH = h
+        fbAlpha = rimAlpha
+        cachedFallbackRimBrush = created
+        return created
+    }
+}
+
+/**
  * Applies Suvo Liquid Glass optical refraction and rim rendering to any Compose container:
- * 1. Samples [backdrop] at this composable's exact window coordinates into a GPU layer
- * 2. Chains saturation (1.5x) + blur + AGSL CAPSULE_SHADER (edge lens refraction + chroma)
+ * 1. Samples [backdrop] into a 0.5x downscaled GPU layer (4x fewer pixels than full-res)
+ * 2. Caches saturation + blur + AGSL CAPSULE_SHADER (3-tap chroma) RenderEffect across frames
  * 3. Composites translucent chrome tint + optional radial touch glow + hairline + diagonal specular rim
+ * 4. Steps down chromatic aberration while scrolling and lens shader under sustained jank via [LocalGlassPerf]
  */
 fun Modifier.suvoLiquidGlass(
     backdrop: SuvoBackdrop?,
@@ -299,16 +465,19 @@ fun Modifier.suvoLiquidGlass(
 ): Modifier = composed {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val glassPerf = LocalGlassPerf.current
     val glassLayer = rememberGraphicsLayer()
+    val drawCache = remember { SuvoGlassDrawCache() }
     val highContrast = remember(context) { SuvoMotion.highContrast(context) }
 
-    val lensShader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    val wantsLens = lensHeight > 0.5.dp && lensAmount > 0.5.dp
+    val lensShader = remember(wantsLens) {
+        if (wantsLens && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             runCatching { RuntimeShader(SuvoGlassTokens.CAPSULE_SHADER) }.getOrNull()
         } else null
     }
-    val rimShader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    val rimShader = remember(rimAlpha > 0f) {
+        if (rimAlpha > 0f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             runCatching { RuntimeShader(SuvoGlassTokens.RIM_SHADER) }.getOrNull()
         } else null
     }
@@ -326,7 +495,10 @@ fun Modifier.suvoLiquidGlass(
 
     this
         .onGloballyPositioned { coords ->
-            myPosInWindow = coords.positionInWindow()
+            val pos = coords.positionInWindow()
+            if (myPosInWindow != pos) {
+                myPosInWindow = pos
+            }
         }
         .drawWithContent {
             val w = size.width
@@ -337,49 +509,60 @@ fun Modifier.suvoLiquidGlass(
             }
 
             val r = min(cornerPx, min(w, h) / 2f)
-            val clipPathObj = Path().apply {
-                if (topCornersOnly) {
-                    addRoundRect(
-                        RoundRect(
-                            rect = Rect(Offset.Zero, size),
-                            topLeft = CornerRadius(r, r),
-                            topRight = CornerRadius(r, r),
-                            bottomRight = CornerRadius.Zero,
-                            bottomLeft = CornerRadius.Zero
-                        )
-                    )
-                } else {
-                    addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(r, r)))
-                }
-            }
+            val clipPathObj = drawCache.ensureClipPath(w, h, r, topCornersOnly)
 
             clipPath(clipPathObj) {
                 val canUseLiveGlass = !highContrast && !shaderFailed && backdrop != null &&
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
                 if (canUseLiveGlass && backdrop != null) {
+                    val isScrolling = glassPerf?.isScrolling == true
+                    val reducedGlass = glassPerf?.reducedGlassMode == true
+                    val downscale = if (min(w, h) < 72f) 1f else SuvoGlassTokens.BACKDROP_SCALE
+                    val sw = ceil(w * downscale).toInt().coerceAtLeast(1)
+                    val sh = ceil(h * downscale).toInt().coerceAtLeast(1)
+                    val effChroma = chromaticAberration && !isScrolling && !reducedGlass
+                    val effUseLens = lensShader != null && !reducedGlass
+                    val effBlurScaled = (if (reducedGlass) min(blurPx, 8f) else blurPx) * downscale
+
                     val effect = runCatching {
-                        buildSuvoRenderEffect(
-                            width = w,
-                            height = h,
-                            radius = r,
-                            blurPx = blurPx,
+                        drawCache.getOrBuildComposeEffect(
+                            width = sw.toFloat(),
+                            height = sh.toFloat(),
+                            radius = r * downscale,
+                            blurPx = effBlurScaled,
                             saturation = saturation,
                             lensShader = lensShader,
-                            lensHeightPx = lensHPx,
-                            lensAmountPx = lensAPx,
+                            lensHeightPx = lensHPx * downscale,
+                            lensAmountPx = lensAPx * downscale,
                             depthEffect = depthEffect,
-                            chromaticAberration = chromaticAberration
+                            chromaticAberration = effChroma,
+                            useLens = effUseLens
                         )
                     }.onFailure {
                         shaderFailed = true
                     }.getOrNull()
 
-                    glassLayer.renderEffect = effect?.asComposeRenderEffect()
-                    glassLayer.record(size = IntSize(w.roundToInt().coerceAtLeast(1), h.roundToInt().coerceAtLeast(1))) {
-                        backdrop.drawInto(this, myPosInWindow)
+                    if (glassLayer.renderEffect !== effect) {
+                        glassLayer.renderEffect = effect
                     }
-                    drawLayer(glassLayer)
+                    glassLayer.record(size = IntSize(sw, sh)) {
+                        if (downscale != 1f) {
+                            scale(scaleX = downscale, scaleY = downscale, pivot = Offset.Zero) {
+                                backdrop.drawInto(this, myPosInWindow)
+                            }
+                        } else {
+                            backdrop.drawInto(this, myPosInWindow)
+                        }
+                    }
+                    if (downscale != 1f) {
+                        val inv = 1f / downscale
+                        scale(scaleX = inv, scaleY = inv, pivot = Offset.Zero) {
+                            drawLayer(glassLayer)
+                        }
+                    } else {
+                        drawLayer(glassLayer)
+                    }
                     drawRect(tintColor)
                 } else {
                     drawRect(flatFallbackColor)
@@ -414,25 +597,26 @@ fun Modifier.suvoLiquidGlass(
                     )
                 }
 
-                // Diagonal specular rim (AGSL RIM_SHADER on API 33+ or diagonal gradient fallback)
+                // Diagonal specular rim (AGSL RIM_SHADER on API 33+ or cached diagonal gradient fallback)
                 if (!highContrast && rimAlpha > 0f) {
-                    if (rimShader != null && !shaderFailed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val skipRimShader = glassPerf?.useLightweightGlass == true
+                    if (!skipRimShader && rimShader != null && !shaderFailed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         runCatching {
                             rimShader.setFloatUniform("size", w, h)
                             rimShader.setFloatUniform("radius", r)
                             rimShader.setFloatUniform("light", -0.70710677f, -0.70710677f)
                             drawPath(
                                 path = clipPathObj,
-                                brush = ShaderBrush(rimShader),
+                                brush = drawCache.getRimShaderBrush(rimShader),
                                 alpha = rimAlpha,
                                 style = Stroke(width = rimStrokePx),
                                 blendMode = BlendMode.Plus
                             )
                         }.onFailure {
-                            drawFallbackSpecularRim(clipPathObj, w, h, rimAlpha, rimStrokePx)
+                            drawFallbackSpecularRim(drawCache, clipPathObj, w, h, rimAlpha, rimStrokePx)
                         }
                     } else {
-                        drawFallbackSpecularRim(clipPathObj, w, h, rimAlpha, rimStrokePx)
+                        drawFallbackSpecularRim(drawCache, clipPathObj, w, h, rimAlpha, rimStrokePx)
                     }
                 }
             }
@@ -440,25 +624,16 @@ fun Modifier.suvoLiquidGlass(
 }
 
 private fun DrawScope.drawFallbackSpecularRim(
+    cache: SuvoGlassDrawCache,
     path: Path,
     w: Float,
     h: Float,
     rimAlpha: Float,
     strokePx: Float
 ) {
-    val brush = Brush.linearGradient(
-        colorStops = arrayOf(
-            0f to Color.White.copy(alpha = rimAlpha * 0.9f),
-            0.35f to Color.White.copy(alpha = rimAlpha * 0.12f),
-            0.70f to Color.White.copy(alpha = rimAlpha * 0.12f),
-            1f to Color.White.copy(alpha = rimAlpha * 0.50f)
-        ),
-        start = Offset.Zero,
-        end = Offset(min(w, h * 4f), h)
-    )
     drawPath(
         path = path,
-        brush = brush,
+        brush = cache.getFallbackRimBrush(w, h, rimAlpha),
         style = Stroke(width = strokePx),
         blendMode = BlendMode.Plus
     )
@@ -470,6 +645,7 @@ private fun buildSuvoRenderEffect(
     radius: Float,
     blurPx: Float,
     saturation: Float,
+    satEffectProvider: (Float) -> RenderEffect,
     lensShader: RuntimeShader?,
     lensHeightPx: Float,
     lensAmountPx: Float,
@@ -478,8 +654,7 @@ private fun buildSuvoRenderEffect(
 ): RenderEffect? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
 
-    val satMatrix = ColorMatrix().apply { setSaturation(saturation) }
-    val satEffect = RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(satMatrix))
+    val satEffect = satEffectProvider(saturation)
 
     var chain: RenderEffect = if (blurPx >= 0.5f) {
         RenderEffect.createChainEffect(

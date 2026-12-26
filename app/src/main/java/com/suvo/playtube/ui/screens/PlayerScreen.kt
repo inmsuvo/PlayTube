@@ -408,8 +408,7 @@ fun PlayerScreen(
                         )
                     }
             ) {
-                val videoBackdrop = rememberSuvoBackdrop(backgroundColor = Color.Black)
-                Box(modifier = Modifier.fillMaxSize().suvoBackdropSource(videoBackdrop)) {
+                Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
                     if (playback.isAudioOnlyMode) {
                         AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         Box(modifier = Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
@@ -458,7 +457,6 @@ fun PlayerScreen(
                     exit = fadeOut(),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    CompositionLocalProvider(LocalScreenBackdrop provides videoBackdrop) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -666,7 +664,6 @@ fun PlayerScreen(
                                 )
                             }
                         }
-                    }
                     }
                 }
 

@@ -105,7 +105,10 @@ import com.suvo.playtube.ui.screens.WebSignInScreen
 import com.suvo.playtube.ui.theme.BlurredArtworkBackdrop
 import com.suvo.playtube.ui.theme.G2SquircleShape
 import com.suvo.playtube.ui.theme.LiquidStyle
+import com.suvo.playtube.ui.theme.GlassFrameMonitor
+import com.suvo.playtube.ui.theme.GlassPerfController
 import com.suvo.playtube.ui.theme.LocalDynamicPalette
+import com.suvo.playtube.ui.theme.LocalGlassPerf
 import com.suvo.playtube.ui.theme.LocalOverlayHost
 import com.suvo.playtube.ui.theme.LocalLiquidGlassBlur
 import com.suvo.playtube.ui.theme.LocalAmbientBackdrop
@@ -247,6 +250,8 @@ class MainActivity : ComponentActivity() {
                 onPermissionMissing = { viewModel.setBeatSync(false) }
             )
             val screenBackdrop = rememberSuvoBackdrop(backgroundColor = Color(0xFF0A0A0D))
+            val glassPerf = remember { GlassPerfController() }
+            GlassFrameMonitor(glassPerf)
 
             // Proper Back Press Handling — NEVER closes app while sheet/signin/fullscreen/player/search/other-tab is open!
             val canHandleBack = overlayHost.isShowing ||
@@ -290,6 +295,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalScreenBackdrop provides screenBackdrop,
                     LocalLiquidGlassBlur provides settings.liquidGlassBlur,
+                    LocalGlassPerf provides glassPerf,
                     LocalOverlayHost provides overlayHost,
                     LocalBeatGlow provides beatGlow,
                     LocalSuvoNavScroll provides navScrollState,
