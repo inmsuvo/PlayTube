@@ -154,7 +154,8 @@ fun HomeScreen(
     onToggleFavorite: (VideoItem) -> Unit,
     onPlayAudioClick: (VideoItem) -> Unit,
     onShareClick: (VideoItem) -> Unit,
-    onDownloadClick: (VideoItem) -> Unit
+    onDownloadClick: (VideoItem) -> Unit,
+    onOpenSearchTab: (() -> Unit)? = null
 ) {
     val overlayHost = LocalOverlayHost.current
     val palette = LocalDynamicPalette.current
@@ -533,7 +534,7 @@ fun HomeScreen(
                         LiquidIconButton(
                             onClick = {
                                 showFilterBar = false
-                                onToggleSearch(true)
+                                if (onOpenSearchTab != null) onOpenSearchTab() else onToggleSearch(true)
                             },
                             useLiveBackdrop = true
                         ) {

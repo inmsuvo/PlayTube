@@ -92,14 +92,19 @@ import com.suvo.playtube.ui.theme.LocalSuvoNavScroll
 import com.suvo.playtube.ui.theme.suvoBackdropSource
 import com.suvo.playtube.ui.theme.rememberSuvoBackdrop
 import com.suvo.playtube.data.model.FeedLayoutMode
+import com.suvo.playtube.data.model.SubscribedChannel
 import com.suvo.playtube.data.model.UiThemeStyle
 import com.suvo.playtube.data.model.VideoItem
 import com.suvo.playtube.player.PlaybackService
+import com.suvo.playtube.ui.screens.ChannelScreen
 import com.suvo.playtube.ui.screens.DownloadsScreen
 import com.suvo.playtube.ui.screens.HomeScreen
 import com.suvo.playtube.ui.screens.MiniPlayerBar
 import com.suvo.playtube.ui.EqualizerActivity
 import com.suvo.playtube.ui.screens.PlayerScreen
+import com.suvo.playtube.ui.screens.PlaylistDetailScreen
+import com.suvo.playtube.ui.screens.SearchScreen
+import com.suvo.playtube.ui.screens.SettingsCategory
 import com.suvo.playtube.ui.screens.SettingsScreen
 import com.suvo.playtube.ui.screens.WebSignInScreen
 import com.suvo.playtube.ui.theme.BlurredArtworkBackdrop
@@ -225,11 +230,15 @@ class MainActivity : ComponentActivity() {
             var isFullscreen by remember { mutableStateOf(false) }
             var selectedTab by remember { mutableIntStateOf(0) }
             var tabRevealOrigin by remember { mutableStateOf(Offset.Unspecified) }
+            var activeChannel by remember { mutableStateOf<SubscribedChannel?>(null) }
+            var activePlaylistId by remember { mutableStateOf<String?>(null) }
+            var activeSettingsCategory by remember { mutableStateOf<SettingsCategory?>(null) }
             val currentDensity = LocalDensity.current.density
             val navScrollState = remember(currentDensity) { SuvoNavScrollState(currentDensity) }
             val navTabs = remember {
                 listOf(
                     SuvoNavTabItem("Home", SuvoNavIconKind.HOME),
+                    SuvoNavTabItem("Search", SuvoNavIconKind.SEARCH),
                     SuvoNavTabItem("Library", SuvoNavIconKind.LIBRARY),
                     SuvoNavTabItem("Settings", SuvoNavIconKind.SETTINGS)
                 )
@@ -253,11 +262,14 @@ class MainActivity : ComponentActivity() {
             val glassPerf = remember { GlassPerfController() }
             GlassFrameMonitor(glassPerf)
 
-            // Proper Back Press Handling — NEVER closes app while sheet/signin/fullscreen/player/search/other-tab is open!
+            // Proper Back Press Handling — respects full route stack before exiting app
             val canHandleBack = overlayHost.isShowing ||
                 showWebSignIn ||
                 isFullscreen ||
                 (playerExpanded && playback.currentVideo != null) ||
+                activeChannel != null ||
+                activePlaylistId != null ||
+                (selectedTab == 3 && activeSettingsCategory != null) ||
                 homeState.isSearchActive ||
                 selectedTab != 0
 
@@ -270,6 +282,9 @@ class MainActivity : ComponentActivity() {
                         applyFullscreen(false)
                     }
                     playerExpanded && playback.currentVideo != null -> viewModel.setPlayerExpanded(false)
+                    activeChannel != null -> activeChannel = null
+                    activePlaylistId != null -> activePlaylistId = null
+                    selectedTab == 3 && activeSettingsCategory != null -> activeSettingsCategory = null
                     homeState.isSearchActive -> viewModel.toggleInlineSearch(false)
                     selectedTab != 0 -> {
                         tabRevealOrigin = Offset.Unspecified
@@ -367,8 +382,33 @@ class MainActivity : ComponentActivity() {
                                         onLoadMore = { viewModel.loadMoreHome() },
                                         onLoadMoreForYou = { viewModel.loadMoreForYou() },
                                         onLoadMoreSearch = { viewModel.loadMoreSearch() },
-                                        onChannelClick = { viewModel.openSubscribedChannel(it) },
+                                        onChannelClick = { ch -> activeChannel = ch },
                                         onOpenSignIn = { viewModel.openWebSignIn() },
+                                        onVideoClick = { viewModel.playVideo(it, expandPlayer = true) },
+                                        onToggleFavorite = viewModel::toggleFavorite,
+                                        onPlayAudioClick = {
+                                            viewModel.playVideo(it, expandPlayer = false)
+                                            viewModel.toggleAudioOnly(true)
+                                        },
+                                        onShareClick = { shareVideo(it) },
+                                        onDownloadClick = { viewModel.downloadVideo(it) },
+                                        onOpenSearchTab = {
+                                            tabRevealOrigin = Offset.Unspecified
+                                            selectedTab = 1
+                                        }
+                                    )
+                                    1 -> SearchScreen(
+                                        state = homeState,
+                                        searchLayoutMode = settings.searchLayoutMode,
+                                        favoriteIds = favoriteIds,
+                                        recentSearches = recentSearches,
+                                        onSearchQueryChange = viewModel::updateSearchQuery,
+                                        onSubmitSearch = viewModel::submitSearch,
+                                        onToggleSearchLayout = {
+                                            val next = if (settings.searchLayoutMode == FeedLayoutMode.GRID) FeedLayoutMode.LIST else FeedLayoutMode.GRID
+                                            viewModel.setSearchLayoutMode(next)
+                                        },
+                                        onLoadMoreSearch = { viewModel.loadMoreSearch() },
                                         onVideoClick = { viewModel.playVideo(it, expandPlayer = true) },
                                         onToggleFavorite = viewModel::toggleFavorite,
                                         onPlayAudioClick = {
@@ -378,7 +418,7 @@ class MainActivity : ComponentActivity() {
                                         onShareClick = { shareVideo(it) },
                                         onDownloadClick = { viewModel.downloadVideo(it) }
                                     )
-                                    1 -> DownloadsScreen(
+                                    2 -> DownloadsScreen(
                                         favorites = favorites,
                                         localPlaylists = localPlaylists,
                                         youtubePlaylists = ytPlaylists,
@@ -395,7 +435,8 @@ class MainActivity : ComponentActivity() {
                                         onDeletePlaylist = viewModel::deletePlaylist,
                                         onDeleteDownload = viewModel::removeDownload,
                                         spotifyImportStatus = spotifyImportStatus,
-                                        onImportSpotify = viewModel::importSpotifyLink
+                                        onImportSpotify = viewModel::importSpotifyLink,
+                                        onOpenPlaylist = { pl -> activePlaylistId = pl.id }
                                     )
                                     else -> SettingsScreen(
                                         settings = settings,
@@ -449,10 +490,64 @@ class MainActivity : ComponentActivity() {
                                         onToggleCaptionsEnabled = viewModel::setCaptionsEnabled,
                                         onToggleAutoplayEnabled = viewModel::setAutoplayEnabled,
                                         onExportBackup = viewModel::exportSettingsBackup,
-                                        onImportBackup = viewModel::importSettingsBackup
+                                        onImportBackup = viewModel::importSettingsBackup,
+                                        activeCategory = activeSettingsCategory,
+                                        onSelectCategory = { cat -> activeSettingsCategory = cat }
                                     )
                                 }
                             }
+                            }
+
+                            // Sub-route: Dedicated Playlist Detail Screen
+                            val openPlaylist = activePlaylistId?.let { id -> localPlaylists.firstOrNull { it.id == id } }
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = openPlaylist != null,
+                                enter = slideInHorizontally(tween(260)) { it } + fadeIn(tween(180)),
+                                exit = slideOutHorizontally(tween(220)) { it } + fadeOut(tween(160))
+                            ) {
+                                openPlaylist?.let { pl ->
+                                    PlaylistDetailScreen(
+                                        playlist = pl,
+                                        onBack = { activePlaylistId = null },
+                                        onPlayAll = { vids, idx -> viewModel.playPlaylist(vids, idx) },
+                                        onRename = {
+                                            overlayHost.showInputDialog(
+                                                title = "Rename playlist",
+                                                placeholder = "Playlist name",
+                                                initialValue = pl.name,
+                                                confirmLabel = "Save",
+                                                dismissLabel = "Cancel",
+                                                onConfirm = { newName -> viewModel.renamePlaylist(pl.id, newName) }
+                                            )
+                                        },
+                                        onDelete = {
+                                            viewModel.deletePlaylist(pl.id)
+                                            activePlaylistId = null
+                                        },
+                                        onRemoveVideo = { vidId -> viewModel.removeVideoFromPlaylist(pl.id, vidId) }
+                                    )
+                                }
+                            }
+
+                            // Sub-route: Dedicated Channel Profile Screen
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = activeChannel != null,
+                                enter = slideInHorizontally(tween(260)) { it } + fadeIn(tween(180)),
+                                exit = slideOutHorizontally(tween(220)) { it } + fadeOut(tween(160))
+                            ) {
+                                activeChannel?.let { ch ->
+                                    val chKey = viewModel.channelKey(ch.channelId, ch.name)
+                                    val isSub = chKey in subscribedChannelKeys || (ch.channelId.isNotBlank() && ch.channelId in subscribedChannelKeys)
+                                    ChannelScreen(
+                                        channel = ch,
+                                        isSubscribed = isSub,
+                                        onBack = { activeChannel = null },
+                                        onToggleSubscribe = { viewModel.toggleSubscribe(ch.channelId, ch.name) },
+                                        onPlayVideo = { viewModel.playVideo(it, expandPlayer = true) },
+                                        onPlayAll = { vids -> viewModel.playPlaylist(vids, 0) },
+                                        onLoadVideos = { target -> viewModel.fetchChannelVideos(target) }
+                                    )
+                                }
                             }
 
                             androidx.compose.animation.AnimatedVisibility(
@@ -529,7 +624,15 @@ class MainActivity : ComponentActivity() {
                                         onToggleVocalRemover = viewModel::setVocalRemover,
                                         onLoadLyrics = { viewModel.playerController.loadLyricsForCurrent() },
                                         onClearSponsorToast = { viewModel.playerController.clearSponsorSkipToast() },
-                                        onPlayRelated = { viewModel.playVideo(it, expandPlayer = true) }
+                                        onPlayRelated = { viewModel.playVideo(it, expandPlayer = true) },
+                                        onOpenChannel = { chId, chName ->
+                                            if (isFullscreen) {
+                                                isFullscreen = false
+                                                applyFullscreen(false)
+                                            }
+                                            viewModel.setPlayerExpanded(false)
+                                            activeChannel = SubscribedChannel(channelId = chId, name = chName)
+                                        }
                                     )
                                 }
                             }
@@ -568,6 +671,11 @@ class MainActivity : ComponentActivity() {
                                     selectedIndex = selectedTab,
                                     scrollState = if (settings.compactNavOnScroll) navScrollState else null,
                                     onSelect = { idx, origin ->
+                                        activeChannel = null
+                                        activePlaylistId = null
+                                        if (idx == 3 && selectedTab == 3) {
+                                            activeSettingsCategory = null
+                                        }
                                         tabRevealOrigin = origin
                                         selectedTab = idx
                                     }

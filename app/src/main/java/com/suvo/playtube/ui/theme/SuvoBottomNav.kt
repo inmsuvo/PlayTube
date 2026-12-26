@@ -83,6 +83,7 @@ import kotlin.math.sin
  */
 enum class SuvoNavIconKind {
     HOME,
+    SEARCH,
     LIBRARY,   // Library list icon with staggered spring lines animation
     SETTINGS   // Settings sliders icon with opposing wave knobs animation
 }
@@ -199,6 +200,12 @@ class SuvoAnimatedNavIcon(val kind: SuvoNavIconKind) {
                 val squash = rubber(t - 430f)
                 out.preScale(1f + 0.22f * squash, 1f - 0.24f * squash, 12f, 20f)
             }
+            SuvoNavIconKind.SEARCH -> {
+                val pulse = hump(t, 0f, 320f)
+                val s = 1f + 0.14f * pulse
+                out.preScale(s, s, 11f, 11f)
+                out.preRotate(-10f * sin(PI * seg(t, 0f, 460f)).toFloat(), 11f, 11f)
+            }
             SuvoNavIconKind.LIBRARY -> {
                 val k = if (t < 100f) {
                     1f - 0.25f * ease(t / 100f)
@@ -257,6 +264,11 @@ class SuvoAnimatedNavIcon(val kind: SuvoNavIconKind) {
                 path.lineTo(5f, 20f)
                 path.quadTo(4f, 20f, 4f, 19f)
                 path.close()
+            }
+            SuvoNavIconKind.SEARCH -> {
+                path.addCircle(10.8f, 10.8f, 6.2f, AndroidPath.Direction.CW)
+                path.moveTo(15.4f, 15.4f)
+                path.lineTo(20f, 20f)
             }
             SuvoNavIconKind.LIBRARY -> {
                 rect.set(4f, 3.5f, 20f, 20.5f)

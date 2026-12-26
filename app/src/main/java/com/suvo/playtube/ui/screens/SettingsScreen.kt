@@ -20,7 +20,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
+import com.suvo.playtube.ui.theme.LiquidIconButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
@@ -102,6 +109,20 @@ import com.suvo.playtube.ui.theme.PlayTubeTokens
 import com.suvo.playtube.ui.theme.SuvoGlassSurface
 import com.suvo.playtube.ui.theme.verticalFadingEdge
 
+enum class SettingsCategory(
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val tint: Color
+) {
+    APPEARANCE("Appearance & Glass", "Theme style, blur, accent, Beat Sync", Icons.Rounded.AutoAwesome, Color(0xFF8B5CF6)),
+    PLAYBACK("Playback & Quality", "Background play, SponsorBlock, quality, DNS", Icons.Rounded.PlayArrow, Color(0xFF10B981)),
+    LAYOUT("List & Card Layout", "Bottom bar, glass cards, density, badges", Icons.Rounded.ViewCompact, Color(0xFFF59E0B)),
+    AUDIO("Pro Audio & Captions", "Spatial DSP, AutoEq, silence skip, CC", Icons.Rounded.SurroundSound, Color(0xFF00C2FF)),
+    HOME_FEED("Home Feed Sections", "Following, Quick Picks, For You, Spotify Mix", Icons.Rounded.Home, Color(0xFFF43F5E)),
+    DATA_ABOUT("Backup & About", "Export/restore JSON, links & version", Icons.Rounded.Backup, Color(0xFF6366F1))
+}
+
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
@@ -144,12 +165,19 @@ fun SettingsScreen(
     onToggleCaptionsEnabled: (Boolean) -> Unit = {},
     onToggleAutoplayEnabled: (Boolean) -> Unit = {},
     onExportBackup: suspend () -> String = { "" },
-    onImportBackup: suspend (String) -> Boolean = { false }
+    onImportBackup: suspend (String) -> Boolean = { false },
+    activeCategory: SettingsCategory? = null,
+    onSelectCategory: ((SettingsCategory?) -> Unit)? = null
 ) {
     val overlayHost = LocalOverlayHost.current
     val scope = rememberCoroutineScope()
     val palette = LocalDynamicPalette.current
     val context = LocalContext.current
+    var localCategory by remember { mutableStateOf<SettingsCategory?>(null) }
+    val currentCategory = if (onSelectCategory != null) activeCategory else localCategory
+    val setCategory: (SettingsCategory?) -> Unit = { cat ->
+        if (onSelectCategory != null) onSelectCategory(cat) else localCategory = cat
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -162,97 +190,166 @@ fun SettingsScreen(
             top = 18.dp,
             bottom = 172.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "Settings",
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = "Customize Liquid Glass, playback & account",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        item {
-            SuvoGlassSurface(
-                cornerRadius = 26.dp,
-                elevated = true,
-                useAmbientBackdrop = true,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(palette.primary.copy(alpha = 0.28f), palette.primaryContainer.copy(alpha = 0.65f))
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (settings.isSignedIn && settings.userAvatarUrl.isNotBlank()) {
-                                AsyncImage(
-                                    model = settings.userAvatarUrl,
-                                    contentDescription = "Profile",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize().clip(CircleShape)
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.AccountCircle,
-                                    contentDescription = null,
-                                    tint = palette.primary,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (settings.isSignedIn) settings.userDisplayName.ifBlank { "YouTube Connected" } else "Guest Mode",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White
-                            )
-                            Text(
-                                text = if (settings.isSignedIn) "Personalized feed & playlists active" else "Sign in for YouTube Home & playlists",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        LiquidPillButton(
-                            label = if (settings.isSignedIn) "Reconnect" else "Sign In",
-                            active = settings.isSignedIn,
-                            cornerRadius = 16.dp,
-                            contentPadding = PaddingValues(vertical = 10.dp, horizontal = 12.dp),
-                            onClick = onOpenSignIn,
-                            modifier = Modifier.weight(1f)
+            if (currentCategory == null) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Settings",
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = "Customize PlayTube, playback & audio",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LiquidIconButton(onClick = { setCategory(null) }, size = 40.dp) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = MaterialTheme.colorScheme.onBackground
                         )
-                        LiquidPillButton(
-                            label = "Guest Mode",
-                            active = !settings.isSignedIn,
-                            cornerRadius = 16.dp,
-                            contentPadding = PaddingValues(vertical = 10.dp, horizontal = 12.dp),
-                            onClick = onSwitchToGuest,
-                            modifier = Modifier.weight(1f)
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = currentCategory.title,
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = currentCategory.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
         }
 
-        item {
+        if (currentCategory == null) {
+            item {
+                SuvoGlassSurface(
+                    cornerRadius = 26.dp,
+                    elevated = true,
+                    useAmbientBackdrop = true,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(palette.primary.copy(alpha = 0.28f), palette.primaryContainer.copy(alpha = 0.65f))
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (settings.isSignedIn && settings.userAvatarUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = settings.userAvatarUrl,
+                                        contentDescription = "Profile",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AccountCircle,
+                                        contentDescription = null,
+                                        tint = palette.primary,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (settings.isSignedIn) settings.userDisplayName.ifBlank { "YouTube Connected" } else "Guest Mode",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = if (settings.isSignedIn) "Personalized feed & playlists active" else "Sign in for YouTube Home & playlists",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            LiquidPillButton(
+                                label = if (settings.isSignedIn) "Reconnect" else "Sign In",
+                                active = settings.isSignedIn,
+                                cornerRadius = 16.dp,
+                                contentPadding = PaddingValues(vertical = 10.dp, horizontal = 12.dp),
+                                onClick = onOpenSignIn,
+                                modifier = Modifier.weight(1f)
+                            )
+                            LiquidPillButton(
+                                label = "Guest Mode",
+                                active = !settings.isSignedIn,
+                                cornerRadius = 16.dp,
+                                contentPadding = PaddingValues(vertical = 10.dp, horizontal = 12.dp),
+                                onClick = onSwitchToGuest,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SettingsCategory.entries.forEach { cat ->
+                        LiquidListItemContainer(
+                            cornerRadius = 20.dp,
+                            liquidStyle = LiquidStyle(pressScale = 3.dp, maxDragScale = 3.dp),
+                            onClick = { setCategory(cat) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconBadge(icon = cat.icon, tint = cat.tint)
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = cat.title,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = Color.White
+                                    )
+                                    Text(
+                                        text = cat.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (currentCategory == SettingsCategory.APPEARANCE) item {
             SettingsSectionLabel("Appearance")
             Spacer(modifier = Modifier.height(8.dp))
             SuvoGlassSurface(
@@ -430,7 +527,7 @@ fun SettingsScreen(
             }
         }
 
-        item {
+        if (currentCategory == SettingsCategory.PLAYBACK) item {
             SettingsSectionLabel("Playback")
             Spacer(modifier = Modifier.height(8.dp))
             SuvoGlassSurface(
@@ -704,7 +801,7 @@ fun SettingsScreen(
             }
         }
 
-        item {
+        if (currentCategory == SettingsCategory.LAYOUT) item {
             SettingsSectionLabel("List & Card Customization")
             Spacer(modifier = Modifier.height(8.dp))
             SuvoGlassSurface(
@@ -855,7 +952,7 @@ fun SettingsScreen(
             }
         }
 
-        item {
+        if (currentCategory == SettingsCategory.AUDIO) item {
             SettingsSectionLabel("Pro Audio & Captions")
             Spacer(modifier = Modifier.height(8.dp))
             SuvoGlassSurface(
@@ -1017,7 +1114,7 @@ fun SettingsScreen(
             }
         }
 
-        item {
+        if (currentCategory == SettingsCategory.HOME_FEED) item {
             SettingsSectionLabel("Home Customization")
             Spacer(modifier = Modifier.height(8.dp))
             SuvoGlassSurface(
@@ -1077,7 +1174,7 @@ fun SettingsScreen(
             }
         }
 
-        item {
+        if (currentCategory == SettingsCategory.DATA_ABOUT) item {
             SettingsSectionLabel("Backup & Restore")
             Spacer(modifier = Modifier.height(8.dp))
             SuvoGlassSurface(
@@ -1137,7 +1234,7 @@ fun SettingsScreen(
             }
         }
 
-        item {
+        if (currentCategory == SettingsCategory.DATA_ABOUT) item {
             SettingsSectionLabel("About")
             Spacer(modifier = Modifier.height(8.dp))
             SuvoGlassSurface(

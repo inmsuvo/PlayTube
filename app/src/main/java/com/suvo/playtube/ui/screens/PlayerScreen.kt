@@ -236,7 +236,8 @@ fun PlayerScreen(
     onToggleSkipSilence: (Boolean) -> Unit = {},
     onLoadLyrics: () -> Unit = {},
     onClearSponsorToast: () -> Unit = {},
-    onPlayRelated: (VideoItem) -> Unit
+    onPlayRelated: (VideoItem) -> Unit,
+    onOpenChannel: ((channelId: String, channelName: String) -> Unit)? = null
 ) {
     val overlayHost = LocalOverlayHost.current
     val upNextWindowedState = rememberWindowedListState(key = playback.currentVideo?.videoId)
@@ -1044,7 +1045,15 @@ fun PlayerScreen(
             }
 
             if (!isFullscreen) {
-                val upNextItems = if (playback.isRelatedLoading && playback.relatedVideos.isEmpty()) emptyList() else playback.relatedVideos
+                var lowerTab by remember(video.videoId) { mutableStateOf(0) } // 0=Up Next, 1=Comments, 2=Lyrics
+                LaunchedEffect(lowerTab, video.videoId) {
+                    if (lowerTab == 2 && playback.lyricsResult == null && !playback.isLyricsLoading) {
+                        onLoadLyrics()
+                    }
+                }
+                val upNextItems = if (lowerTab == 0 && !(playback.isRelatedLoading && playback.relatedVideos.isEmpty())) {
+                    playback.relatedVideos
+                } else emptyList()
                 WindowedLazyList(
                     items = upNextItems,
                     itemKey = { "upnext_${it.videoId}" },
@@ -1063,7 +1072,18 @@ fun PlayerScreen(
                     headerContent = {
                     item(key = "meta") {
                         Row(verticalAlignment = Alignment.Top) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .then(
+                                        if (onOpenChannel != null) {
+                                            Modifier.clickable {
+                                                val chId = playback.resolvedStream?.channelId?.ifBlank { video.channelId } ?: video.channelId
+                                                onOpenChannel(chId, video.channelName)
+                                            }
+                                        } else Modifier
+                                    )
+                            ) {
                                 Text(video.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
@@ -1306,65 +1326,102 @@ fun PlayerScreen(
                         }
                     }
 
-                    item(key = "comments_preview") {
-                        val promptCommentSignIn: (String) -> Unit = { reason ->
-                            overlayHost.showDialog(
-                                title = "Sign in required",
-                                confirmLabel = "Sign In",
-                                dismissLabel = "Cancel",
-                                onConfirm = {
-                                    overlayHost.dismiss()
-                                    onRequestSignIn()
-                                }
+                    item(key = "player_lower_tabs") {
+                        val cmtLabel = commentsState.totalCountText.takeIf { it.isNotBlank() }?.let { "Comments ($it)" } ?: "Comments"
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            LiquidPillButton(
+                                label = "Up Next",
+                                active = lowerTab == 0,
+                                onClick = { lowerTab = 0 },
+                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)
+                            )
+                            LiquidPillButton(
+                                label = cmtLabel,
+                                active = lowerTab == 1,
+                                onClick = { lowerTab = 1 },
+                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)
+                            )
+                            LiquidPillButton(
+                                label = "Lyrics",
+                                active = lowerTab == 2,
+                                onClick = { lowerTab = 2 },
+                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+
+                    if (lowerTab == 0) {
+                        item(key = "upnext_header") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = reason,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                Text("Queue", style = MaterialTheme.typography.titleSmall, color = palette.primary)
+                                LiquidPillButton(
+                                    label = if (upNextGridMode) "Grid" else "List",
+                                    icon = if (upNextGridMode) Icons.Rounded.GridView else Icons.Rounded.ViewAgenda,
+                                    active = true,
+                                    onClick = onToggleUpNextLayout,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                 )
                             }
                         }
-                        CollapsedCommentsCard(
-                            commentsState = commentsState,
-                            onClick = {
-                                val countSuffix = commentsState.totalCountText.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
-                                overlayHost.showSheet(title = "Comments$countSuffix", scrollable = false) {
-                                    CommentsBottomSheetContent(
-                                        commentsState = latestCommentsState,
-                                        isSignedIn = isSignedIn,
-                                        onSwitchSort = onSwitchCommentSort,
-                                        onLoadMore = onLoadMoreComments,
-                                        onRetry = { onLoadComments(video.videoId) },
-                                        onToggleReplies = onToggleCommentReplies,
-                                        onToggleLikeComment = onToggleLikeComment,
-                                        onPostComment = onPostComment,
-                                        onRequestSignIn = promptCommentSignIn
+                    } else if (lowerTab == 1) {
+                        item(key = "inline_comments_panel") {
+                            val promptCommentSignIn: (String) -> Unit = { reason ->
+                                overlayHost.showDialog(
+                                    title = "Sign in required",
+                                    confirmLabel = "Sign In",
+                                    dismissLabel = "Cancel",
+                                    onConfirm = {
+                                        overlayHost.dismiss()
+                                        onRequestSignIn()
+                                    }
+                                ) {
+                                    Text(
+                                        text = reason,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
-                        )
-                    }
-
-                    item(key = "upnext_header") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Up Next", style = MaterialTheme.typography.titleSmall, color = palette.primary)
-                            LiquidPillButton(
-                                label = if (upNextGridMode) "Grid" else "List",
-                                icon = if (upNextGridMode) Icons.Rounded.GridView else Icons.Rounded.ViewAgenda,
-                                active = true,
-                                onClick = onToggleUpNextLayout,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            CommentsBottomSheetContent(
+                                commentsState = latestCommentsState,
+                                isSignedIn = isSignedIn,
+                                onSwitchSort = onSwitchCommentSort,
+                                onLoadMore = onLoadMoreComments,
+                                onRetry = { onLoadComments(video.videoId) },
+                                onToggleReplies = onToggleCommentReplies,
+                                onToggleLikeComment = onToggleLikeComment,
+                                onPostComment = onPostComment,
+                                onRequestSignIn = promptCommentSignIn
                             )
+                        }
+                    } else {
+                        item(key = "inline_lyrics_panel") {
+                            SuvoGlassSurface(
+                                cornerRadius = 22.dp,
+                                useAmbientBackdrop = true,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Box(modifier = Modifier.padding(14.dp)) {
+                                    SyncedLyricsSheetContent(
+                                        playbackFlow = playbackFlow,
+                                        onSeekTo = onSeekTo
+                                    )
+                                }
+                            }
                         }
                     }
 
                     },
                     footerContent = {
-                        if (playback.isRelatedLoading && playback.relatedVideos.isEmpty()) {
+                        if (lowerTab == 0 && playback.isRelatedLoading && playback.relatedVideos.isEmpty()) {
                             items(3, key = { "upnext_skel_$it" }) {
                                 ShimmerSkeletonBox(modifier = Modifier.fillMaxWidth().height(76.dp), cornerRadius = 18.dp)
                             }

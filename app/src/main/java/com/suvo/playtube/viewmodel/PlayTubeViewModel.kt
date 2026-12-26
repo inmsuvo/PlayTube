@@ -444,6 +444,17 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    suspend fun fetchChannelVideos(channel: SubscribedChannel): List<VideoItem> {
+        val fromChannel = if (channel.channelId.isNotBlank()) {
+            runCatching { repository.loadChannelVideos(channel.channelId) }.getOrDefault(emptyList())
+        } else emptyList()
+        return fromChannel.ifEmpty {
+            if (channel.name.isNotBlank()) {
+                runCatching { repository.searchVideos(channel.name).videos }.getOrDefault(emptyList())
+            } else emptyList()
+        }
+    }
+
     fun playVideoById(videoId: String) {
         val cleanId = videoId.trim()
         if (cleanId.isBlank()) return
