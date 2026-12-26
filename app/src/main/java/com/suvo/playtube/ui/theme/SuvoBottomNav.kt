@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -817,8 +818,8 @@ fun SuvoGlassNavBar(
                     .graphicsLayer {
                         alpha = trailingFrac.coerceIn(0f, 1f)
                         val sc = 0.7f + 0.3f * trailingFrac
-                        scaleX = sc
-                        scaleY = sc
+                        this.scaleX = sc
+                        this.scaleY = sc
                     },
                 contentAlignment = Alignment.Center
             ) {
