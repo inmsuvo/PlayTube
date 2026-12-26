@@ -54,6 +54,8 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
@@ -155,7 +157,9 @@ fun HomeScreen(
     onPlayAudioClick: (VideoItem) -> Unit,
     onShareClick: (VideoItem) -> Unit,
     onDownloadClick: (VideoItem) -> Unit,
-    onOpenSearchTab: (() -> Unit)? = null
+    onOpenSearchTab: (() -> Unit)? = null,
+    onPlayNext: (VideoItem) -> Unit = {},
+    onAddToQueue: (VideoItem) -> Unit = {}
 ) {
     val overlayHost = LocalOverlayHost.current
     val palette = LocalDynamicPalette.current
@@ -168,19 +172,30 @@ fun HomeScreen(
             anchorInWindow = anchor,
             actions = listOf(
                 GlassPopupAction(
+                    label = "Play Next",
+                    icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                    tint = palette.primary,
+                    onClick = { onPlayNext(video) }
+                ),
+                GlassPopupAction(
+                    label = "Add to Queue",
+                    icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    onClick = { onAddToQueue(video) }
+                ),
+                GlassPopupAction(
                     label = if (isFav) "Remove Favorite" else "Add to Favorites",
                     icon = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     onClick = { onToggleFavorite(video) }
                 ),
                 GlassPopupAction(
-                    label = "Share Video",
-                    icon = Icons.Rounded.Share,
-                    onClick = { onShareClick(video) }
-                ),
-                GlassPopupAction(
                     label = "Background Audio",
                     icon = Icons.Rounded.Headphones,
                     onClick = { onPlayAudioClick(video) }
+                ),
+                GlassPopupAction(
+                    label = "Share Video",
+                    icon = Icons.Rounded.Share,
+                    onClick = { onShareClick(video) }
                 ),
                 GlassPopupAction(
                     label = "Download Offline",

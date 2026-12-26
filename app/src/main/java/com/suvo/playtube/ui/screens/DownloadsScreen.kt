@@ -50,6 +50,7 @@ import coil.compose.AsyncImage
 import com.suvo.playtube.data.model.DownloadRecord
 import com.suvo.playtube.data.model.FeedLayoutMode
 import com.suvo.playtube.data.model.LocalPlaylist
+import com.suvo.playtube.data.model.PlayedVideoTelemetry
 import com.suvo.playtube.data.model.PlaylistSummary
 import com.suvo.playtube.data.model.VideoItem
 import com.suvo.playtube.ui.components.WindowedLazyList
@@ -116,7 +117,8 @@ fun DownloadsScreen(
     onDeleteDownload: (String) -> Unit,
     spotifyImportStatus: String? = null,
     onImportSpotify: (String) -> Unit = {},
-    onOpenPlaylist: (LocalPlaylist) -> Unit = {}
+    onOpenPlaylist: (LocalPlaylist) -> Unit = {},
+    playedTelemetry: List<PlayedVideoTelemetry> = emptyList()
 ) {
     val palette = LocalDynamicPalette.current
     val overlayHost = LocalOverlayHost.current
@@ -223,6 +225,54 @@ fun DownloadsScreen(
                                 if (spotifyImportStatus.startsWith("Reading") || spotifyImportStatus.startsWith("Importing")) {
                                     LinearProgressIndicator(color = palette.primary, modifier = Modifier.fillMaxWidth().height(3.dp))
                                 }
+                            }
+                        }
+                    }
+                }
+
+                if (playedTelemetry.isNotEmpty()) {
+                    item(key = "lib_stats_card") {
+                        val totalTracks = playedTelemetry.size
+                        val totalSec = playedTelemetry.sumOf { it.watchedSec.coerceAtLeast(0L) }
+                        val watchLabel = when {
+                            totalSec >= 3600L -> "${totalSec / 3600L}h ${(totalSec % 3600L) / 60L}m"
+                            totalSec >= 60L -> "${totalSec / 60L}m"
+                            else -> "${totalSec}s"
+                        }
+                        val topChannel = playedTelemetry
+                            .map { it.channel.trim() }
+                            .filter { it.isNotBlank() }
+                            .groupingBy { it }
+                            .eachCount()
+                            .maxByOrNull { it.value }
+                            ?.key ?: "—"
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(G2SquircleShape(18.dp))
+                                .background(Color.White.copy(alpha = 0.06f))
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Played", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("$totalTracks", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = palette.primary)
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Watch time", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(watchLabel, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurface)
+                            }
+                            Column(modifier = Modifier.weight(1.4f)) {
+                                Text("Top creator", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    text = topChannel,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }

@@ -1247,14 +1247,34 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
             trimShownSet(shownForYouIds)
             viewModelScope.launch { preferences.saveShownFeedIds((shownHomeIds + shownForYouIds).toList()) }
         }
+        val telemetry = playedTelemetry.value.firstOrNull { it.videoId == video.videoId }
+        val resumeMs = if (
+            telemetry != null &&
+            telemetry.durationSec >= 60L &&
+            telemetry.watchedSec >= 15L &&
+            telemetry.watchedSec < (telemetry.durationSec * 0.92).toLong()
+        ) {
+            telemetry.watchedSec * 1000L
+        } else 0L
         viewModelScope.launch { preferences.recordPlayedTelemetry(video, 0L, 0L) }
         if (settings.value.isSignedIn && _homeState.value.recommendedVideos.isEmpty()) {
             refreshUsageRecommendations(isFirstLoad = true)
         }
         viewModelScope.launch { preferences.recordHistory(video) }
-        playerController.playVideo(video, playerController.effectivePreferredQualityHeight())
+        playerController.playVideo(
+            video = video,
+            preferredQualityHeight = playerController.effectivePreferredQualityHeight(),
+            initialSeekMs = resumeMs
+        )
         if (expandPlayer) _isPlayerExpanded.value = true
     }
+
+    fun enqueuePlayNext(video: VideoItem) = playerController.enqueuePlayNext(video)
+    fun enqueueLast(video: VideoItem) = playerController.enqueueLast(video)
+    fun removeFromQueue(videoId: String) = playerController.removeFromQueue(videoId)
+    fun shuffleUpNext() = playerController.shuffleUpNext()
+    fun clearManualQueue() = playerController.clearManualQueue()
+    fun clearResumeToast() = playerController.clearResumeToast()
 
     fun setPlayerExpanded(expanded: Boolean) { _isPlayerExpanded.value = expanded }
     fun selectQuality(option: StreamOption) = playerController.selectQuality(option)

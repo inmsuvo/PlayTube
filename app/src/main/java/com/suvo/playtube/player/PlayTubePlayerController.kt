@@ -77,6 +77,8 @@ data class PlaybackUiState(
     val abLoopEndMs: Long? = null,
     val playbackPitch: Float = 1f,
     val slowedReverbActive: Boolean = false,
+    val resumedFromMs: Long? = null,
+    val manualQueueCount: Int = 0,
     val errorMessage: String? = null
 )
 
@@ -404,7 +406,8 @@ class PlayTubePlayerController(
         forceRefresh: Boolean = false,
         pushHistory: Boolean = true,
         clearManualQueue: Boolean = true,
-        isAutoTransition: Boolean = false
+        isAutoTransition: Boolean = false,
+        initialSeekMs: Long = 0L
     ) {
         _uiState.value.currentVideo?.let { prev ->
             val pDur = exoPlayer.duration.coerceAtLeast(0L) / 1000L
@@ -444,6 +447,7 @@ class PlayTubePlayerController(
         }
 
         skippedSegmentKeys.clear()
+        val safeResumeMs = initialSeekMs.coerceAtLeast(0L)
         val initialUpNext = if (manualQueue.isNotEmpty()) manualQueue.toList() else emptyList()
         _uiState.value = _uiState.value.copy(
             currentVideo = video,
@@ -452,12 +456,14 @@ class PlayTubePlayerController(
             isBuffering = true,
             isRelatedLoading = manualQueue.isEmpty(),
             canPlayPrevious = historyStack.isNotEmpty(),
-            positionMs = 0L,
+            positionMs = safeResumeMs,
             bufferedMs = 0L,
             durationMs = 0L,
             dislikeCount = -1L,
             sponsorSegments = emptyList(),
             lastSkippedSponsorLabel = null,
+            resumedFromMs = if (safeResumeMs >= 15_000L) safeResumeMs else null,
+            manualQueueCount = manualQueue.size,
             lyricsResult = null,
             isLyricsLoading = false,
             abLoopStartMs = null,
@@ -523,7 +529,7 @@ class PlayTubePlayerController(
                     selectedQuality = chosen,
                     relatedVideos = mixedStreamRelated
                 )
-                prepareMediaSource(video, stream, chosen, startPositionMs = 0L)
+                prepareMediaSource(video, stream, chosen, startPositionMs = safeResumeMs)
             }.onFailure { err ->
                 if (reqId != playbackRequestSeq) return@launch
                 isTransitioningTrack = false
@@ -561,6 +567,60 @@ class PlayTubePlayerController(
 
     fun clearSponsorSkipToast() {
         _uiState.value = _uiState.value.copy(lastSkippedSponsorLabel = null)
+    }
+
+    fun clearResumeToast() {
+        _uiState.value = _uiState.value.copy(resumedFromMs = null)
+    }
+
+    fun enqueuePlayNext(video: VideoItem) {
+        if (video.videoId.isBlank() || video.videoId == _uiState.value.currentVideo?.videoId) return
+        manualQueue.removeAll { it.videoId == video.videoId }
+        manualQueue.addFirst(video)
+        val remaining = _uiState.value.relatedVideos.filter { it.videoId != video.videoId }
+        _uiState.value = _uiState.value.copy(
+            relatedVideos = (listOf(video) + remaining).distinctBy { it.videoId },
+            manualQueueCount = manualQueue.size
+        )
+    }
+
+    fun enqueueLast(video: VideoItem) {
+        if (video.videoId.isBlank() || video.videoId == _uiState.value.currentVideo?.videoId) return
+        if (manualQueue.none { it.videoId == video.videoId }) {
+            manualQueue.addLast(video)
+        }
+        val currentList = _uiState.value.relatedVideos
+        val updated = if (currentList.any { it.videoId == video.videoId }) currentList else currentList + video
+        _uiState.value = _uiState.value.copy(
+            relatedVideos = updated.distinctBy { it.videoId },
+            manualQueueCount = manualQueue.size
+        )
+    }
+
+    fun removeFromQueue(videoId: String) {
+        manualQueue.removeAll { it.videoId == videoId }
+        _uiState.value = _uiState.value.copy(
+            relatedVideos = _uiState.value.relatedVideos.filterNot { it.videoId == videoId },
+            manualQueueCount = manualQueue.size
+        )
+    }
+
+    fun shuffleUpNext() {
+        if (manualQueue.size > 1) {
+            val shuffled = manualQueue.toList().shuffled()
+            manualQueue.clear()
+            shuffled.forEach { manualQueue.addLast(it) }
+        }
+        val shuffledRel = _uiState.value.relatedVideos.shuffled()
+        _uiState.value = _uiState.value.copy(
+            relatedVideos = shuffledRel,
+            manualQueueCount = manualQueue.size
+        )
+    }
+
+    fun clearManualQueue() {
+        manualQueue.clear()
+        _uiState.value = _uiState.value.copy(manualQueueCount = 0)
     }
 
     fun loadLyricsForCurrent() {
@@ -674,7 +734,10 @@ class PlayTubePlayerController(
         } else {
             _uiState.value.relatedVideos.filter { it.videoId != next.videoId && it.videoId != currentId }
         }
-        _uiState.value = _uiState.value.copy(relatedVideos = remaining)
+        _uiState.value = _uiState.value.copy(
+            relatedVideos = remaining,
+            manualQueueCount = manualQueue.size
+        )
 
         playVideo(
             video = next,

@@ -223,6 +223,7 @@ class MainActivity : ComponentActivity() {
             val localPlaylists by viewModel.localPlaylists.collectAsState()
             val ytPlaylists by viewModel.ytPlaylists.collectAsState()
             val history by viewModel.watchHistory.collectAsState()
+            val playedTelemetry by viewModel.playedTelemetry.collectAsState()
             val recentSearches by viewModel.recentSearches.collectAsState()
             val likedVideoIds by viewModel.likedVideoIds.collectAsState()
             val dislikedVideoIds by viewModel.dislikedVideoIds.collectAsState()
@@ -401,6 +402,14 @@ class MainActivity : ComponentActivity() {
                                         onOpenSearchTab = {
                                             tabRevealOrigin = Offset.Unspecified
                                             selectedTab = 1
+                                        },
+                                        onPlayNext = { vid ->
+                                            viewModel.enqueuePlayNext(vid)
+                                            Toast.makeText(this@MainActivity, "Playing next: ${vid.title}", Toast.LENGTH_SHORT).show()
+                                        },
+                                        onAddToQueue = { vid ->
+                                            viewModel.enqueueLast(vid)
+                                            Toast.makeText(this@MainActivity, "Added to queue", Toast.LENGTH_SHORT).show()
                                         }
                                     )
                                     1 -> SearchScreen(
@@ -442,7 +451,8 @@ class MainActivity : ComponentActivity() {
                                         onDeleteDownload = viewModel::removeDownload,
                                         spotifyImportStatus = spotifyImportStatus,
                                         onImportSpotify = viewModel::importSpotifyLink,
-                                        onOpenPlaylist = { pl -> activePlaylistId = pl.id }
+                                        onOpenPlaylist = { pl -> activePlaylistId = pl.id },
+                                        playedTelemetry = playedTelemetry
                                     )
                                     else -> SettingsScreen(
                                         settings = settings,
@@ -631,6 +641,16 @@ class MainActivity : ComponentActivity() {
                                         onLoadLyrics = { viewModel.playerController.loadLyricsForCurrent() },
                                         onClearSponsorToast = { viewModel.playerController.clearSponsorSkipToast() },
                                         onPlayRelated = { viewModel.playVideo(it, expandPlayer = true) },
+                                        onShuffleUpNext = {
+                                            viewModel.shuffleUpNext()
+                                            Toast.makeText(this@MainActivity, "Queue shuffled", Toast.LENGTH_SHORT).show()
+                                        },
+                                        onRemoveFromQueue = { vidId -> viewModel.removeFromQueue(vidId) },
+                                        onClearQueue = {
+                                            viewModel.clearManualQueue()
+                                            Toast.makeText(this@MainActivity, "Queue cleared", Toast.LENGTH_SHORT).show()
+                                        },
+                                        onClearResumeToast = { viewModel.clearResumeToast() },
                                         onOpenChannel = { chId, chName ->
                                             if (isFullscreen) {
                                                 isFullscreen = false

@@ -248,10 +248,8 @@ internal fun HomeMainWindowedFeed(
     val spotifyRowState = rememberWindowedListState(key = "home_spotify_row")
 
     val hasVideos = state.videos.isNotEmpty()
-    val featuredHero = if (hasVideos) state.videos.firstOrNull() else null
-    val afterHero = if (featuredHero != null) state.videos.drop(1) else emptyList()
-    val quickRail = if (afterHero.isNotEmpty() && showHomeQuickPicks) afterHero.take(8) else emptyList()
-    val restVideos = if (afterHero.isNotEmpty()) afterHero.drop(quickRail.size).ifEmpty { afterHero } else state.videos
+    val quickRail = if (hasVideos && showHomeQuickPicks) state.videos.take(8) else emptyList()
+    val restVideos = if (hasVideos) state.videos.drop(quickRail.size).ifEmpty { state.videos } else state.videos
 
     val showFollowing = showHomeFollowing && isSignedIn && state.subscribedChannels.isNotEmpty()
     val showFollowingCarousel = showFollowing && (state.followingVideos.isNotEmpty() || state.isFollowingVideosLoading)
@@ -260,7 +258,6 @@ internal fun HomeMainWindowedFeed(
     val showSpotifyMix = showHomeSpotifyMix && spotifyMixVideos.isNotEmpty()
 
     var headerCount = 0
-    if (featuredHero != null) headerCount += 1
     if (showSpotifyMix) headerCount += 2
     if (showFollowing) {
         headerCount += 2
@@ -295,106 +292,6 @@ internal fun HomeMainWindowedFeed(
         contentPadding = PaddingValues(top = statusTop + 76.dp, bottom = 168.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         headerContent = {
-            if (featuredHero != null) {
-                item(key = "featured_hero_${featuredHero.videoId}") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = PlayTubeTokens.HorizontalPadding)
-                            .aspectRatio(16f / 9.2f)
-                            .clip(G2SquircleShape(24.dp))
-                            .background(palette.surfaceHigh)
-                            .clickable { onVideoClick(featuredHero) }
-                    ) {
-                        AsyncImage(
-                            model = featuredHero.thumbnailUrl,
-                            contentDescription = featuredHero.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colorStops = arrayOf(
-                                            0.0f to Color(0x22000000),
-                                            0.45f to Color.Transparent,
-                                            1.0f to Color(0xE60B0A08)
-                                        )
-                                    )
-                                )
-                        )
-                        if (uiCustom.showDurationBadges && featuredHero.durationText.isNotBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(12.dp)
-                                    .clip(G2SquircleShape(8.dp))
-                                    .background(if (featuredHero.isLive) palette.primary else Color(0xCC000000))
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = featuredHero.durationText,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (featuredHero.isLive) Color(0xFF17130B) else Color.White
-                                )
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(12.dp)
-                                .clip(G2SquircleShape(999.dp))
-                                .background(palette.primary.copy(alpha = 0.90f))
-                                .padding(horizontal = 10.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = "Featured",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF17130B)
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (uiCustom.showChannelAvatars) {
-                                ChannelAvatarCircle(
-                                    avatarUrl = featuredHero.channelAvatarUrl,
-                                    name = featuredHero.channelName,
-                                    sizeDp = 38
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = featuredHero.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = Color.White,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val meta = (if (uiCustom.showViewCounts) listOf(featuredHero.channelName, featuredHero.viewCountText) else listOf(featuredHero.channelName))
-                                    .filter { it.isNotBlank() }
-                                    .joinToString(" • ")
-                                if (meta.isNotBlank()) {
-                                    Text(
-                                        text = meta,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White.copy(alpha = 0.80f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
             if (showFollowing) {
                 item(key = "subs_header") {
                     Row(
