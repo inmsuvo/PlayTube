@@ -31,6 +31,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -71,6 +73,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -639,6 +642,13 @@ class MainActivity : ComponentActivity() {
                         }
 
                         // z3: Floating Liquid Glass Mini-Player + Capsule Bottom Nav (SIBLINGS of layerBackdrop -> REAL optical refraction!)
+                        val isNavCompact = settings.compactNavOnScroll && navScrollState.minimized
+                        val miniCompact by animateFloatAsState(
+                            targetValue = if (isNavCompact) 1f else 0f,
+                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 220f),
+                            label = "miniPlayerCompact"
+                        )
+                        val miniDropPx = with(LocalDensity.current) { 12.dp.toPx() }
                         androidx.compose.animation.AnimatedVisibility(
                             visible = !playerExpanded && !showWebSignIn,
                             enter = fadeIn(tween(200)),
@@ -662,7 +672,14 @@ class MainActivity : ComponentActivity() {
                                         onToggleFavorite = viewModel::toggleFavorite,
                                         onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
                                         onClose = { viewModel.playerController.stopAndClear() },
-                                        modifier = Modifier.padding(horizontal = 16.dp)
+                                        modifier = Modifier
+                                            .padding(horizontal = 16.dp)
+                                            .graphicsLayer {
+                                                val s = 1f - 0.08f * miniCompact
+                                                scaleX = s
+                                                scaleY = s
+                                                translationY = miniDropPx * miniCompact
+                                            }
                                     )
                                 }
 

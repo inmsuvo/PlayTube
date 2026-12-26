@@ -120,7 +120,7 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
     )
     val localPlaylists: StateFlow<List<LocalPlaylist>> = preferences.localPlaylistsFlow.stateIn(
-        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+        viewModelScope, SharingStarted.Eagerly, emptyList()
     )
     val playedTelemetry: StateFlow<List<PlayedVideoTelemetry>> = preferences.playedTelemetryFlow.stateIn(
         viewModelScope, SharingStarted.Eagerly, emptyList()
@@ -213,6 +213,7 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
                 preferences.recordPlayedTelemetry(video, durationSec, watchedSec)
             }
         }
+        playerController.upNextExtrasProvider = { getSpotifyMixPool() }
         viewModelScope.launch {
             preferences.settingsFlow.collect { s ->
                 repository.setStreamEngine(s.streamEngine)
@@ -809,12 +810,14 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
                 val personalizedSearch = personalizedDeferred.await()
 
                 val mergedVideos = if (isMainHome) {
+                    val spotifyPool = if (settings.value.showHomeSpotifyMix) getSpotifyMixPool() else emptyList()
                     ForYouFeedMixer.mixHomeFeed(
                         baseFeed = feed.videos,
                         relatedToRecent = relatedToRecent,
                         personalizedSearch = personalizedSearch,
                         signals = signals,
-                        excludedIds = excludedIds
+                        excludedIds = excludedIds,
+                        spotifyFeed = spotifyPool
                     )
                 } else {
                     val unseen = feed.videos.filter { it.videoId !in excludedIds }
@@ -845,6 +848,16 @@ class PlayTubeViewModel(application: Application) : AndroidViewModel(application
                 )
             }
         }
+    }
+
+    private fun getSpotifyMixPool(): List<VideoItem> {
+        val playlists = localPlaylists.value
+        val spotifyFirst = playlists.filter { it.name.contains("spotify", ignoreCase = true) } +
+            playlists.filterNot { it.name.contains("spotify", ignoreCase = true) }
+        return spotifyFirst.flatMap { it.videos }
+            .filter { it.videoId.isNotBlank() }
+            .distinctBy { it.videoId }
+            .take(30)
     }
 
     private fun trimShownSet(set: LinkedHashSet<String>, maxSize: Int = 250) {

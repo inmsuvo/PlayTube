@@ -108,6 +108,7 @@ object ForYouFeedMixer {
         personalizedSearch: List<VideoItem>,
         signals: ForYouActivitySignals,
         excludedIds: Set<String>,
+        spotifyFeed: List<VideoItem> = emptyList(),
         freshnessSeed: Long = System.currentTimeMillis()
     ): List<VideoItem> {
         val rng = kotlin.random.Random(freshnessSeed)
@@ -123,6 +124,8 @@ object ForYouFeedMixer {
         // First collect truly unseen items prioritized by relevance
         val freshRelated = takeUnique(relatedToRecent, skipExcluded = true)
             .sortedByDescending { scoreCandidateLocally(it, signals) + rng.nextDouble(0.0, 2.5) }
+        val freshSpotify = takeUnique(spotifyFeed, skipExcluded = true)
+            .shuffled(rng)
         val freshPersonalized = takeUnique(personalizedSearch, skipExcluded = true)
             .sortedByDescending { scoreCandidateLocally(it, signals) + rng.nextDouble(0.0, 2.5) }
         val freshBase = takeUnique(baseFeed, skipExcluded = true)
@@ -130,12 +133,14 @@ object ForYouFeedMixer {
 
         val freshCombined = mutableListOf<VideoItem>()
         val rIter = freshRelated.iterator()
+        val sIter = freshSpotify.iterator()
         val pIter = freshPersonalized.iterator()
         val bIter = freshBase.iterator()
-        while (rIter.hasNext() || pIter.hasNext() || bIter.hasNext()) {
-            // Interleave: related -> personalized -> home/trending -> related -> base
+        while (rIter.hasNext() || sIter.hasNext() || pIter.hasNext() || bIter.hasNext()) {
+            // Interleave: related -> personalized -> spotify -> home/trending -> related -> base
             if (rIter.hasNext()) freshCombined += rIter.next()
             if (pIter.hasNext()) freshCombined += pIter.next()
+            if (sIter.hasNext()) freshCombined += sIter.next()
             if (bIter.hasNext()) freshCombined += bIter.next()
             if (rIter.hasNext()) freshCombined += rIter.next()
             if (bIter.hasNext()) freshCombined += bIter.next()
@@ -145,12 +150,52 @@ object ForYouFeedMixer {
 
         // Trailing recycled fallback (shuffled) only if fresh pool is small
         val fallbackPool = if (diversifiedFresh.size < 20) {
-            (relatedToRecent + personalizedSearch + baseFeed)
+            (relatedToRecent + spotifyFeed + personalizedSearch + baseFeed)
                 .filter { v -> v.videoId.isNotBlank() && seen.add(v.videoId) }
                 .shuffled(rng)
         } else emptyList()
 
         return (diversifiedFresh + fallbackPool).distinctBy { it.videoId }
+    }
+
+    /**
+     * Builds a non-looping Up Next queue by mixing YouTube related videos with Spotify tracks
+     * while strictly pushing already-played session IDs out of the front of the queue.
+     */
+    fun mixUpNextQueue(
+        currentVideoId: String,
+        youtubeRelated: List<VideoItem>,
+        spotifyTracks: List<VideoItem>,
+        sessionPlayedIds: Set<String>
+    ): List<VideoItem> {
+        val seen = LinkedHashSet<String>()
+        if (currentVideoId.isNotBlank()) seen.add(currentVideoId)
+
+        val freshYt = youtubeRelated.filter { v ->
+            v.videoId.isNotBlank() && v.videoId !in sessionPlayedIds && seen.add(v.videoId)
+        }
+        val freshSp = spotifyTracks.filter { v ->
+            v.videoId.isNotBlank() && v.videoId !in sessionPlayedIds && seen.add(v.videoId)
+        }
+
+        val mixed = mutableListOf<VideoItem>()
+        val yIter = freshYt.iterator()
+        val sIter = freshSp.iterator()
+        while (yIter.hasNext() || sIter.hasNext()) {
+            repeat(2) { if (yIter.hasNext()) mixed += yIter.next() }
+            if (sIter.hasNext()) mixed += sIter.next()
+        }
+
+        val diversified = enforceChannelDiversity(mixed, maxPerChannelInWindow = 2)
+
+        // Only append already-played items as trailing fallback if fewer than 6 fresh tracks remain
+        val fallback = if (diversified.size < 6) {
+            (youtubeRelated + spotifyTracks).filter { v ->
+                v.videoId.isNotBlank() && v.videoId != currentVideoId && seen.add(v.videoId)
+            }
+        } else emptyList()
+
+        return (diversified + fallback).distinctBy { it.videoId }
     }
 
     /**

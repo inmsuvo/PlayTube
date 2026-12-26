@@ -28,6 +28,7 @@ import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.source.SingleSampleMediaSource
+import com.suvo.playtube.data.foryou.ForYouFeedMixer
 import com.suvo.playtube.data.model.ResolvedStream
 import com.suvo.playtube.data.model.StreamOption
 import com.suvo.playtube.data.extras.LyricsResult
@@ -94,6 +95,8 @@ class PlayTubePlayerController(
     private var fallbackAttempted = false
     private val historyStack = ArrayDeque<VideoItem>()
     private val manualQueue = ArrayDeque<VideoItem>()
+    private val sessionPlayedIds = LinkedHashSet<String>()
+    @Volatile var upNextExtrasProvider: (() -> List<VideoItem>)? = null
 
     val equalizerController = EqualizerController(appContext)
     val beatAnalyzer = BeatAnalyzer()
@@ -412,6 +415,15 @@ class PlayTubePlayerController(
             _uiState.value.currentVideo?.takeIf { it.videoId != video.videoId }?.let { prev ->
                 historyStack.addLast(prev)
                 if (historyStack.size > 30) historyStack.removeFirst()
+                if (prev.videoId.isNotBlank()) sessionPlayedIds.add(prev.videoId)
+            }
+        }
+        if (video.videoId.isNotBlank()) {
+            sessionPlayedIds.add(video.videoId)
+            if (sessionPlayedIds.size > 150) {
+                val keep = sessionPlayedIds.toList().takeLast(100)
+                sessionPlayedIds.clear()
+                sessionPlayedIds.addAll(keep)
             }
         }
         if (clearManualQueue) {
@@ -492,6 +504,16 @@ class PlayTubePlayerController(
                 streamRelated = stream.relatedVideos
                     .filter { it.videoId.isNotBlank() && it.videoId != video.videoId }
                     .distinctBy { it.videoId }
+                val mixedStreamRelated = if (manualQueue.isNotEmpty()) {
+                    manualQueue.toList()
+                } else {
+                    ForYouFeedMixer.mixUpNextQueue(
+                        currentVideoId = video.videoId,
+                        youtubeRelated = streamRelated,
+                        spotifyTracks = upNextExtrasProvider?.invoke().orEmpty(),
+                        sessionPlayedIds = sessionPlayedIds.toSet()
+                    )
+                }
                 val chosen = stream.videoOptions.firstOrNull { it.height <= preferredQualityHeight }
                     ?: stream.videoOptions.firstOrNull { it.isMuxed }
                     ?: stream.videoOptions.lastOrNull()
@@ -499,7 +521,7 @@ class PlayTubePlayerController(
                 _uiState.value = _uiState.value.copy(
                     resolvedStream = stream,
                     selectedQuality = chosen,
-                    relatedVideos = if (manualQueue.isNotEmpty()) manualQueue.toList() else streamRelated
+                    relatedVideos = mixedStreamRelated
                 )
                 prepareMediaSource(video, stream, chosen, startPositionMs = 0L)
             }.onFailure { err ->
@@ -517,8 +539,14 @@ class PlayTubePlayerController(
                 runCatching {
                     val related = repository.loadRelatedVideos(video, streamRelated)
                     if (reqId != playbackRequestSeq) return@launch
+                    val mixedRelated = ForYouFeedMixer.mixUpNextQueue(
+                        currentVideoId = video.videoId,
+                        youtubeRelated = related,
+                        spotifyTracks = upNextExtrasProvider?.invoke().orEmpty(),
+                        sessionPlayedIds = sessionPlayedIds.toSet()
+                    )
                     _uiState.value = _uiState.value.copy(
-                        relatedVideos = related,
+                        relatedVideos = mixedRelated,
                         isRelatedLoading = false
                     )
                 }.onFailure {
@@ -620,8 +648,34 @@ class PlayTubePlayerController(
     }
 
     fun playNextRelated() {
-        val queued = manualQueue.removeFirstOrNull()
-        val next = queued ?: _uiState.value.relatedVideos.firstOrNull() ?: return
+        val currentId = _uiState.value.currentVideo?.videoId.orEmpty()
+        var queued: VideoItem? = null
+        while (manualQueue.isNotEmpty() && queued == null) {
+            val cand = manualQueue.removeFirstOrNull()
+            if (cand != null && cand.videoId.isNotBlank() && cand.videoId != currentId) {
+                queued = cand
+            }
+        }
+        val next = queued
+            ?: _uiState.value.relatedVideos.firstOrNull {
+                it.videoId.isNotBlank() && it.videoId != currentId && it.videoId !in sessionPlayedIds
+            }
+            ?: upNextExtrasProvider?.invoke().orEmpty().firstOrNull {
+                it.videoId.isNotBlank() && it.videoId != currentId && it.videoId !in sessionPlayedIds
+            }
+            ?: _uiState.value.relatedVideos.firstOrNull {
+                it.videoId.isNotBlank() && it.videoId != currentId
+            }
+            ?: return
+
+        // Immediately advance the visible queue so pressing Next rapidly never repeats slot 0
+        val remaining = if (queued != null) {
+            manualQueue.toList()
+        } else {
+            _uiState.value.relatedVideos.filter { it.videoId != next.videoId && it.videoId != currentId }
+        }
+        _uiState.value = _uiState.value.copy(relatedVideos = remaining)
+
         playVideo(
             video = next,
             preferredQualityHeight = _uiState.value.selectedQuality?.height ?: 720,
@@ -637,6 +691,7 @@ class PlayTubePlayerController(
         isTransitioningTrack = false
         playJob?.cancel()
         manualQueue.clear()
+        sessionPlayedIds.clear()
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
         _uiState.value = PlaybackUiState()

@@ -128,6 +128,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -343,6 +344,7 @@ fun PlayerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (isFullscreen) Modifier.fillMaxSize() else Modifier.aspectRatio(16f / 9f))
+                    .zIndex(2f)
                     .graphicsLayer {
                         if (!isFullscreen && dragUpProgress > 0f) {
                             scaleX = videoUpScale
@@ -537,30 +539,6 @@ fun PlayerScreen(
                     }
                 }
 
-                // Razor-thin YouTube red progress bar along bottom edge when controls are hidden (portrait)
-                if (!controlsVisible && !isFullscreen && playback.errorMessage == null) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(2.5.dp)
-                            .background(Color.White.copy(alpha = 0.25f))
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(ytBufFrac)
-                                .height(2.5.dp)
-                                .background(Color.White.copy(alpha = 0.50f))
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(ytPlayedFrac)
-                                .height(2.5.dp)
-                                .background(Color(0xFFFF0033))
-                        )
-                    }
-                }
-
                 // Main YouTube-style overlay controls
                 androidx.compose.animation.AnimatedVisibility(
                     visible = controlsVisible && playback.errorMessage == null,
@@ -660,6 +638,59 @@ fun PlayerScreen(
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    val repLabel = when (playback.repeatMode) {
+                                        RepeatModeOption.OFF -> "Repeat: Off"
+                                        RepeatModeOption.REPEAT_ONE -> "Repeat: One"
+                                        RepeatModeOption.REPEAT_ALL -> "Repeat: All"
+                                    }
+                                    LiquidPillButton(
+                                        label = repLabel,
+                                        icon = if (playback.repeatMode == RepeatModeOption.REPEAT_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                        active = playback.repeatMode != RepeatModeOption.OFF,
+                                        onClick = {
+                                            val next = onCycleRepeatMode()
+                                            seekSide = 0
+                                            seekFeedback = when (next) {
+                                                RepeatModeOption.OFF -> "Repeat off"
+                                                RepeatModeOption.REPEAT_ONE -> "Repeat one"
+                                                RepeatModeOption.REPEAT_ALL -> "Repeat all"
+                                            }
+                                            overlayHost.dismiss()
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    val abLabel = when {
+                                        playback.abLoopStartMs != null && playback.abLoopEndMs != null -> "A-B ✓"
+                                        playback.abLoopStartMs != null -> "Set B"
+                                        else -> "A-B Loop"
+                                    }
+                                    LiquidPillButton(
+                                        label = abLabel,
+                                        icon = Icons.Rounded.Loop,
+                                        active = playback.abLoopStartMs != null,
+                                        onClick = {
+                                            seekSide = 0
+                                            seekFeedback = onCycleAbLoop()
+                                            overlayHost.dismiss()
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (isFullscreen && !playback.isAudioOnlyMode) {
+                                    LiquidPillButton(
+                                        label = "Resize: ${videoResizeOption.label}",
+                                        icon = Icons.Rounded.AspectRatio,
+                                        active = false,
+                                        onClick = {
+                                            videoResizeOption = videoResizeOption.next()
+                                            seekSide = 0
+                                            seekFeedback = videoResizeOption.label
+                                            overlayHost.dismiss()
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                             }
                         }
                     }
@@ -725,30 +756,6 @@ fun PlayerScreen(
                                     }
                                 } else {
                                     Spacer(modifier = Modifier.weight(1f))
-                                }
-
-                                // Repeat toggle
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            val next = onCycleRepeatMode()
-                                            seekSide = 0
-                                            seekFeedback = when (next) {
-                                                RepeatModeOption.OFF -> "Repeat off"
-                                                RepeatModeOption.REPEAT_ONE -> "Repeat one"
-                                                RepeatModeOption.REPEAT_ALL -> "Repeat all"
-                                            }
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (playback.repeatMode == RepeatModeOption.REPEAT_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                                        contentDescription = "Repeat",
-                                        tint = if (playback.repeatMode != RepeatModeOption.OFF) Color(0xFFFF0033) else Color.White,
-                                        modifier = Modifier.size(22.dp)
-                                    )
                                 }
 
                                 // CC button with signature YouTube underline when enabled
@@ -890,119 +897,44 @@ fun PlayerScreen(
                                 }
                             }
 
-                            // Bottom YouTube time row + Red progress bar scrubber
-                            Column(
+                            // Bottom YouTube time row + Fullscreen (sits right above permanent progress bar)
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .align(Alignment.BottomCenter)
-                                    .padding(horizontal = if (isFullscreen) 18.dp else 10.dp)
-                                    .padding(bottom = if (isFullscreen) 10.dp else 2.dp)
+                                    .padding(horizontal = if (isFullscreen) 18.dp else 12.dp)
+                                    .padding(bottom = if (isFullscreen) 18.dp else 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 val displayedPosMs = if (isScrubbing) scrubPositionMs.toLong() else playback.positionMs
-                                val deltaSec = ((displayedPosMs - playback.positionMs) / 1000L)
-                                val deltaText = if (isScrubbing && deltaSec != 0L) {
-                                    val sign = if (deltaSec > 0) "+" else "-"
-                                    val absSec = kotlin.math.abs(deltaSec)
-                                    " ($sign${absSec / 60}:${"%02d".format(absSec % 60)})"
-                                } else ""
-
-                                // Floating time preview badge while dragging (like YouTube)
-                                if (isScrubbing) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.CenterHorizontally)
-                                            .padding(bottom = 6.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xDD000000))
-                                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                                    ) {
-                                        Text(
-                                            text = "${formatTimeMs(displayedPosMs)}$deltaText / ${formatTimeMs(playback.durationMs)}",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                            color = Color.White
-                                        )
-                                    }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = formatTimeMs(displayedPosMs),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = Color.White
+                                    )
+                                    Text(
+                                        text = " / ${formatTimeMs(playback.durationMs)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.72f)
+                                    )
                                 }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .clickable(onClick = onToggleFullscreen),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = formatTimeMs(displayedPosMs),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = Color.White
-                                        )
-                                        Text(
-                                            text = " / ${formatTimeMs(playback.durationMs)}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White.copy(alpha = 0.72f)
-                                        )
-                                    }
-
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        if (isFullscreen) {
-                                            val abLabel = when {
-                                                playback.abLoopStartMs != null && playback.abLoopEndMs != null -> "A-B ✓"
-                                                playback.abLoopStartMs != null -> "Set B"
-                                                else -> "A-B"
-                                            }
-                                            SuvoVideoOverlayPill(
-                                                label = abLabel,
-                                                icon = Icons.Rounded.Loop,
-                                                onClick = {
-                                                    seekSide = 0
-                                                    seekFeedback = onCycleAbLoop()
-                                                }
-                                            )
-                                        }
-                                        if (isFullscreen && !playback.isAudioOnlyMode) {
-                                            SuvoVideoOverlayPill(
-                                                label = videoResizeOption.label,
-                                                icon = Icons.Rounded.AspectRatio,
-                                                onClick = {
-                                                    videoResizeOption = videoResizeOption.next()
-                                                    seekSide = 0
-                                                    seekFeedback = videoResizeOption.label
-                                                }
-                                            )
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .clip(CircleShape)
-                                                .clickable(onClick = onToggleFullscreen),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                                contentDescription = "Fullscreen",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                        }
-                                    }
+                                    Icon(
+                                        imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                        contentDescription = "Fullscreen",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(24.dp)
+                                    )
                                 }
-
-                                YouTubeRedScrubber(
-                                    value = if (isScrubbing) scrubPositionMs else playback.positionMs.toFloat(),
-                                    valueRange = 0f..ytDur.toFloat(),
-                                    bufferedFraction = ytBufFrac,
-                                    onValueChange = { newVal ->
-                                        isScrubbing = true
-                                        scrubPositionMs = newVal
-                                    },
-                                    onValueChangeFinished = {
-                                        val targetMs = scrubPositionMs.toLong().coerceIn(0L, ytDur)
-                                        isScrubbing = false
-                                        onSeekTo(targetMs)
-                                    }
-                                )
                             }
                         } else {
                             // YouTube Screen Lock state — sleek unlock pill
@@ -1022,6 +954,57 @@ fun PlayerScreen(
                                 Text("Screen locked · Tap to unlock", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
                             }
                         }
+                    }
+                }
+
+                // Single permanent progress bar along bottom edge — razor-thin when controls hidden, shows thumb when controls visible
+                if (playback.errorMessage == null && !controlsLocked && (!isFullscreen || controlsVisible || isScrubbing)) {
+                    val displayedPosMs = if (isScrubbing) scrubPositionMs.toLong() else playback.positionMs
+                    val deltaSec = ((displayedPosMs - playback.positionMs) / 1000L)
+                    val deltaText = if (isScrubbing && deltaSec != 0L) {
+                        val sign = if (deltaSec > 0) "+" else "-"
+                        val absSec = kotlin.math.abs(deltaSec)
+                        " ($sign${absSec / 60}:${"%02d".format(absSec % 60)})"
+                    } else ""
+
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                    ) {
+                        if (isScrubbing) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .padding(bottom = 18.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xDD000000))
+                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "${formatTimeMs(displayedPosMs)}$deltaText / ${formatTimeMs(playback.durationMs)}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color.White
+                                )
+                            }
+                        }
+
+                        YouTubeRedScrubber(
+                            value = if (isScrubbing) scrubPositionMs else playback.positionMs.toFloat(),
+                            valueRange = 0f..ytDur.toFloat(),
+                            bufferedFraction = ytBufFrac,
+                            showThumb = controlsVisible || isScrubbing,
+                            interactive = controlsVisible || isScrubbing,
+                            onValueChange = { newVal ->
+                                isScrubbing = true
+                                scrubPositionMs = newVal
+                            },
+                            onValueChangeFinished = {
+                                val targetMs = scrubPositionMs.toLong().coerceIn(0L, ytDur)
+                                isScrubbing = false
+                                onSeekTo(targetMs)
+                            }
+                        )
                     }
                 }
 
@@ -1054,57 +1037,74 @@ fun PlayerScreen(
                 val upNextItems = if (lowerTab == 0 && !(playback.isRelatedLoading && playback.relatedVideos.isEmpty())) {
                     playback.relatedVideos
                 } else emptyList()
+                var titleExpanded by remember(video.videoId) { mutableStateOf(false) }
                 WindowedLazyList(
                     items = upNextItems,
                     itemKey = { "upnext_${it.videoId}" },
                     state = upNextWindowedState,
                     layoutMode = upNextLayoutMode,
                     gridColumns = 2,
-                    gridHorizontalSpacing = 10.dp,
-                    estimatedListItemHeightDp = 92,
-                    estimatedGridRowHeightDp = 178,
-                    headerCount = 5,
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    gridHorizontalSpacing = 12.dp,
+                    estimatedListItemHeightDp = 86,
+                    estimatedGridRowHeightDp = 166,
+                    headerCount = if (lowerTab == 0) 4 else 5,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier
                         .navigationBarsPadding()
                         .topScrollFadingEdge(upNextScrolled),
                     headerContent = {
+                    // 1. Clean expandable title + subtle views/quality meta + borderless favorite button
                     item(key = "meta") {
-                        Row(verticalAlignment = Alignment.Top) {
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .then(
-                                        if (onOpenChannel != null) {
-                                            Modifier.clickable {
-                                                val chId = playback.resolvedStream?.channelId?.ifBlank { video.channelId } ?: video.channelId
-                                                onOpenChannel(chId, video.channelName)
-                                            }
-                                        } else Modifier
-                                    )
+                                    .clickable { titleExpanded = !titleExpanded }
                             ) {
-                                Text(video.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
-                                Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = listOf(video.channelName, video.viewCountText, playback.selectedQuality?.label ?: "")
-                                        .filter { it.isNotBlank() }
-                                        .joinToString(" • "),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = video.title,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = if (titleExpanded) Int.MAX_VALUE else 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                val metaLine = listOf(video.viewCountText, playback.selectedQuality?.label ?: "")
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" · ")
+                                if (metaLine.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = if (titleExpanded) metaLine else "$metaLine  ·  more",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
-                            LiquidIconButton(onClick = { onToggleFavorite(video) }, modifier = Modifier.size(42.dp)) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isFavorite) palette.primary.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.06f))
+                                    .clickable { onToggleFavorite(video) },
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Icon(
                                     imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                     contentDescription = "Favorite",
-                                    tint = if (isFavorite) palette.primary else MaterialTheme.colorScheme.onSurface
+                                    tint = if (isFavorite) palette.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
                     }
 
-                    item(key = "engagement") {
+                    // 2. Clean Channel row (Avatar + Name + high-contrast Subscribe pill + Notification bell)
+                    item(key = "channel_row") {
                         val effectiveChannelId = playback.resolvedStream?.channelId?.ifBlank { video.channelId } ?: video.channelId
                         val promptSignIn: (String) -> Unit = { reason ->
                             overlayHost.showDialog(
@@ -1123,68 +1123,199 @@ fun PlayerScreen(
                                 )
                             }
                         }
+                        val chInitial = video.channelName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "C"
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            val baseLikeCount = playback.resolvedStream?.likeCount ?: -1L
-                            val displayLikeCount = if (baseLikeCount >= 0L) baseLikeCount + if (isLiked) 1L else 0L else -1L
-                            val formattedLikeCount = formatCompactCount(displayLikeCount)
-                            ActionPill(
-                                icon = if (isLiked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
-                                label = if (formattedLikeCount.isNotEmpty()) "Like $formattedLikeCount" else "Like",
-                                active = isLiked,
-                                onClick = {
-                                    if (isSignedIn) onToggleLike(video)
-                                    else promptSignIn("Sign in with your YouTube account to like videos.")
-                                }
-                            )
-                            val baseDislikeCount = playback.dislikeCount
-                            val displayDislikeCount = if (baseDislikeCount >= 0L) baseDislikeCount + if (isDisliked) 1L else 0L else -1L
-                            val formattedDislikeCount = formatCompactCount(displayDislikeCount)
-                            ActionPill(
-                                icon = if (isDisliked) Icons.Rounded.ThumbDown else Icons.Outlined.ThumbDown,
-                                label = if (formattedDislikeCount.isNotEmpty()) "Dislike $formattedDislikeCount" else "Dislike",
-                                active = isDisliked,
-                                onClick = {
-                                    if (isSignedIn) onToggleDislike(video)
-                                    else promptSignIn("Sign in with your YouTube account to dislike videos.")
-                                }
-                            )
-                            Spacer(modifier = Modifier.weight(1f))
-                            LiquidPillButton(
-                                label = if (isSubscribed) "Subscribed" else "Subscribe",
-                                active = isSubscribed,
-                                onClick = {
-                                    if (isSignedIn) onToggleSubscribe(effectiveChannelId, video.channelName)
-                                    else promptSignIn("Sign in with your YouTube account to subscribe to channels.")
-                                },
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
-                            )
-                            LiquidIconButton(
-                                onClick = {
-                                    if (isSignedIn) onToggleNotification(effectiveChannelId, video.channelName)
-                                    else promptSignIn("Sign in with your YouTube account to manage channel notifications.")
-                                },
-                                modifier = Modifier.size(38.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .then(
+                                        if (onOpenChannel != null) {
+                                            Modifier
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable { onOpenChannel(effectiveChannelId, video.channelName) }
+                                        } else Modifier
+                                    )
                             ) {
-                                Icon(
-                                    imageVector = if (isNotified) Icons.Rounded.NotificationsActive else Icons.Outlined.Notifications,
-                                    contentDescription = if (isNotified) "Notifications On" else "Notifications Off",
-                                    tint = if (isNotified) palette.primary else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(19.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.primary.copy(alpha = 0.22f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (!video.channelAvatarUrl.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = video.channelAvatarUrl,
+                                            contentDescription = video.channelName,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Text(
+                                            text = chInitial,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = palette.primary
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = video.channelName,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (isSubscribed) Color.White.copy(alpha = 0.12f) else MaterialTheme.colorScheme.onBackground)
+                                    .clickable {
+                                        if (isSignedIn) onToggleSubscribe(effectiveChannelId, video.channelName)
+                                        else promptSignIn("Sign in with your YouTube account to subscribe to channels.")
+                                    }
+                                    .padding(horizontal = 15.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (isSubscribed) "Subscribed" else "Subscribe",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (isSubscribed) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.background
+                                )
+                            }
+
+                            if (isSubscribed) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.08f))
+                                        .clickable {
+                                            if (isSignedIn) onToggleNotification(effectiveChannelId, video.channelName)
+                                            else promptSignIn("Sign in with your YouTube account to manage channel notifications.")
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (isNotified) Icons.Rounded.NotificationsActive else Icons.Outlined.Notifications,
+                                        contentDescription = if (isNotified) "Notifications On" else "Notifications Off",
+                                        tint = if (isNotified) palette.primary else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
 
+                    // 3. Single sleek tonal action strip with grouped Like | Dislike capsule
                     item(key = "actions") {
-                        LazyRow(modifier = Modifier.fillMaxWidth().horizontalFadingEdge(startFade = 12.dp, endFade = 24.dp), contentPadding = PaddingValues(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            item { ActionPill(Icons.Rounded.Headphones, if (playback.isAudioOnlyMode) "Video" else "BG Audio", playback.isAudioOnlyMode) { onToggleAudioOnly(!playback.isAudioOnlyMode) } }
-                            item { ActionPill(Icons.Rounded.PictureInPictureAlt, "PiP", onClick = onEnterPip) }
+                        val promptSignIn: (String) -> Unit = { reason ->
+                            overlayHost.showDialog(
+                                title = "Sign in required",
+                                confirmLabel = "Sign In",
+                                dismissLabel = "Cancel",
+                                onConfirm = {
+                                    overlayHost.dismiss()
+                                    onRequestSignIn()
+                                }
+                            ) {
+                                Text(
+                                    text = reason,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        val baseLikeCount = playback.resolvedStream?.likeCount ?: -1L
+                        val displayLikeCount = if (baseLikeCount >= 0L) baseLikeCount + if (isLiked) 1L else 0L else -1L
+                        val formattedLikeCount = formatCompactCount(displayLikeCount)
+                        val baseDislikeCount = playback.dislikeCount
+                        val displayDislikeCount = if (baseDislikeCount >= 0L) baseDislikeCount + if (isDisliked) 1L else 0L else -1L
+                        val formattedDislikeCount = formatCompactCount(displayDislikeCount)
+
+                        LazyRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalFadingEdge(startFade = 6.dp, endFade = 24.dp),
+                            contentPadding = PaddingValues(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Grouped Like | Dislike capsule (YouTube signature control)
+                            item {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.08f))
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier
+                                            .clickable {
+                                                if (isSignedIn) onToggleLike(video)
+                                                else promptSignIn("Sign in with your YouTube account to like videos.")
+                                            }
+                                            .padding(start = 13.dp, end = 11.dp, top = 8.dp, bottom = 8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isLiked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
+                                            contentDescription = "Like",
+                                            tint = if (isLiked) palette.primary else MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        if (formattedLikeCount.isNotEmpty()) {
+                                            Text(
+                                                text = formattedLikeCount,
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = if (isLiked) palette.primary else MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .width(1.dp)
+                                            .height(18.dp)
+                                            .background(Color.White.copy(alpha = 0.16f))
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier
+                                            .clickable {
+                                                if (isSignedIn) onToggleDislike(video)
+                                                else promptSignIn("Sign in with your YouTube account to dislike videos.")
+                                            }
+                                            .padding(start = 11.dp, end = 13.dp, top = 8.dp, bottom = 8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isDisliked) Icons.Rounded.ThumbDown else Icons.Outlined.ThumbDown,
+                                            contentDescription = "Dislike",
+                                            tint = if (isDisliked) palette.primary else MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        if (formattedDislikeCount.isNotEmpty()) {
+                                            Text(
+                                                text = formattedDislikeCount,
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                                color = if (isDisliked) palette.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
                             item { ActionPill(Icons.Rounded.Share, "Share") { onShare(video) } }
+                            item { ActionPill(Icons.Rounded.Headphones, if (playback.isAudioOnlyMode) "Video" else "Audio", playback.isAudioOnlyMode) { onToggleAudioOnly(!playback.isAudioOnlyMode) } }
                             item {
                                 AnchoredActionPill(Icons.AutoMirrored.Rounded.PlaylistAdd, "Save") { anchor ->
                                     val actions = buildList {
@@ -1210,6 +1341,8 @@ fun PlayerScreen(
                                     overlayHost.showPopup(anchor, actions)
                                 }
                             }
+                            item { ActionPill(Icons.Rounded.PictureInPictureAlt, "PiP", onClick = onEnterPip) }
+                            item { ActionPill(Icons.Rounded.Download, "Download", onClick = onDownload) }
                             item {
                                 AnchoredActionPill(Icons.Rounded.HighQuality, playback.selectedQuality?.label ?: "Quality") { anchor ->
                                     val opts = playback.resolvedStream?.videoOptions.orEmpty()
@@ -1245,17 +1378,7 @@ fun PlayerScreen(
                                     )
                                 }
                             }
-                            item {
-                                ActionPill(Icons.Rounded.Lyrics, "Lyrics", playback.lyricsResult != null) {
-                                    onLoadLyrics()
-                                    overlayHost.showSheet(title = "Synced Lyrics", scrollable = true) {
-                                        SyncedLyricsSheetContent(
-                                            playbackFlow = playbackFlow,
-                                            onSeekTo = onSeekTo
-                                        )
-                                    }
-                                }
-                            }
+                            item { ActionPill(Icons.Rounded.Equalizer, "EQ", eqState.enabled) { onOpenEqualizer() } }
                             item {
                                 ActionPill(Icons.Rounded.RecordVoiceOver, "Karaoke", vocalRemoverEnabled) {
                                     onToggleVocalRemover(!vocalRemoverEnabled)
@@ -1280,9 +1403,6 @@ fun PlayerScreen(
                                 ActionPill(Icons.Rounded.Hearing, "Skip Silence", skipSilenceEnabled) {
                                     onToggleSkipSilence(!skipSilenceEnabled)
                                 }
-                            }
-                            item {
-                                ActionPill(Icons.Rounded.Equalizer, "EQ", eqState.enabled) { onOpenEqualizer() }
                             }
                             item {
                                 val sleepLabel = if (sleepState.active) {
@@ -1322,56 +1442,84 @@ fun PlayerScreen(
                                     overlayHost.showPopup(anchor, actions)
                                 }
                             }
-                            item { ActionPill(Icons.Rounded.Download, "Download", onClick = onDownload) }
                         }
                     }
 
+                    // 4. Sleek underline tab bar (Up Next / Comments · N / Lyrics) + compact Grid/List toggle
                     item(key = "player_lower_tabs") {
-                        val cmtLabel = commentsState.totalCountText.takeIf { it.isNotBlank() }?.let { "Comments ($it)" } ?: "Comments"
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            LiquidPillButton(
-                                label = "Up Next",
-                                active = lowerTab == 0,
-                                onClick = { lowerTab = 0 },
-                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)
-                            )
-                            LiquidPillButton(
-                                label = cmtLabel,
-                                active = lowerTab == 1,
-                                onClick = { lowerTab = 1 },
-                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)
-                            )
-                            LiquidPillButton(
-                                label = "Lyrics",
-                                active = lowerTab == 2,
-                                onClick = { lowerTab = 2 },
-                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)
-                            )
-                        }
-                    }
-
-                    if (lowerTab == 0) {
-                        item(key = "upnext_header") {
+                        val cleanCmtCount = commentsState.totalCountText
+                            .replace(Regex("(?i)\\s*comments?"), "")
+                            .trim()
+                        val tabLabels = listOf(
+                            "Up Next",
+                            if (cleanCmtCount.isNotBlank()) "Comments · $cleanCmtCount" else "Comments",
+                            "Lyrics"
+                        )
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Queue", style = MaterialTheme.typography.titleSmall, color = palette.primary)
-                                LiquidPillButton(
-                                    label = if (upNextGridMode) "Grid" else "List",
-                                    icon = if (upNextGridMode) Icons.Rounded.GridView else Icons.Rounded.ViewAgenda,
-                                    active = true,
-                                    onClick = onToggleUpNextLayout,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    tabLabels.forEachIndexed { idx, label ->
+                                        val active = lowerTab == idx
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier
+                                                .clickable { lowerTab = idx }
+                                                .padding(top = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                                ),
+                                                color = if (active) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1
+                                            )
+                                            Spacer(modifier = Modifier.height(7.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(if (active) 28.dp else 0.dp)
+                                                    .height(2.5.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (active) palette.primary else Color.Transparent)
+                                            )
+                                        }
+                                    }
+                                }
+                                if (lowerTab == 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.08f))
+                                            .clickable(onClick = onToggleUpNextLayout),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (upNextGridMode) Icons.Rounded.ViewAgenda else Icons.Rounded.GridView,
+                                            contentDescription = if (upNextGridMode) "Switch to list" else "Switch to grid",
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
                             }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(1.dp)
+                                    .background(Color.White.copy(alpha = 0.10f))
+                            )
                         }
-                    } else if (lowerTab == 1) {
+                    }
+
+                    if (lowerTab == 1) {
                         item(key = "inline_comments_panel") {
                             val promptCommentSignIn: (String) -> Unit = { reason ->
                                 overlayHost.showDialog(
@@ -1402,10 +1550,10 @@ fun PlayerScreen(
                                 onRequestSignIn = promptCommentSignIn
                             )
                         }
-                    } else {
+                    } else if (lowerTab == 2) {
                         item(key = "inline_lyrics_panel") {
                             SuvoGlassSurface(
-                                cornerRadius = 22.dp,
+                                cornerRadius = 20.dp,
                                 useAmbientBackdrop = true,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -1422,56 +1570,123 @@ fun PlayerScreen(
                     },
                     footerContent = {
                         if (lowerTab == 0 && playback.isRelatedLoading && playback.relatedVideos.isEmpty()) {
-                            items(3, key = { "upnext_skel_$it" }) {
-                                ShimmerSkeletonBox(modifier = Modifier.fillMaxWidth().height(76.dp), cornerRadius = 18.dp)
+                            items(4, key = { "upnext_skel_$it" }) {
+                                ShimmerSkeletonBox(modifier = Modifier.fillMaxWidth().height(76.dp), cornerRadius = 14.dp)
                             }
                         }
                     },
                     gridItemContent = { rel, itemMod ->
-                        LiquidListItemContainer(
-                            cornerRadius = 18.dp,
-                            onClick = { onPlayRelated(rel) },
+                        Column(
                             modifier = itemMod
+                                .clip(G2SquircleShape(14.dp))
+                                .clickable { onPlayRelated(rel) }
                         ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                AsyncImage(
-                                    model = rel.thumbnailUrl,
-                                    contentDescription = rel.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f)
-                                )
-                                Column(modifier = Modifier.padding(9.dp)) {
-                                    Text(rel.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Spacer(modifier = Modifier.height(3.dp))
-                                    Text(rel.channelName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                        }
-                    },
-                    listItemContent = { rel ->
-                        LiquidListItemContainer(
-                            cornerRadius = 20.dp,
-                            onClick = { onPlayRelated(rel) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .aspectRatio(16f / 9.2f)
+                                    .clip(G2SquircleShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.06f))
                             ) {
                                 AsyncImage(
                                     model = rel.thumbnailUrl,
                                     contentDescription = rel.title,
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier.width(120.dp).aspectRatio(16f / 9f).clip(G2SquircleShape(12.dp))
+                                    modifier = Modifier.fillMaxSize()
                                 )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(rel.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Spacer(modifier = Modifier.height(3.dp))
-                                    Text(rel.channelName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                if (rel.durationText.isNotBlank()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(5.dp)
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(Color(0xCC000000))
+                                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = rel.durationText,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = Color.White
+                                        )
+                                    }
                                 }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = rel.title,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = rel.channelName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    },
+                    listItemContent = { rel ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(G2SquircleShape(14.dp))
+                                .clickable { onPlayRelated(rel) }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(136.dp)
+                                    .aspectRatio(16f / 9f)
+                                    .clip(G2SquircleShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.06f))
+                            ) {
+                                AsyncImage(
+                                    model = rel.thumbnailUrl,
+                                    contentDescription = rel.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                if (rel.durationText.isNotBlank()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(5.dp)
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(Color(0xCC000000))
+                                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = rel.durationText,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f).padding(top = 2.dp)) {
+                                Text(
+                                    text = rel.title,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = listOf(rel.channelName, rel.viewCountText)
+                                        .filter { it.isNotBlank() }
+                                        .joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
@@ -1490,23 +1705,61 @@ private fun AnchoredActionPill(
     active: Boolean = false,
     onClick: (Offset) -> Unit
 ) {
-    LiquidPillButton(
-        label = label,
-        icon = icon,
-        active = active,
-        onClick = {},
-        onAnchoredClick = onClick
-    )
+    val palette = LocalDynamicPalette.current
+    var originInWindow by remember { mutableStateOf(Offset.Zero) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .onGloballyPositioned { coords ->
+                val p = coords.positionInWindow()
+                originInWindow = Offset(p.x + coords.size.width / 2f, p.y + coords.size.height)
+            }
+            .clip(CircleShape)
+            .background(if (active) palette.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f))
+            .clickable { onClick(originInWindow) }
+            .padding(horizontal = 13.dp, vertical = 8.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (active) palette.primary else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+            color = if (active) palette.primary else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1
+        )
+    }
 }
 
 @Composable
 private fun ActionPill(icon: ImageVector, label: String, active: Boolean = false, onClick: () -> Unit) {
-    LiquidPillButton(
-        label = label,
-        icon = icon,
-        active = active,
-        onClick = onClick
-    )
+    val palette = LocalDynamicPalette.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (active) palette.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 8.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (active) palette.primary else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+            color = if (active) palette.primary else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1
+        )
+    }
 }
 
 @Composable
@@ -1677,6 +1930,8 @@ private fun YouTubeRedScrubber(
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
     bufferedFraction: Float,
+    showThumb: Boolean = true,
+    interactive: Boolean = true,
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
     modifier: Modifier = Modifier
@@ -1688,18 +1943,22 @@ private fun YouTubeRedScrubber(
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
     val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
     val thumbScale by animateFloatAsState(
-        targetValue = if (dragging) 1.45f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 500f),
+        targetValue = when {
+            dragging -> 1.4f
+            showThumb -> 1f
+            else -> 0f
+        },
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 480f),
         label = "ytThumbScale"
     )
-    val trackHeightDp = if (dragging) 4.dp else 3.dp
+    val trackHeightDp = when {
+        dragging -> 4.5.dp
+        showThumb -> 3.dp
+        else -> 2.5.dp
+    }
     val thumbPx = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.toPx() }
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(26.dp)
-            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+    val gestureMod = if (interactive) {
+        Modifier
             .pointerInput(valueRange) {
                 detectTapGestures { pos ->
                     val frac = (pos.x / widthPx).coerceIn(0f, 1f)
@@ -1718,23 +1977,30 @@ private fun YouTubeRedScrubber(
                         onValueChange(valueRange.start + frac * span)
                     }
                 )
-            },
-        contentAlignment = Alignment.CenterStart
+            }
+    } else Modifier
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(22.dp)
+            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .then(gestureMod),
+        contentAlignment = Alignment.BottomStart
     ) {
-        // Track background
+        // Permanent bottom-edge track
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(trackHeightDp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.28f))
+                .background(Color.White.copy(alpha = if (showThumb) 0.30f else 0.24f))
         ) {
             if (bufferedFraction > 0f) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(bufferedFraction.coerceIn(0f, 1f))
                         .height(trackHeightDp)
-                        .background(Color.White.copy(alpha = 0.56f))
+                        .background(Color.White.copy(alpha = if (showThumb) 0.58f else 0.48f))
                 )
             }
             Box(
@@ -1744,17 +2010,18 @@ private fun YouTubeRedScrubber(
                     .background(ytRed)
             )
         }
-        // Signature YouTube red thumb dot
+        // Signature YouTube red thumb dot — grows right on the exact same bar when controls show
         Box(
             modifier = Modifier
                 .offset {
                     val x = (fraction * widthPx - thumbPx / 2f).coerceIn(0f, (widthPx - thumbPx).coerceAtLeast(0f))
-                    IntOffset(x.roundToInt(), 0)
+                    IntOffset(x.roundToInt(), with(this) { 4.5.dp.roundToPx() })
                 }
                 .size(12.dp)
                 .graphicsLayer {
                     scaleX = thumbScale
                     scaleY = thumbScale
+                    alpha = thumbScale.coerceIn(0f, 1f)
                 }
                 .clip(CircleShape)
                 .background(ytRed)
